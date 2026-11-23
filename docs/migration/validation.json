@@ -1,0 +1,112 @@
+{
+  "timestamp_utc": "2026-11-20T05:59:29.213500+00:00",
+  "status": "passed",
+  "scope": "Documents, developer rules, index integrity, source preservation and local Git initialization only",
+  "checks": {
+    "current_local_links": {
+      "status": "passed",
+      "count": 735,
+      "errors": [],
+      "documents": 56,
+      "excluded": "Verbatim historical originals retain their source-relative links."
+    },
+    "current_markdown_anchors": {
+      "status": "passed",
+      "count": 42,
+      "errors": []
+    },
+    "six_section_prd_and_feature_numbering": {
+      "status": "passed",
+      "count": 6,
+      "errors": []
+    },
+    "mdc_frontmatter": {
+      "status": "passed",
+      "count": 9,
+      "errors": []
+    },
+    "source_and_test_context_coverage": {
+      "status": "passed",
+      "count": 171,
+      "errors": []
+    },
+    "api_registry_matches_route_declarations": {
+      "status": "passed",
+      "count": 22,
+      "errors": [],
+      "method": "AST only; no app import or service start"
+    },
+    "source_manifest_and_verbatim_archives": {
+      "status": "passed",
+      "count": 95,
+      "errors": []
+    },
+    "source_snapshot_scope": {
+      "status": "passed",
+      "count": 78,
+      "errors": [],
+      "changed": []
+    },
+    "target_snapshot_scope": {
+      "status": "passed",
+      "count": 218,
+      "errors": [],
+      "changed": [
+        "README.md",
+        ".gitignore",
+        "STANDALONE.md",
+        "AGENTS.md",
+        ".context/index.md",
+        "docs/architecture/architecture.md",
+        "docs/PRD/CHANGELOG.md",
+        "docs/PRD/visPhysField.md",
+        "docs/PRD/README.md",
+        "docs/PRD/standalone.md",
+        ".cursor/rules/plan-business-alignment.mdc",
+        ".cursor/rules/ai4e-vis-frontend.mdc",
+        ".cursor/rules/ai4e-vis-backend.mdc",
+        ".cursor/rules/project-context-entry.mdc",
+        ".context/modules/visEngine.md",
+        ".context/modules/visPhysField.md",
+        ".context/modules/dataAssets.md",
+        ".context/modules/visIO.md",
+        ".context/modules/visDatasets.md",
+        ".context/modules/visTaskManage.md"
+      ]
+    },
+    "git_ignore_boundaries": {
+      "status": "passed",
+      "count": 15,
+      "errors": []
+    },
+    "independent_git": {
+      "status": "passed",
+      "count": 1,
+      "errors": [],
+      "branch": "main",
+      "remote": null,
+      "commits": 0,
+      "staged_files": 0
+    },
+    "existing_frontend_architecture_check": {
+      "status": "passed",
+      "count": 1,
+      "errors": [],
+      "command": "npm run --prefix frontend check:architecture",
+      "exit_code": 0,
+      "output": "> dojo-physical-workbench@1.0.0 check:architecture\n> node scripts/check-architecture.mjs\n\n前端架构检查通过"
+    }
+  },
+  "not_run": [
+    "Business pytest/Vitest regression",
+    "Production build/reinstall",
+    "Browser scientific verification",
+    "Service restart or deployment",
+    "Remote CI/CD"
+  ],
+  "limitations": [
+    "Legacy .circleci/config.yml remains unadapted and is documented as unusable for standalone CI.",
+    "Verbatim historical documents retain original source-relative links and do not define current execution rules.",
+    "Trame form migration, Control/Studio production integration and MCP remain future implementation."
+  ]
+}

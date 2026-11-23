@@ -1,0 +1,60 @@
+# Python运行环境与缓存
+backend/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 前端依赖、构建和测试产物
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/test-results/
+frontend/playwright-report/
+
+# 运行数据不进入源码版本库
+var/
+backend/state/
+backend/uploads/
+
+# 本机工具与系统文件
+.DS_Store
+.tools/
+# 项目规则和技能属于源码，本机配置不迁移。
+.cursor/settings.json
+.cursor/mcp.json
+.cursor/agent-schedules.json
+.cursor/skills/use-experience
+tmp/
+*.log
+!error.log
+
+
+# 独立包根环境、工具缓存和本机敏感配置
+.venv/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+
+# 本地服务状态与临时文件（真实数据默认位于源码树外）
+service.json
+context.json
+*.pid
+.t3/
+
+# 标准包产物及测试证据
+dist/
+build/
+*.egg-info/
+test-results/
+playwright-report/
+
+# 文件浏览组件维护工具的本机依赖
+scripts/file-browser/node_modules/
