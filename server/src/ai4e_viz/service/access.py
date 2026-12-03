@@ -1,0 +1,179 @@
+"""统一HTTP与WebSocket授权适配，不把不透明context当成用户登录凭据。"""
+import asyncio
+import anyio
+import json
+import os
+import secrets
+from contextlib import suppress
+from http.cookies import SimpleCookie
+from email.message import Message
+from urllib.parse import unquote
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.datastructures import Headers, QueryParams
+from ai4e_viz.modules.dataAssets import AccessDenied, access_enabled, authorize_context
+
+
+def authenticated_headers(headers, *, websocket=False):
+    """HTTP校验CSRF；浏览器WS从同源Cookie取配对值，严格检查Origin。"""
+    result = {key: headers.get(key, '') for key in ('cookie', 'x-csrf-token')}
+    cookies = SimpleCookie()
+    try:
+        cookies.load(result['cookie'])
+    except Exception as exc:
+        raise AccessDenied(401, 'vis_login_required') from exc
+    csrf = cookies.get(os.getenv('AI4E_VIS_CSRF_COOKIE', 'foundry_control_csrf_token'))
+    csrf = csrf.value if csrf else ''
+    expected = os.getenv('AI4E_VIS_PUBLIC_ORIGIN', '').rstrip('/')
+    origin = headers.get('origin', '')
+    if origin and (not expected or origin != expected):
+        raise AccessDenied(403, 'vis_origin_denied')
+    if websocket:
+        if not expected or origin != expected:
+            raise AccessDenied(403, 'vis_origin_denied')
+        result['x-csrf-token'] = csrf
+    elif not result['x-csrf-token'] and headers.get('sec-fetch-site') == 'same-origin':
+        # 浏览器直接下载不能自带CSRF头，只接受同源Fetch Metadata，不接受跨站导航。
+        result['x-csrf-token'] = csrf
+    if not csrf or not secrets.compare_digest(csrf.encode(), result['x-csrf-token'].encode()):
+        raise AccessDenied(403, 'vis_csrf_required')
+    return result
+
+
+class AccessMiddleware:
+    """在全部协议入口统一鉴权，长连接定期重核身份、撤权和过期。"""
+    def __init__(self, app):
+        """保留标准ASGI调用链，不创建第二个服务。"""
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        """同一context的HTTP授权、路由执行与任务切换共享异步事务边界。"""
+        path = self._path(scope)
+        if scope['type'] != 'http' or not access_enabled() or not path.startswith('/api/') or path == '/api/health':
+            return await self._serve(scope, receive, send)
+        headers = Headers(scope=scope)
+        media = Message()
+        media['content-type'] = headers.get('content-type', '')
+        # 与FastAPI保持相同JSON判定：缺省、大小写和application/*+json都必须核对body context。
+        is_json = not headers.get('content-type') or (media.get_content_maintype() == 'application' and (media.get_content_subtype() == 'json' or media.get_content_subtype().endswith('+json')))
+        if is_json:
+            body = await Request(scope, receive).body()
+            try:
+                parsed = json.loads(body)
+                if isinstance(parsed, dict):
+                    scope.setdefault('state', {})['vis_body_context'] = parsed.get('context_id')
+            except ValueError:
+                pass
+            original_receive = receive
+            replayed = False
+
+            async def replay():
+                """读取身份后完整交还请求体，JSON语法错误仍交给FastAPI。"""
+                nonlocal replayed
+                if not replayed:
+                    replayed = True
+                    return {'type':'http.request', 'body':body, 'more_body':False}
+                return await original_receive()
+            receive = replay
+        parts = path.split('/')
+        values = [unquote(headers.get('x-vis-context', '')), QueryParams(scope.get('query_string', b'')).get('context_id'), scope.get('state', {}).get('vis_body_context')]
+        if path.startswith('/api/phys/view/'):
+            values.append(parts[4])
+        elif path.startswith(('/api/contexts/', '/api/access-contexts/')):
+            values.append(parts[3])
+        # 多处身份冲突由_serve拒绝；此处仅选锁，不会据此授予访问权。
+        identity = next((value for value in values if isinstance(value, str) and value), None)
+        if identity:
+            locks = scope['app'].state.runtime.http_context_locks
+            lock = locks.setdefault(identity, asyncio.Lock())
+            async with lock:
+                return await self._serve(scope, receive, send)
+        return await self._serve(scope, receive, send)
+
+    @staticmethod
+    def _path(scope):
+        """统一处理带root_path的网关或ASGI挂载，不允许前缀跳过授权。"""
+        path = scope.get('path', '')
+        root = scope.get('root_path', '')
+        return path[len(root):] if root and path.startswith(root+'/') else path
+
+    async def _serve(self, scope, receive, send):
+        """提取各现有接口的context并拒绝多处不一致，独立站行为保持兼容。"""
+        path = self._path(scope)
+        if scope['type'] not in ('http', 'websocket') or not access_enabled() or not path.startswith('/api/') or path == '/api/health':
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        runtime = scope['app'].state.runtime
+        token = headers.get('x-control-token', '')
+        # 可信服务端控制通道仍使用既有令牌，绝不从浏览器上下文继承它。
+        if token and secrets.compare_digest(token.encode(), runtime.control_token.encode()):
+            return await self.app(scope, receive, send)
+        try:
+            auth = authenticated_headers(headers, websocket=scope['type'] == 'websocket')
+            scope.setdefault('state', {})['vis_auth_headers'] = auth
+            if path == '/api/bootstrap':
+                raise AccessDenied(403, 'vis_dynamic_context_required')
+            values = [unquote(headers.get('x-vis-context', '')), QueryParams(scope.get('query_string', b'')).get('context_id')]
+            parts = path.split('/')
+            if path.startswith('/api/phys/view/') or path.startswith('/api/contexts/'):
+                values.append(parts[4] if path.startswith('/api/phys/view/') else parts[3])
+            values.append(scope.get('state', {}).get('vis_body_context'))
+            values = [value for value in values if value]
+            if any(not isinstance(value, str) for value in values) or len(set(values)) > 1:
+                raise AccessDenied(403, 'vis_context_mismatch')
+            identity = values[0] if values else None
+            if path == '/api/access-contexts' and scope['type'] == 'http' and scope['method'] == 'POST':
+                # 申请接口自身从Control生成授权，不允许在此信任body身份。
+                return await self.app(scope, receive, send)
+            if path == '/api/contexts':
+                raise AccessDenied(403, 'vis_control_token_required')
+            if not identity and path.startswith('/api/access-contexts/'):
+                identity = parts[3]
+            if not identity:
+                raise AccessDenied(401, 'vis_context_required')
+            value = await authorize_context(identity, auth)
+            context = runtime.context(identity)
+            if scope['type'] == 'http':
+                context['scope']['writable'] = value['scope']['writable']
+            scope.setdefault('state', {})['vis_user_id'] = value['user_id']
+            # 只读用户仍可临时科学操作，上传/保存/导出属于持久写入。
+            if scope['type'] == 'http' and scope['method'] in ('POST', 'PUT', 'PATCH') and (path == '/api/artifacts' or path.startswith('/api/visualizations')) and not value['scope']['writable']:
+                raise AccessDenied(403, 'vis_write_forbidden')
+        except AccessDenied as exc:
+            if scope['type'] == 'websocket':
+                return await send({'type':'websocket.close', 'code':1008})
+            return await JSONResponse({'detail':exc.code}, status_code=exc.status, headers={'Cache-Control':'private, no-store'})(scope, receive, send)
+        if scope['type'] == 'http':
+            async def private_send(message):
+                """授权响应禁止被网关或浏览器跨用户缓存。"""
+                if message['type'] == 'http.response.start':
+                    message['headers'] = [(k,v) for k,v in message.get('headers',[]) if k.lower() != b'cache-control'] + [(b'cache-control',b'private, no-store')]
+                await send(message)
+            return await self.app(scope, receive, private_send)
+        async def recheck():
+            """即使连接没有业务消息，也不能无限持有已撤销权限。"""
+            while True:
+                await asyncio.sleep(max(.02, float(os.getenv('AI4E_VIS_AUTH_RECHECK_SECONDS', '10'))))
+                try:
+                    await authorize_context(identity, auth)
+                except AccessDenied as exc:
+                    # 此监督只属于已握手成功的本人连接。登录或项目权限失效后回收worker，
+                    # 不让登出后被拒绝的HTTP清理请求把科学进程一直留到空闲TTL。
+                    # 上游暂时不可用仍关闭连接，但不永久撤销有效授权。
+                    if exc.status in (401, 403):
+                        runtime.access.revoke_trusted(identity)
+                    with suppress(RuntimeError):
+                        await send({'type':'websocket.close', 'code':1008})
+                    return
+        tasks = [asyncio.create_task(self.app(scope, receive, send)), asyncio.create_task(recheck())]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                if not task.cancelled():
+                    task.result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            # Starlette/AnyIO取消域会重复取消等待；屏蔽清理阶段，确保子任务和监督循环退出。
+            with anyio.CancelScope(shield=True):
+                await asyncio.gather(*tasks, return_exceptions=True)

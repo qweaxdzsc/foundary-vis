@@ -1,0 +1,15 @@
+{
+  "username": "zonghui",
+  "file_roots": {
+    "runs": {"name": "作业结果（runs）", "path": "/var/lib/ai4e/runs"}
+  },
+  "scope": {
+    "scope_id": "standalone:demo",
+    "project_id": "standalone",
+    "task_id": "demo",
+    "root": "/data/visualizations",
+    "writable": true
+  },
+  "sources": [],
+  "bindings": []
+}

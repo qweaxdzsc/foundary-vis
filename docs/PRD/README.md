@@ -58,7 +58,7 @@
 | `dataAssets` | [dataAssets.md](dataAssets.md) | 网格上传、资产身份和可信来源 |
 | `visTaskManage` | [visTaskManage.md](visTaskManage.md) | 三维配置与布局校验 |
 | `visDatasets` | [visDatasets.md](visDatasets.md) | 完整网格、字段和时间读取 |
-| `visPhysField` | [visPhysField.md](visPhysField.md) | Trame对象工作台与会话 |
+| `visPhysField` | [visPhysField.md](visPhysField.md) | 科学场景、分析对象与会话 |
 | `visIO` | [visIO.md](visIO.md) | 配置保存、重开、显式输出 |
 | `visEngine` | [visEngine.md](visEngine.md) | 纯VTK/数值原语 |
 
@@ -67,4 +67,4 @@
 - 功能变化直接更新所属模块现行PRD；仅内部实现或纯文档变化可在CHANGELOG说明不改变产品行为的原因。
 - 新增、删除、移动模块时核对本对照、正式架构、适用rules与测试；Context保持为空。只保留一个现行正文，不复制第二套Dojo多包PRD。
 - 本次已授权迁移与VIS范围改写；后续实施按当次用户授权范围执行，不额外推导审批或发布权限。
-- 当前React表单仍存在；完整Trame功能归属和Studio/Control集成是已确认目标，不标记为已经交付。MCP也不因PRD提到就视为实现。
+- 按已确认职责，React复现完整工作台，Python统一提供业务能力与Trame/VTK渲染，Studio负责宿主集成。职责确认不表示已完成正式部署；MCP也不因PRD提到就视为实现。

@@ -13,30 +13,33 @@
 ## 架构文档
 路径：`docs/architecture/architecture.md`
 1. 模块怎么分、谁调用谁，以正式架构文档为准。讨论中的候选方案未经确认不改为现行结构。
-2. 目录方案中的第一层及职责如下。源码使用标准 `src/ai4e_viz/` 单包，不单设 `frontend/`。子目录和实际调用链直接查源码，不用旧模块注册表推断功能。
+2. 目录方案中的第一层及职责如下。仓库按 `frontend/` 与 `server/` 分开；Python 使用 `server/src/ai4e_viz/` 标准单包，导入名不变。子目录和实际调用链直接查源码，不用旧模块注册表推断功能。
 ```text
-src/ai4e_viz/
-├── service/           唯一 HTTP/WS 入口、装配、会话进程与生命周期
-├── trameUI/           完整界面、表单、交互适配及浏览器 JS/CSS
-├── modules/           来源、读取、配置、物理场、输出和 VTK 内核
-├── readers/           底层网格与张量读取辅助
-├── conversion/        数据转换辅助
-├── infrastructure/    进程、存储、SQLite、网络和日志技术原语
-└── resources/         随包样例资源
-tests/                 受影响模块、协议与真实界面测试
-deploy/                独立 VIS 部署和运维
-scripts/               服务管理与维护工具
-docs/                  产品、架构、接口和开发文档
+frontend/             React工作台、双模式视口、类型化客户端和宿主包
+server/
+├── src/ai4e_viz/
+│   ├── service/      唯一HTTP/WS入口、worker和渲染协议装配
+│   ├── modules/      来源、读取、配置、物理场、输出和纯VTK六模块
+│   ├── readers/      底层读取
+│   ├── conversion/   转换辅助
+│   ├── infrastructure/ 技术原语
+│   └── resources/    显式案例与发行资源
+└── tests/            后端行为、协议和包边界
+contracts/            从后端生成的契约快照与渲染能力描述
+tests/browser/       真实跨端界面验收（根tests）
+deploy/               独立VIS组合与运维
+scripts/              服务管理、契约及测试工具
+docs/                 产品、架构、接口与实施证据
 ```
-3. `trameUI` 与 `modules` 平级，负责完整可视化界面，包括导入、保存和导出表单。它调用模块公开业务门面，不持有第二份业务场景；业务模块不反向依赖 UI，service 在会话工作进程中装配二者。Trame 的 Python UI、浏览器 JS/CSS 与 VTK 工作进程同包交付，VTK 不另建服务。Studio 只做宿主封装。
+3. React工作台调用统一后端业务门面，不持有第二份科学场景。Trame/WSLink留在server的渲染适配；VTK是会话进程内库，不另建服务。server不包含完整工作台表单、旧trameUI或第二套长期界面。Studio只做宿主集成。
 4. 写入使用显式运行根或授权输出作用域，不写源码、安装目录或原 Dojo 数据。当前源码、安装副本、运行进程和实际部署分别核对。
 
 ## 对外接口
-路径：`docs/api/README.md`；现行声明为 `src/ai4e_viz/service/api.py` 和实际挂载模块的 `api.py`。
+路径：`docs/api/README.md`；现行声明为 `server/src/ai4e_viz/service/api.py` 和实际挂载模块的 `api.py`。
 1. 只按实际挂载的 HTTP、WebSocket 和 Trame 通信协议调用；内部 Python 方法不等于公开接口。
 2. 路由负责协议与错误转换，业务规则由所属模块负责；浏览器、宿主和后续 Agent 适配复用同一业务能力。
 3. 改接口时同步输入、输出、错误、兼容边界、调用方和相关测试。Control/Studio 生产接入和 MCP 未落地前，不写成可用能力。
-4. 浏览器使用受控来源身份，服务器文件浏览限于可信调用方按用户名为每次上下文注入的根身份与根内相对目录；可信HTTP登记需控制凭据，浏览器不能自行填用户名扩权；不能任意提交服务端绝对路径；不透明 ID 不代替用户认证与权限校验，不向浏览器泄露内部凭据。
+4. 浏览器使用受控来源身份。服务器文件目录由可信调用方的本次清单覆盖环境默认范围；两者未配置时可浏览服务进程可读的全部文件系统。浏览器列举和打开仍只传根身份和相对目录；完整路径定位必须先由后端转换为已有授权根内身份，不能自行填用户名或绝对路径扩权；可信HTTP登记需控制凭据，不透明ID不代替用户认证与权限校验，不向浏览器泄露内部凭据。
 
 ## 查询代码仓库的索引
 路径：`.context/`
@@ -45,15 +48,15 @@ docs/                  产品、架构、接口和开发文档
 3. 若以后需要恢复索引，先确认范围和格式；本文件不抄逐文件清单。
 
 ## 运行环境与技术栈
-路径：`pyproject.toml`、`requirements.lock.txt`、根 `.venv`、`STANDALONE.md`
+路径：`server/pyproject.toml`、`server/requirements.lock.txt`、`frontend/package.json`及锁文件、根 `.venv`、`STANDALONE.md`
 1. 项目要求 Python >=3.12，现有本机环境为 Python 3.12；后端使用 FastAPI、Trame、VTK、NumPy，持久化按现有模块使用 SQLite。
-2. 只用本仓库 `.venv`。`requirements.lock.txt` 是现有本机运行和测试版本记录；`docs/migration/legacy-backend-requirements.txt` 是来源材料，不作为新的安装入口。
-3. 默认不运行 `uv sync`，不为测试或文档改动重装环境。UI 使用 Trame Python 与其浏览器 JS/CSS，不单建 React/Vite 前端工程。
+2. 只用本仓库 `.venv`。`server/requirements.lock.txt` 是现有本机运行和测试版本记录；`docs/migration/legacy-backend-requirements.txt` 是来源材料，不作为新的安装入口。
+3. 默认不运行 `uv sync`，不为测试或文档改动重装环境。React/Vite前端有独立构建与锁文件；后端依赖不重复写在根目录，宿主共享React不重复打包。
 4. 命令从仓库根执行：
 ```bash
-uv run --no-sync python -P -m pytest <相关 tests/ 路径> -q
-node --test tests/client/*.cjs
-uv build --wheel
+uv run --no-sync python -P -m pytest <相关 server/tests/ 路径> -q
+# 前端脚本以frontend/package.json中实际声明为准
+uv build --wheel --project server
 ```
 5. 安装与启动条件不满足时报告事实，不编造命令或默默改变依赖。源码修改、wheel 安装更新和运行进程更新分别记录。
 
@@ -61,7 +64,7 @@ uv build --wheel
 
 安装、依赖准备和更新步骤以 `STANDALONE.md` 为准；不复用或修改原 Dojo 环境。
 
-1. 按独立运行指南准备本仓库 `.venv`、依赖和当前发行包。发行包包含 Trame Python、浏览器 JS/CSS 和样例，不需要 npm 构建。
+1. 按独立运行指南准备本仓库 `.venv`、依赖和当前发行包。分别构建React前端与后端wheel；静态产物与API/渲染服务按独立VIS部署组合交付。
 2. 确认 `DOJO_VIS_PORT` 和 `DOJO_VIS_DATA`，运行数据放在源码树外；端口冲突不接管其他进程。
 3. 已具备运行条件时使用：
 ```bash
@@ -69,7 +72,7 @@ uv run --no-sync python scripts/service.py start
 uv run --no-sync python scripts/service.py status
 uv run --no-sync python scripts/service.py stop
 ```
-4. 默认入口为 `http://127.0.0.1:8091/workspace/`。服务管理只操作本实例；正式入口和跨平台渲染另行验收，不能以 HTTP 存活代替。
+4. 默认入口为 `http://127.0.0.1:8091/workspace/`。服务管理只操作本实例API，React静态入口按独立运行指南单独部署；正式入口和跨平台渲染另行验收，不能以 HTTP 存活代替。
 
 ## 代码书写规范
 路径：`.cursor/rules/ai4e-vis-backend.mdc`、`.cursor/rules/ai4e-vis-frontend.mdc`、`.cursor/rules/ai4e-algorithm-architecture.mdc`
@@ -80,16 +83,16 @@ uv run --no-sync python scripts/service.py stop
 5. 业务模块先按职责组织，再按复杂度分层；跨模块使用公开门面，不读取其他模块的私有 Repository、SQL 或状态。不为纯函数和小模块制造空壳层。
 
 ## 测试规范
-路径：`docs/testing/BASELINE.md`；用例集中在根 `tests/`。
+路径：`docs/testing/BASELINE.md`；后端用例在 `server/tests/`，前端在 `frontend/tests/`，跨端真实界面在根 `tests/browser/`。
 1. 只选受影响用例；真实行为变化缺少覆盖时补相关测试，不跑无关全量代替，也不为纯文档改动制造业务测试。
-2. Python 使用现有指定路径命令；Trame UI 变更核对事件到业务命令及真实浏览器。浏览器资源使用 Node 原生测试，实际界面使用浏览器验收。不改断言或基线来掩盖失败。
+2. Python 使用现有指定路径命令；React和渲染适配变更核对事件到统一业务命令及真实浏览器。本地几何和远程图像分别验收，不能用组件替身代替真实像素。不改断言或基线来掩盖失败。
 3. 测试只使用临时运行根、SQLite 和受控样例；不写真实用户数据或原 Dojo 数据。
 4. 单元、替身、HTTP、安装、真实网格、浏览器、本地/远程渲染和宿主集成分别报告。未运行、跳过、失败不能计作通过。
 5. 有 Web 消费链的变更核验源码/构建、安装副本、进程/会话和实际入口；保存后重开，导出后下载读回。未授权的正式服务操作先完成可审阅准备，再说明具体所需授权；已有授权不重复询问。
 
 ## 其他规范
 1. `.cursor/rules/ai4e-vis-backend.mdc`：Python、模块门面、轻量分层与持久化边界。
-2. `.cursor/rules/ai4e-vis-frontend.mdc`：独立 `trameUI`、浏览器资源与 Studio 宿主边界。
+2. `.cursor/rules/ai4e-vis-frontend.mdc`：独立React工作台、渲染显示副本与Studio宿主边界。
 3. `.cursor/rules/ai4e-algorithm-architecture.mdc`：纯 VTK、网格读取、数据转换与数值语义。
 4. `.cursor/rules/project-context-entry.mdc`：阅读顺序、源码导航与当前空索引约定。
 5. `.cursor/rules/clarify-before-execute.mdc`：有实质歧义时澄清，至多追问三个致命问题；已明确的任务直接执行。

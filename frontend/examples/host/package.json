@@ -1,0 +1,21 @@
+{
+  "name": "vis-package-host-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node prepare-assets.mjs && vite --host 127.0.0.1 --port 5193 --strictPort",
+    "build": "node prepare-assets.mjs && vite build",
+    "prepare-assets": "node prepare-assets.mjs"
+  },
+  "dependencies": {
+    "@foundry/vis": "file:../..",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "antd": "6.7.0",
+    "lucide-react": "1.61.0"
+  },
+  "devDependencies": {
+    "vite": "8.3.6",
+    "typescript": "5.9.3"
+  }
+}

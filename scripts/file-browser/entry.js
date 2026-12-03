@@ -47,17 +47,24 @@ function mount(node,adapter,root,onSelect,onError) {
   const model=new FilterFileBrowserModel({manager,driveName:root,auto:false,allowFileUploads:false});
   const browser=new FileBrowser({id:'vis-authorized-files',model,restore:false,handleOpenFile:path=>onSelect(adapter.selection(path))});
   browser.showLastModifiedColumn=false;browser.showFileFilter=true;browser.allowFileUploads=false;
+  // 默认全盘浏览不能由组件再隐藏点目录；后端仍决定是否可读取每一项。
+  browser.showHiddenFiles=true;
   browser.listing.setAllowDragDropUpload(false);
+  let navigating=0, navigationError=null;
   browser.selectionChanged.connect(()=>{
+    if(navigating)return;
     const selected=Array.from(browser.selectedItems());
     onSelect(selected.length===1&&selected[0].type!=='directory'?adapter.selection(selected[0].path):null);
   });
   model.pathChanged.connect(()=>onSelect(null));
-  model.connectionFailure.connect((sender,error)=>onError(error.message));
+  model.connectionFailure.connect((sender,error)=>{navigationError=error;onError(error.message);});
   browser.toolbar.addItem('root',new ToolbarButton({icon:homeIcon,tooltip:'回到授权目录',onClick:()=>model.cd('/')}));
   browser.toolbar.addItem('refresh',new ToolbarButton({icon:refreshIcon,tooltip:'刷新目录',onClick:()=>model.refresh()}));
   // 只读选择器不允许重命名、删除、剪切或拖动；不是仅靠隐藏工具按钮限制。
   const preventWrite=event=>{
+    // 编辑地址或筛选文字时，粘贴/剪切/Delete只修改文字，不能当成文件写操作拦截。
+    const editing=event.composedPath().some(target=>target instanceof Element&&target.matches('input,textarea,[contenteditable="true"]'));
+    if(editing)return;
     if(event.type==='keydown'&&(event.key==='F2'||event.key==='Delete'||(event.ctrlKey||event.metaKey)&&['x','v','d'].includes(event.key.toLowerCase()))) {
       event.preventDefault();event.stopImmediatePropagation();
     }
@@ -66,9 +73,19 @@ function mount(node,adapter,root,onSelect,onError) {
   for(const name of ['keydown','dragstart','drop','contextmenu'])browser.node.addEventListener(name,preventWrite,true);
   Widget.attach(browser,node);
   const resize=new ResizeObserver(()=>browser.fit());resize.observe(node);
-  model.restore('vis-authorized-files').then(()=>model.cd('/'));
+  const ready=model.restore('vis-authorized-files').then(()=>model.cd('/'));
   browser.fit();
-  return {dispose(){
+  return {async navigate(directory,selection){
+    navigating++;
+    try {
+      await ready;if(browser.isDisposed)return null;
+      navigationError=null;await model.cd('/'+directory);
+      if(navigationError)throw navigationError;
+      if(browser.isDisposed)return null;
+      if(selection){await browser.listing.selectItemByName(selection.split('/').at(-1));return adapter.selection(`${root}:${selection}`);}
+      return null;
+    } finally {navigating--;}
+  },dispose(){
     resize.disconnect();
     // Vue可能先移除祖先DOM；面包屑内部另有独立附着的路径导航widget。
     // 在隐藏节点中恢复DOM连接，让官方dispose递归完成原生分离协议，不访问其私有对象。

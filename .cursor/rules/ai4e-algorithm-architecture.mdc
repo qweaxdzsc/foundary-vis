@@ -1,6 +1,6 @@
 ---
 description: 独立 VIS 的 VTK内核、网格读取和轻量转换原语边界
-globs: "{src/ai4e_viz/modules/visEngine/**/*.py,src/ai4e_viz/readers/**/*.py,src/ai4e_viz/conversion/**/*.py}"
+globs: "{server/src/ai4e_viz/modules/visEngine/**/*.py,server/src/ai4e_viz/readers/**/*.py,server/src/ai4e_viz/conversion/**/*.py}"
 alwaysApply: false
 ---
 
@@ -16,4 +16,4 @@ alwaysApply: false
 - 每个文件、类、函数和方法有中文Docstring；业务上独立的代码块有中文注释，复杂数值、拓扑与性能取舍解释原因。改变算法必须按真实网格与既有基线核对，不能同时重写基线使测试变绿。
 - 失败、无效点与空结果分别表达；未实际计算不可返回伪成功。缓存有界、输入变化失效、随实际会话/输入释放。
 - 本地与Linux远程渲染分别验证，浏览器vtk.js不等价完整VTK；不因独立部署重写VTK服务。
-- 先跑受影响的 `tests/modules/test_vis_engine.py`、过滤/显示/采样用例，命令遵守根AGENTS；核对PRD、导航和真实导出读回，PRD正文修改先确认，.context不重建。
+- 先跑受影响的 `server/tests/modules/test_vis_engine.py`、过滤/显示/采样用例，命令遵守根AGENTS；核对PRD、导航和真实导出读回，PRD正文修改先确认，.context不重建。

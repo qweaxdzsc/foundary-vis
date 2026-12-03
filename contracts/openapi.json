@@ -1,0 +1,5638 @@
+{
+  "components": {
+    "schemas": {
+      "AccessContextRequest": {
+        "additionalProperties": false,
+        "description": "Studio只声明当前导航，不提交用户名、角色、目录或输出路径。",
+        "properties": {
+          "context_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "显式切换任务时复用自己的上下文，保留已导入场景；首次申请省略。",
+            "title": "Context Id"
+          },
+          "project_id": {
+            "description": "Control中当前项目标识，VIS服务端核验访问权。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "当前任务标识，必须属于该项目。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "task_id"
+        ],
+        "title": "AccessContextRequest",
+        "type": "object"
+      },
+      "AccessContextResponse": {
+        "description": "服务端签发的VIS授权摘要，不暴露路径、Cookie或内部凭据。",
+        "properties": {
+          "context_id": {
+            "description": "VIS生成的不透明授权标识，仍需当前登录凭据，不是登录令牌。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "授权到期Unix秒数；到期需要重新申请。",
+            "title": "Expires At",
+            "type": "number"
+          },
+          "target": {
+            "additionalProperties": true,
+            "description": "当前project_id、task_id与VIS持久写入权限writable。",
+            "title": "Target",
+            "type": "object"
+          },
+          "username": {
+            "description": "从Control核验得到的用户标识。",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id",
+          "expires_at",
+          "username",
+          "target"
+        ],
+        "title": "AccessContextResponse",
+        "type": "object"
+      },
+      "ApplyCommand": {
+        "additionalProperties": false,
+        "description": "应用完整科学场景配置（apply）",
+        "properties": {
+          "operation": {
+            "const": "apply",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SceneSpec",
+            "description": "完整科学场景配置。"
+          }
+        },
+        "required": [
+          "operation",
+          "spec"
+        ],
+        "title": "ApplyCommand",
+        "type": "object"
+      },
+      "Body_upload_meshes_api_artifacts_post": {
+        "properties": {
+          "files": {
+            "description": "待上传的网格文件列表，使用multipart/form-data；上传保存为本实例资产，与原位打开服务器文件不同。",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_meshes_api_artifacts_post",
+        "type": "object"
+      },
+      "Camera": {
+        "additionalProperties": true,
+        "description": "两种渲染模式共用的规范化相机。",
+        "properties": {
+          "clipping_range": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相机近、远裁剪距离。",
+            "title": "Clipping Range"
+          },
+          "focal_point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相机观察焦点的三维世界坐标。",
+            "title": "Focal Point"
+          },
+          "parallel_projection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "是否使用平行投影；false表示透视投影。",
+            "title": "Parallel Projection"
+          },
+          "parallel_scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "平行投影的半高度尺度。",
+            "title": "Parallel Scale"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "三维世界坐标；用于相机时表示相机位置，用于Probe时表示采样点。",
+            "title": "Position"
+          },
+          "view_angle": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "透视相机视角，单位为度。",
+            "title": "View Angle"
+          },
+          "view_up": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相机向上方向向量。",
+            "title": "View Up"
+          }
+        },
+        "title": "Camera",
+        "type": "object"
+      },
+      "CameraCommand": {
+        "additionalProperties": false,
+        "description": "设置相机姿态或标准方向（camera）",
+        "properties": {
+          "camera": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Camera"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "完整相机姿态、投影、尺度和裁剪设置。"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "+x",
+                  "-x",
+                  "+y",
+                  "-y",
+                  "+z",
+                  "-z",
+                  "iso"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相机标准方向、窗口分割方向或播放方向，取值见当前操作枚举。",
+            "title": "Direction"
+          },
+          "operation": {
+            "const": "camera",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "CameraCommand",
+        "type": "object"
+      },
+      "ChartSettings": {
+        "additionalProperties": false,
+        "description": "已验证数据列的图表映射。",
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图表的数据源对象标识。",
+            "title": "Source"
+          },
+          "x_array": {
+            "default": "arc_length",
+            "description": "横轴数据列名，默认arc_length弧长。",
+            "title": "X Array",
+            "type": "string"
+          },
+          "y_arrays": {
+            "description": "纵轴数据列名列表。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Y Arrays",
+            "type": "array"
+          }
+        },
+        "title": "ChartSettings",
+        "type": "object"
+      },
+      "ChartUpdateCommand": {
+        "additionalProperties": false,
+        "description": "更新采样源及其图窗坐标轴（chart_update）",
+        "properties": {
+          "chart": {
+            "$ref": "#/components/schemas/ChartSettings",
+            "description": "折线图数据源及横纵轴列设置。"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "chart_update",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          }
+        },
+        "required": [
+          "operation",
+          "id",
+          "chart"
+        ],
+        "title": "ChartUpdateCommand",
+        "type": "object"
+      },
+      "ContextGrant": {
+        "additionalProperties": false,
+        "description": "可信调用方为单次工作台授权，浏览器不得自行登记目录。",
+        "properties": {
+          "bindings": {
+            "description": "资源引用到真实存储的可信绑定，仅供后端解析。",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Bindings",
+            "type": "array"
+          },
+          "file_roots": {
+            "additionalProperties": true,
+            "description": "本次允许浏览的目录清单，根标识映射到name/path。省略继承环境默认，空对象禁止浏览；覆盖而非追加。",
+            "title": "File Roots",
+            "type": "object"
+          },
+          "job_results": {
+            "description": "可信宿主授权的作业产物索引，包含项目任务版本作业及根身份和相对文件名；不得由普通浏览器登记。",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Job Results",
+            "type": "array"
+          },
+          "scope": {
+            "additionalProperties": true,
+            "description": "保存和输出作用域，包含root及项目、任务身份；由可信宿主指定，不向普通浏览器开放登记权限。",
+            "title": "Scope",
+            "type": "object"
+          },
+          "sources": {
+            "description": "初始受控网格来源清单；空列表创建空工作区。",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "username": {
+            "description": "可信调用方提供的用户标识；本字段本身不是登录凭据。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "ContextGrant",
+        "type": "object"
+      },
+      "DatasetFieldMetadata": {
+        "additionalProperties": true,
+        "description": "数据画像中的真实数组名、归属、分量数和数值范围。",
+        "properties": {
+          "association": {
+            "description": "数组或实体归属：point表示网格点，cell表示网格单元。",
+            "enum": [
+              "point",
+              "cell"
+            ],
+            "title": "Association",
+            "type": "string"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "magnitude",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "分量编号，或magnitude表示向量模。",
+            "title": "Component"
+          },
+          "components": {
+            "description": "数组分量数。",
+            "title": "Components",
+            "type": "integer"
+          },
+          "name": {
+            "description": "对象或文件的显示名称。",
+            "title": "Name",
+            "type": "string"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "有效数据数值范围；没有有效范围时为null。",
+            "title": "Range"
+          }
+        },
+        "required": [
+          "name",
+          "association",
+          "components"
+        ],
+        "title": "DatasetFieldMetadata",
+        "type": "object"
+      },
+      "DatasetProfile": {
+        "additionalProperties": true,
+        "description": "无完整数组的真实数据画像。",
+        "properties": {
+          "bounds": {
+            "description": "轴对齐包围盒，顺序为xmin/xmax/ymin/ymax/zmin/zmax。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Bounds",
+            "type": "array"
+          },
+          "cells": {
+            "description": "网格单元总数。",
+            "title": "Cells",
+            "type": "integer"
+          },
+          "dimension": {
+            "description": "网格的拓扑维度。",
+            "title": "Dimension",
+            "type": "integer"
+          },
+          "fields": {
+            "description": "可用物理量的元数据列表，含数组名、归属、分量数与范围，不包含完整数组。",
+            "items": {
+              "$ref": "#/components/schemas/DatasetFieldMetadata"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "points": {
+            "description": "网格点总数。",
+            "title": "Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "points",
+          "cells",
+          "bounds",
+          "dimension",
+          "fields"
+        ],
+        "title": "DatasetProfile",
+        "type": "object"
+      },
+      "DeletePreviewCommand": {
+        "additionalProperties": false,
+        "description": "查看删除影响范围（delete_preview）",
+        "properties": {
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "delete_preview",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "id"
+        ],
+        "title": "DeletePreviewCommand",
+        "type": "object"
+      },
+      "DisplayCommand": {
+        "additionalProperties": false,
+        "description": "设置当前对象当前视图的显示属性（display）",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "颜色映射、范围、色标等显示设置。",
+            "title": "Color"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldReference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "物理量引用，包含数组名、点/单元归属和分量。"
+          },
+          "helpers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前对象的辅助平面、流线种子等附件显示设置。",
+            "title": "Helpers"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "display",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "表面、线框、透明度、线宽等显示属性。",
+            "title": "Style"
+          },
+          "view": {
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View",
+            "type": "integer"
+          },
+          "visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前对象在目标视图中的可见状态，不向父子对象传播。",
+            "title": "Visible"
+          }
+        },
+        "required": [
+          "operation",
+          "id",
+          "view"
+        ],
+        "title": "DisplayCommand",
+        "type": "object"
+      },
+      "EntityCommand": {
+        "additionalProperties": false,
+        "description": "读取点或单元数值（entity）",
+        "properties": {
+          "association": {
+            "description": "数组或实体归属：point表示网格点，cell表示网格单元。",
+            "enum": [
+              "point",
+              "cell"
+            ],
+            "title": "Association",
+            "type": "string"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "integer"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "operation": {
+            "const": "entity",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "association",
+          "id"
+        ],
+        "title": "EntityCommand",
+        "type": "object"
+      },
+      "ExampleOpen": {
+        "additionalProperties": false,
+        "description": "案例只能通过包内稳定身份选择。",
+        "properties": {
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "example_id": {
+            "description": "内置案例标识，先通过案例列表查询。",
+            "title": "Example Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id",
+          "example_id"
+        ],
+        "title": "ExampleOpen",
+        "type": "object"
+      },
+      "ExportFile": {
+        "additionalProperties": true,
+        "description": "已提交输出文件的名称、字节数和内容摘要。",
+        "properties": {
+          "name": {
+            "description": "对象或文件的显示名称。",
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "已提交文件的SHA-256内容摘要。",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "description": "文件字节数。",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "sha256"
+        ],
+        "title": "ExportFile",
+        "type": "object"
+      },
+      "ExportJob": {
+        "additionalProperties": true,
+        "description": "保存修订下的输出清单，保留历史额外字段且不虚构缺省进度。",
+        "properties": {
+          "content_hash": {
+            "description": "固定配置修订的内容摘要。",
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "失败原因；未失败时可省略或为null。",
+            "title": "Error"
+          },
+          "export_id": {
+            "description": "输出任务标识。",
+            "title": "Export Id",
+            "type": "string"
+          },
+          "files": {
+            "description": "已成功提交的输出文件清单。",
+            "items": {
+              "$ref": "#/components/schemas/ExportFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "format": {
+            "description": "文件或输出格式。",
+            "title": "Format",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "输出任务帧进度；未提供时不虚构百分比。"
+          },
+          "revision": {
+            "description": "固定配置修订号；读取时省略表示最新修订。",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "description": "当前状态，具体可选值见枚举。",
+            "enum": [
+              "running",
+              "succeeded",
+              "failed",
+              "canceled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "visualization_id": {
+            "description": "已保存的可视化配置标识。",
+            "title": "Visualization Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "visualization_id",
+          "revision",
+          "content_hash",
+          "status",
+          "format",
+          "files"
+        ],
+        "title": "ExportJob",
+        "type": "object"
+      },
+      "ExportProgress": {
+        "additionalProperties": true,
+        "description": "生产器已经完成的帧数与计划总数，进度不是单个百分比数值。",
+        "properties": {
+          "completed": {
+            "description": "已完成的输出帧数。",
+            "title": "Completed",
+            "type": "integer"
+          },
+          "total": {
+            "description": "计划输出的总帧数。",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "completed",
+          "total"
+        ],
+        "title": "ExportProgress",
+        "type": "object"
+      },
+      "FieldReference": {
+        "additionalProperties": true,
+        "description": "标量/向量字段的归属和分量身份。",
+        "properties": {
+          "association": {
+            "default": "point",
+            "description": "数组或实体归属：point表示网格点，cell表示网格单元。",
+            "enum": [
+              "point",
+              "cell"
+            ],
+            "title": "Association",
+            "type": "string"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "const": "magnitude",
+                "type": "string"
+              }
+            ],
+            "default": "magnitude",
+            "description": "分量编号，或magnitude表示向量模。",
+            "title": "Component"
+          },
+          "name": {
+            "description": "对象或文件的显示名称。",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FieldReference",
+        "type": "object"
+      },
+      "FileOpen": {
+        "additionalProperties": false,
+        "description": "浏览器只提交授权根身份及相对文件名。",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "复合数据中的块序号，从0开始；省略按原读取逻辑选择。",
+            "title": "Block"
+          },
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "授权根内的相对文件路径；不接受任意服务器绝对路径。",
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "root_id": {
+            "description": "授权目录根标识，不是服务器绝对路径；留空使用当前上下文的首个可用根。",
+            "title": "Root Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id",
+          "root_id",
+          "path"
+        ],
+        "title": "FileOpen",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "JobImport": {
+        "additionalProperties": false,
+        "description": "一次明确选择的已授权作业产物。",
+        "properties": {
+          "artifact_ids": {
+            "description": "从当前授权作业索引选中的产物身份。",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Artifact Ids",
+            "type": "array"
+          },
+          "context_id": {
+            "description": "与会话相同的可信上下文。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "本次导入意图的唯一身份，重放不会重复追加。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id",
+          "request_id",
+          "artifact_ids"
+        ],
+        "title": "JobImport",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "LinkViewsCommand": {
+        "additionalProperties": false,
+        "description": "设置相机联动组（link_views）",
+        "properties": {
+          "operation": {
+            "const": "link_views",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "views": {
+            "description": "相关视图编号列表或逐视图设置，具体结构由当前模型定义。",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operation",
+          "views"
+        ],
+        "title": "LinkViewsCommand",
+        "type": "object"
+      },
+      "ObjectCopyCommand": {
+        "additionalProperties": false,
+        "description": "复制对象配置（object_copy）",
+        "properties": {
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "object_copy",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "id"
+        ],
+        "title": "ObjectCopyCommand",
+        "type": "object"
+      },
+      "ObjectCreateCommand": {
+        "additionalProperties": false,
+        "description": "创建分析对象（object_create）",
+        "properties": {
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "折线图数据源及横纵轴列设置。"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "创建或更新对象时一并提交的显示草稿。",
+            "title": "Display"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "operation": {
+            "const": "object_create",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "所属算法的参数映射，例如Slice的origin/normal、流线的种子与积分设置。",
+            "title": "Parameters",
+            "type": "object"
+          },
+          "type": {
+            "description": "分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。",
+            "enum": [
+              "surface",
+              "slice",
+              "clip",
+              "glyph",
+              "streamline",
+              "isosurface",
+              "contour",
+              "plot_over_line"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "type",
+          "parameters"
+        ],
+        "title": "ObjectCreateCommand",
+        "type": "object"
+      },
+      "ObjectDeleteCommand": {
+        "additionalProperties": false,
+        "description": "删除对象及可选依赖（object_delete）",
+        "properties": {
+          "cascade": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "是否同时删除依赖对象；删除不移除原始资源文件。",
+            "title": "Cascade"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "object_delete",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "id"
+        ],
+        "title": "ObjectDeleteCommand",
+        "type": "object"
+      },
+      "ObjectRenameCommand": {
+        "additionalProperties": false,
+        "description": "重命名对象（object_rename）",
+        "properties": {
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "对象或文件的显示名称。",
+            "title": "Name",
+            "type": "string"
+          },
+          "operation": {
+            "const": "object_rename",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "id",
+          "name"
+        ],
+        "title": "ObjectRenameCommand",
+        "type": "object"
+      },
+      "ObjectUpdateCommand": {
+        "additionalProperties": false,
+        "description": "更新分析对象参数（object_update）",
+        "properties": {
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "折线图数据源及横纵轴列设置。"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "创建或更新对象时一并提交的显示草稿。",
+            "title": "Display"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "object_update",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "所属算法的参数映射，例如Slice的origin/normal、流线的种子与积分设置。",
+            "title": "Parameters",
+            "type": "object"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          }
+        },
+        "required": [
+          "operation",
+          "id",
+          "parameters"
+        ],
+        "title": "ObjectUpdateCommand",
+        "type": "object"
+      },
+      "PickCommand": {
+        "additionalProperties": false,
+        "description": "沿射线拾取实体（pick）",
+        "properties": {
+          "association": {
+            "default": "cell",
+            "description": "数组或实体归属：point表示网格点，cell表示网格单元。",
+            "enum": [
+              "point",
+              "cell"
+            ],
+            "title": "Association",
+            "type": "string"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "operation": {
+            "const": "pick",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "ray": {
+            "description": "拾取射线的两个三维世界坐标点。",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Ray",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "ray"
+        ],
+        "title": "PickCommand",
+        "type": "object"
+      },
+      "PipelineNode": {
+        "additionalProperties": true,
+        "description": "科学计算对象与开放但JSON可描述的算法参数。",
+        "properties": {
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "折线图数据源及横纵轴列设置。"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "所属算法的参数映射，例如Slice的origin/normal、流线的种子与积分设置。",
+            "title": "Parameters",
+            "type": "object"
+          },
+          "type": {
+            "description": "分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。",
+            "enum": [
+              "surface",
+              "slice",
+              "clip",
+              "glyph",
+              "streamline",
+              "isosurface",
+              "contour",
+              "plot_over_line"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "input",
+          "type"
+        ],
+        "title": "PipelineNode",
+        "type": "object"
+      },
+      "PlaneDragCommand": {
+        "additionalProperties": false,
+        "description": "预览辅助平面拖动（plane_drag）",
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "轴对齐包围盒，顺序为xmin/xmax/ymin/ymax/zmin/zmax。",
+            "title": "Bounds"
+          },
+          "end": {
+            "description": "拖动当前拾取射线，包含两个世界坐标点。",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "End",
+            "type": "array"
+          },
+          "handle": {
+            "description": "命中的辅助平面平移轴或旋转环标识。",
+            "title": "Handle",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input"
+          },
+          "normal": {
+            "description": "辅助平面的三维法向量。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Normal",
+            "type": "array"
+          },
+          "operation": {
+            "const": "plane_drag",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "origin": {
+            "description": "辅助平面的三维原点。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Origin",
+            "type": "array"
+          },
+          "start": {
+            "description": "拖动起始拾取射线，包含两个世界坐标点。",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Start",
+            "type": "array"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          }
+        },
+        "required": [
+          "operation",
+          "origin",
+          "normal",
+          "handle",
+          "start",
+          "end"
+        ],
+        "title": "PlaneDragCommand",
+        "type": "object"
+      },
+      "PlaybackCommand": {
+        "additionalProperties": false,
+        "description": "控制时间播放（playback）",
+        "properties": {
+          "action": {
+            "description": "播放动作：play播放、pause暂停、stop停止、step单步。",
+            "enum": [
+              "play",
+              "pause",
+              "stop",
+              "step"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "direction": {
+            "default": 1,
+            "description": "相机标准方向、窗口分割方向或播放方向，取值见当前操作枚举。",
+            "enum": [
+              -1,
+              1
+            ],
+            "title": "Direction",
+            "type": "integer"
+          },
+          "operation": {
+            "const": "playback",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "action"
+        ],
+        "title": "PlaybackCommand",
+        "type": "object"
+      },
+      "PlotOverLineCommand": {
+        "additionalProperties": false,
+        "description": "沿线段提取物理量（plot_over_line）",
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "选择的物理量数组名；具体查询中空列表与省略的语义按操作说明执行。",
+            "title": "Fields"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "operation": {
+            "const": "plot_over_line",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "point1": {
+            "description": "线段起点的三维世界坐标。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Point1",
+            "type": "array"
+          },
+          "point2": {
+            "description": "线段终点的三维世界坐标。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Point2",
+            "type": "array"
+          },
+          "resolution": {
+            "default": 1000,
+            "description": "线段采样分辨率；查询允许范围为2至20000。",
+            "title": "Resolution",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "point1",
+          "point2"
+        ],
+        "title": "PlotOverLineCommand",
+        "type": "object"
+      },
+      "PresentationUpdateCommand": {
+        "additionalProperties": false,
+        "description": "更新瞬态呈现设置（presentation_update）",
+        "properties": {
+          "operation": {
+            "const": "presentation_update",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "目标视图或瞬态呈现的设置映射。",
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "operation",
+          "settings"
+        ],
+        "title": "PresentationUpdateCommand",
+        "type": "object"
+      },
+      "PreviewClearCommand": {
+        "additionalProperties": false,
+        "description": "清除临时预览（preview_clear）",
+        "properties": {
+          "operation": {
+            "const": "preview_clear",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "PreviewClearCommand",
+        "type": "object"
+      },
+      "PreviewUpdateCommand": {
+        "additionalProperties": false,
+        "description": "更新临时分析预览（preview_update）",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "kind": {
+            "description": "临时预览类型：切面、剖切、辅助平面、流线、采样点或线段；具体取值见枚举。",
+            "enum": [
+              "slice",
+              "clip",
+              "plane",
+              "streamline",
+              "probe",
+              "plot_over_line"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "operation": {
+            "const": "preview_update",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "所属算法的参数映射，例如Slice的origin/normal、流线的种子与积分设置。",
+            "title": "Parameters",
+            "type": "object"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          }
+        },
+        "required": [
+          "operation",
+          "kind",
+          "input",
+          "parameters"
+        ],
+        "title": "PreviewUpdateCommand",
+        "type": "object"
+      },
+      "ProbeCommand": {
+        "additionalProperties": false,
+        "description": "查询空间点采样（probe）",
+        "properties": {
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "operation": {
+            "const": "probe",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "positions": {
+            "description": "待采样的三维坐标列表，使用数据集世界坐标。",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Positions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "positions"
+        ],
+        "title": "ProbeCommand",
+        "type": "object"
+      },
+      "ProbeCreateCommand": {
+        "additionalProperties": false,
+        "description": "创建采样点（probe_create）",
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "选择的物理量数组名；具体查询中空列表与省略的语义按操作说明执行。",
+            "title": "Fields"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "operation": {
+            "const": "probe_create",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "position": {
+            "description": "三维世界坐标；用于相机时表示相机位置，用于Probe时表示采样点。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Position",
+            "type": "array"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相关视图编号列表或逐视图设置，具体结构由当前模型定义。",
+            "title": "Views"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "position"
+        ],
+        "title": "ProbeCreateCommand",
+        "type": "object"
+      },
+      "ProbeUpdateCommand": {
+        "additionalProperties": false,
+        "description": "更新采样点（probe_update）",
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "选择的物理量数组名；具体查询中空列表与省略的语义按操作说明执行。",
+            "title": "Fields"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "probe_update",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "三维世界坐标；用于相机时表示相机位置，用于Probe时表示采样点。",
+            "title": "Position"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相关视图编号列表或逐视图设置，具体结构由当前模型定义。",
+            "title": "Views"
+          }
+        },
+        "required": [
+          "operation",
+          "id"
+        ],
+        "title": "ProbeUpdateCommand",
+        "type": "object"
+      },
+      "ProbeVisibilityCommand": {
+        "additionalProperties": false,
+        "description": "设置采样点与标签显隐（probe_visibility）",
+        "properties": {
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "是否显示采样点标签。",
+            "title": "Label"
+          },
+          "operation": {
+            "const": "probe_visibility",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "view": {
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View",
+            "type": "integer"
+          },
+          "visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前对象在目标视图中的可见状态，不向父子对象传播。",
+            "title": "Visible"
+          }
+        },
+        "required": [
+          "operation",
+          "id",
+          "view"
+        ],
+        "title": "ProbeVisibilityCommand",
+        "type": "object"
+      },
+      "PublicAsset": {
+        "additionalProperties": true,
+        "description": "public_asset现有投影，不包含内部存储路径或摘要。",
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上传网格的稳定资产标识。",
+            "title": "Artifact Id"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "文件或输出格式。",
+            "title": "Format"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "leaf": {
+            "description": "是否为可选择的叶子资产。",
+            "title": "Leaf",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "原始文件的字节数。",
+            "title": "Size Bytes"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "资产更新时间。",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "name",
+          "format",
+          "size_bytes",
+          "updated_at",
+          "id",
+          "leaf"
+        ],
+        "title": "PublicAsset",
+        "type": "object"
+      },
+      "PublicAssetList": {
+        "additionalProperties": true,
+        "description": "GET artifacts列出现有公开资产。",
+        "properties": {
+          "items": {
+            "description": "本次查询或上传返回的条目列表。",
+            "items": {
+              "$ref": "#/components/schemas/PublicAsset"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PublicAssetList",
+        "type": "object"
+      },
+      "Query": {
+        "additionalProperties": false,
+        "description": "查询只接受已公开能力，不能通过查询通道修改场景。",
+        "properties": {
+          "association": {
+            "anyOf": [
+              {
+                "enum": [
+                  "point",
+                  "cell"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "数组或实体归属：point表示网格点，cell表示网格单元。",
+            "title": "Association"
+          },
+          "chart": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "折线图数据源及横纵轴列设置。",
+            "title": "Chart"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "物理量引用，包含数组名、点/单元归属和分量。",
+            "title": "Field"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "选择的物理量数组名；具体查询中空列表与省略的语义按操作说明执行。",
+            "title": "Fields"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "渲染或拾取窗口的像素高度。",
+            "title": "Height"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input"
+          },
+          "normalized": {
+            "default": true,
+            "description": "是否使用归一化屏幕坐标。",
+            "title": "Normalized",
+            "type": "boolean"
+          },
+          "operation": {
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "enum": [
+              "snapshot",
+              "object_defaults",
+              "field_info",
+              "scene_pick",
+              "chart_data",
+              "probe",
+              "temporal",
+              "entity",
+              "pick",
+              "delete_preview",
+              "request_status",
+              "plot_over_line"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "point1": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "线段起点的三维世界坐标。",
+            "title": "Point1"
+          },
+          "point2": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "线段终点的三维世界坐标。",
+            "title": "Point2"
+          },
+          "positions": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "待采样的三维坐标列表，使用数据集世界坐标。",
+            "title": "Positions"
+          },
+          "ray": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "拾取射线的两个三维世界坐标点。",
+            "title": "Ray"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "调用方生成的稳定请求标识；同一请求重试需保持一致，用于防重或查询执行结果。",
+            "title": "Request Id"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "线段采样分辨率；查询允许范围为2至20000。",
+            "title": "Resolution"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图表的数据源对象标识。",
+            "title": "Source"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。",
+            "title": "Type"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "渲染或拾取窗口的像素宽度。",
+            "title": "Width"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "拾取横坐标；normalized=true时使用归一化坐标。",
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "拾取纵坐标；normalized=true时使用归一化坐标。",
+            "title": "Y"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "Query",
+        "type": "object"
+      },
+      "RenderConnection": {
+        "additionalProperties": false,
+        "description": "浏览器只得到当前会话的受控路径及渲染能力。",
+        "properties": {
+          "mode": {
+            "description": "渲染模式：local由浏览器绘制几何，remote接收服务器渲染图像。",
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "protocol_version": {
+            "const": "1",
+            "description": "协议版本。v2提供请求防重与可选修订检查；v1保留兼容。",
+            "title": "Protocol Version",
+            "type": "string"
+          },
+          "render_window_id": {
+            "description": "本会话内部的渲染窗口标识，用于授权WSLink交互。",
+            "title": "Render Window Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "固定配置修订号；读取时省略表示最新修订。",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "secret": {
+            "description": "短作用域渲染连接凭据；不要写入日志或分享链接。",
+            "title": "Secret",
+            "type": "string"
+          },
+          "view_id": {
+            "description": "业务视图编号，必须属于当前会话。",
+            "title": "View Id",
+            "type": "integer"
+          },
+          "ws_url": {
+            "description": "当前会话的受控WebSocket地址；相对路径按服务入口解析。",
+            "title": "Ws Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view_id",
+          "mode",
+          "render_window_id",
+          "protocol_version",
+          "ws_url",
+          "secret",
+          "revision"
+        ],
+        "title": "RenderConnection",
+        "type": "object"
+      },
+      "RenderConnectionRequest": {
+        "additionalProperties": false,
+        "description": "一个业务视图的渲染连接申请。",
+        "properties": {
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "mode": {
+            "description": "渲染模式：local由浏览器绘制几何，remote接收服务器渲染图像。",
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "view_id": {
+            "description": "业务视图编号，必须属于当前会话。",
+            "minimum": 0.0,
+            "title": "View Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "context_id",
+          "view_id",
+          "mode"
+        ],
+        "title": "RenderConnectionRequest",
+        "type": "object"
+      },
+      "SceneLayer": {
+        "additionalProperties": true,
+        "description": "对象在一个视图中的显示实例。",
+        "properties": {
+          "color": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "颜色映射、范围、色标等显示设置。",
+            "title": "Color",
+            "type": "object"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldReference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "物理量引用，包含数组名、点/单元归属和分量。"
+          },
+          "helpers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "当前对象的辅助平面、流线种子等附件显示设置。",
+            "title": "Helpers",
+            "type": "object"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "style": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "表面、线框、透明度、线宽等显示属性。",
+            "title": "Style",
+            "type": "object"
+          },
+          "view": {
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View",
+            "type": "integer"
+          },
+          "visible": {
+            "default": true,
+            "description": "当前对象在目标视图中的可见状态，不向父子对象传播。",
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "input",
+          "view"
+        ],
+        "title": "SceneLayer",
+        "type": "object"
+      },
+      "SceneProbe": {
+        "additionalProperties": true,
+        "description": "具有真实输入身份和逐视图可见性的采样点。",
+        "properties": {
+          "fields": {
+            "description": "选择的物理量数组名；具体查询中空列表与省略的语义按操作说明执行。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "position": {
+            "description": "三维世界坐标；用于相机时表示相机位置，用于Probe时表示采样点。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Position",
+            "type": "array"
+          },
+          "views": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "相关视图编号列表或逐视图设置，具体结构由当前模型定义。",
+            "title": "Views",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "input",
+          "position"
+        ],
+        "title": "SceneProbe",
+        "type": "object"
+      },
+      "SceneSnapshot": {
+        "additionalProperties": true,
+        "description": "会话查询返回的场景与数据事实。",
+        "properties": {
+          "attachments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "临时辅助几何和标注信息。",
+            "title": "Attachments",
+            "type": "object"
+          },
+          "datasets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DatasetProfile"
+            },
+            "description": "各来源或对象的数据画像，不包含完整数组字节。",
+            "title": "Datasets",
+            "type": "object"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/JsonValue",
+            "description": "当前提取结果，例如Probe或线段采样表。"
+          },
+          "missing": {
+            "description": "缺失来源或时间帧列表；缺失不填零。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "probes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "采样点配置或结果映射，具体结构由模型定义。",
+            "title": "Probes",
+            "type": "object"
+          },
+          "seed_surfaces": {
+            "description": "可作为流线种子的受控命名面选项。",
+            "items": {
+              "$ref": "#/components/schemas/SeedSurfaceItem"
+            },
+            "title": "Seed Surfaces",
+            "type": "array"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SceneSpec",
+            "description": "完整科学场景配置。"
+          },
+          "times": {
+            "description": "可用时间值列表。",
+            "items": {
+              "type": "number"
+            },
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "spec",
+          "datasets",
+          "times",
+          "missing"
+        ],
+        "title": "SceneSnapshot",
+        "type": "object"
+      },
+      "SceneSource": {
+        "additionalProperties": true,
+        "description": "科学场景来源。",
+        "properties": {
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/SourceReference",
+            "description": "固定的资源身份和修订引用，不内置文件副本。"
+          }
+        },
+        "required": [
+          "id",
+          "ref"
+        ],
+        "title": "SceneSource",
+        "type": "object"
+      },
+      "SceneSpec": {
+        "additionalProperties": true,
+        "description": "前端、保存、输出共用的场景配置。",
+        "properties": {
+          "kind": {
+            "const": "phys_field",
+            "description": "配置类型，物理场工作台固定为phys_field。",
+            "title": "Kind",
+            "type": "string"
+          },
+          "layers": {
+            "description": "对象在各视图中的显示实例列表。",
+            "items": {
+              "$ref": "#/components/schemas/SceneLayer"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "窗口排列配置，不改变科学处理对象。",
+            "title": "Layout"
+          },
+          "link_groups": {
+            "description": "相机联动组，组内三维窗口共享完整相机。",
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Link Groups",
+            "type": "array"
+          },
+          "pipeline": {
+            "description": "已声明的科学处理管线及其参数。",
+            "items": {
+              "$ref": "#/components/schemas/PipelineNode"
+            },
+            "title": "Pipeline",
+            "type": "array"
+          },
+          "probes": {
+            "description": "采样点配置或结果映射，具体结构由模型定义。",
+            "items": {
+              "$ref": "#/components/schemas/SceneProbe"
+            },
+            "title": "Probes",
+            "type": "array"
+          },
+          "renderer": {
+            "default": "local",
+            "description": "默认或当前渲染模式：local本地几何，remote远程图像。",
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Renderer",
+            "type": "string"
+          },
+          "schema_version": {
+            "description": "科学场景配置格式版本。",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "初始受控网格来源清单；空列表创建空工作区。",
+            "items": {
+              "$ref": "#/components/schemas/SceneSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "time": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "时间步和当前时间设置。",
+            "title": "Time",
+            "type": "object"
+          },
+          "views": {
+            "description": "相关视图编号列表或逐视图设置，具体结构由当前模型定义。",
+            "items": {
+              "$ref": "#/components/schemas/SceneView"
+            },
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "kind",
+          "sources",
+          "pipeline",
+          "layers",
+          "views"
+        ],
+        "title": "SceneSpec",
+        "type": "object"
+      },
+      "SceneView": {
+        "additionalProperties": true,
+        "description": "窗口的规范化显示与图表设置。",
+        "properties": {
+          "axes": {
+            "default": true,
+            "description": "是否显示方向坐标轴。",
+            "title": "Axes",
+            "type": "boolean"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "视图背景颜色分量。",
+            "title": "Background"
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Camera"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "完整相机姿态、投影、尺度和裁剪设置。"
+          },
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "折线图数据源及横纵轴列设置。"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "integer"
+          },
+          "lic_restore_renderer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local",
+                  "remote"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "退出Surface LIC时恢复的原渲染模式。",
+            "title": "Lic Restore Renderer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "对象或文件的显示名称。",
+            "title": "Name"
+          },
+          "renderer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local",
+                  "remote"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "默认或当前渲染模式：local本地几何，remote远程图像。",
+            "title": "Renderer"
+          },
+          "shadows": {
+            "default": false,
+            "description": "是否启用阴影；仅在受支持的远程环境开放。",
+            "title": "Shadows",
+            "type": "boolean"
+          },
+          "type": {
+            "default": "render",
+            "description": "分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。",
+            "enum": [
+              "render",
+              "line_chart"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SceneView",
+        "type": "object"
+      },
+      "SeedSurfaceItem": {
+        "additionalProperties": false,
+        "description": "流线种子选择器使用的受控来源身份。",
+        "properties": {
+          "text": {
+            "description": "向用户显示的选项文字。",
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "description": "选项值或时间值，按操作定义解释。",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "value"
+        ],
+        "title": "SeedSurfaceItem",
+        "type": "object"
+      },
+      "SessionCommand": {
+        "additionalProperties": false,
+        "description": "兼容旧操作载荷，并为显式v2增加请求身份与预期修订。",
+        "properties": {
+          "command": {
+            "additionalProperties": true,
+            "description": "业务命令。v2按operation选择对应结构；v1保留旧字典载荷。",
+            "title": "Command",
+            "type": "object"
+          },
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "expected_scene_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "预期科学场景修订号；不匹配时返回冲突，不覆盖新状态。",
+            "title": "Expected Scene Revision"
+          },
+          "protocol_version": {
+            "const": 1,
+            "default": 1,
+            "description": "协议版本。v2提供请求防重与可选修订检查；v1保留兼容。",
+            "title": "Protocol Version",
+            "type": "integer"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "调用方生成的稳定请求标识；同一请求重试需保持一致，用于防重或查询执行结果。",
+            "title": "Request Id"
+          }
+        },
+        "required": [
+          "context_id",
+          "command"
+        ],
+        "title": "SessionCommand",
+        "type": "object"
+      },
+      "SessionQuery": {
+        "additionalProperties": false,
+        "description": "上下文绑定的只读业务查询。",
+        "properties": {
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/Query",
+            "description": "只读查询结构；不允许通过此通道夹带场景写入。"
+          }
+        },
+        "required": [
+          "context_id",
+          "query"
+        ],
+        "title": "SessionQuery",
+        "type": "object"
+      },
+      "SnapshotCommand": {
+        "additionalProperties": false,
+        "description": "读取场景快照（snapshot）",
+        "properties": {
+          "operation": {
+            "const": "snapshot",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "SnapshotCommand",
+        "type": "object"
+      },
+      "SourceReference": {
+        "additionalProperties": true,
+        "description": "保存配置引用资源身份，不内置服务器绝对路径。",
+        "properties": {
+          "asset_id": {
+            "description": "资源的稳定资产标识。",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "member": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "资产中的相对成员名称，复合或多文件来源可使用。",
+            "title": "Member"
+          },
+          "revision": {
+            "description": "来源资源的固定修订或内容身份，按来源登记结果保存，不随路径内容自动更新。",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "revision"
+        ],
+        "title": "SourceReference",
+        "type": "object"
+      },
+      "SourceRemoveCommand": {
+        "additionalProperties": false,
+        "description": "移除场景来源引用（source_remove）",
+        "properties": {
+          "cascade": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "是否同时删除依赖对象；删除不移除原始资源文件。",
+            "title": "Cascade"
+          },
+          "id": {
+            "description": "目标对象或数据实体标识；具体含义按操作类型确定。",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "const": "source_remove",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "id"
+        ],
+        "title": "SourceRemoveCommand",
+        "type": "object"
+      },
+      "TemporalCommand": {
+        "additionalProperties": false,
+        "description": "查询时序采样（temporal）",
+        "properties": {
+          "input": {
+            "description": "输入科学对象或来源的标识，不是文件路径。",
+            "title": "Input",
+            "type": "string"
+          },
+          "operation": {
+            "const": "temporal",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "positions": {
+            "description": "待采样的三维坐标列表，使用数据集世界坐标。",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Positions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operation",
+          "input",
+          "positions"
+        ],
+        "title": "TemporalCommand",
+        "type": "object"
+      },
+      "TimeCommand": {
+        "additionalProperties": false,
+        "description": "切换当前时间（time）",
+        "properties": {
+          "operation": {
+            "const": "time",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "value": {
+            "description": "选项值或时间值，按操作定义解释。",
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "operation",
+          "value"
+        ],
+        "title": "TimeCommand",
+        "type": "object"
+      },
+      "TypedSessionState": {
+        "description": "保留响应事实且给生成客户端提供完整核心场景结构。",
+        "properties": {
+          "event_seq": {
+            "description": "事件序号；发现缺口后读取权威快照恢复。",
+            "title": "Event Seq",
+            "type": "integer"
+          },
+          "presentation": {
+            "additionalProperties": true,
+            "description": "临时呈现状态，不替代已保存的科学配置。",
+            "title": "Presentation",
+            "type": "object"
+          },
+          "presentation_revision": {
+            "description": "瞬态呈现状态修订号，与科学场景独立。",
+            "title": "Presentation Revision",
+            "type": "integer"
+          },
+          "scene_revision": {
+            "description": "科学场景修订号；相机实时帧和临时预览不逐帧增加此值。",
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/SceneSnapshot",
+            "description": "权威科学场景快照，包含配置、数据画像和提取结果。"
+          },
+          "status": {
+            "const": "ready",
+            "description": "当前状态，具体可选值见枚举。",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot",
+          "scene_revision",
+          "presentation_revision",
+          "event_seq",
+          "status",
+          "presentation"
+        ],
+        "title": "TypedSessionState",
+        "type": "object"
+      },
+      "UploadedAsset": {
+        "additionalProperties": true,
+        "description": "一次上传的现有结果：公开资产投影及其稳定身份。",
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/PublicAsset",
+            "description": "公开资产信息，不包含服务器私有存储路径。"
+          },
+          "artifact_id": {
+            "description": "上传网格的稳定资产标识。",
+            "title": "Artifact Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact",
+          "artifact_id"
+        ],
+        "title": "UploadedAsset",
+        "type": "object"
+      },
+      "UploadedAssetList": {
+        "additionalProperties": true,
+        "description": "POST artifacts返回上传结果，不能将wrapper当作资产本身。",
+        "properties": {
+          "items": {
+            "description": "本次查询或上传返回的条目列表。",
+            "items": {
+              "$ref": "#/components/schemas/UploadedAsset"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "UploadedAssetList",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Version2SessionCommand": {
+        "additionalProperties": false,
+        "description": "v2业务操作具有源端生成的判别联合，不使用任意字典。",
+        "properties": {
+          "command": {
+            "description": "业务命令。v2按operation选择对应结构；v1保留旧字典载荷。",
+            "discriminator": {
+              "mapping": {
+                "apply": "#/components/schemas/ApplyCommand",
+                "camera": "#/components/schemas/CameraCommand",
+                "chart_update": "#/components/schemas/ChartUpdateCommand",
+                "delete_preview": "#/components/schemas/DeletePreviewCommand",
+                "display": "#/components/schemas/DisplayCommand",
+                "entity": "#/components/schemas/EntityCommand",
+                "link_views": "#/components/schemas/LinkViewsCommand",
+                "object_copy": "#/components/schemas/ObjectCopyCommand",
+                "object_create": "#/components/schemas/ObjectCreateCommand",
+                "object_delete": "#/components/schemas/ObjectDeleteCommand",
+                "object_rename": "#/components/schemas/ObjectRenameCommand",
+                "object_update": "#/components/schemas/ObjectUpdateCommand",
+                "pick": "#/components/schemas/PickCommand",
+                "plane_drag": "#/components/schemas/PlaneDragCommand",
+                "playback": "#/components/schemas/PlaybackCommand",
+                "plot_over_line": "#/components/schemas/PlotOverLineCommand",
+                "presentation_update": "#/components/schemas/PresentationUpdateCommand",
+                "preview_clear": "#/components/schemas/PreviewClearCommand",
+                "preview_update": "#/components/schemas/PreviewUpdateCommand",
+                "probe": "#/components/schemas/ProbeCommand",
+                "probe_create": "#/components/schemas/ProbeCreateCommand",
+                "probe_update": "#/components/schemas/ProbeUpdateCommand",
+                "probe_visibility": "#/components/schemas/ProbeVisibilityCommand",
+                "snapshot": "#/components/schemas/SnapshotCommand",
+                "source_remove": "#/components/schemas/SourceRemoveCommand",
+                "temporal": "#/components/schemas/TemporalCommand",
+                "time": "#/components/schemas/TimeCommand",
+                "view_close": "#/components/schemas/ViewCloseCommand",
+                "view_create": "#/components/schemas/ViewCreateCommand",
+                "view_layout": "#/components/schemas/ViewLayoutCommand",
+                "view_update": "#/components/schemas/ViewUpdateCommand",
+                "visibility": "#/components/schemas/VisibilityCommand"
+              },
+              "propertyName": "operation"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApplyCommand"
+              },
+              {
+                "$ref": "#/components/schemas/SnapshotCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ObjectCreateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ObjectUpdateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ObjectRenameCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ObjectCopyCommand"
+              },
+              {
+                "$ref": "#/components/schemas/DeletePreviewCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ObjectDeleteCommand"
+              },
+              {
+                "$ref": "#/components/schemas/SourceRemoveCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeCreateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeUpdateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeVisibilityCommand"
+              },
+              {
+                "$ref": "#/components/schemas/DisplayCommand"
+              },
+              {
+                "$ref": "#/components/schemas/CameraCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ViewCreateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ViewCloseCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ViewLayoutCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ViewUpdateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/LinkViewsCommand"
+              },
+              {
+                "$ref": "#/components/schemas/TimeCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PlaneDragCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PreviewUpdateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PreviewClearCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PresentationUpdateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/VisibilityCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PlaybackCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ChartUpdateCommand"
+              },
+              {
+                "$ref": "#/components/schemas/ProbeCommand"
+              },
+              {
+                "$ref": "#/components/schemas/TemporalCommand"
+              },
+              {
+                "$ref": "#/components/schemas/EntityCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PickCommand"
+              },
+              {
+                "$ref": "#/components/schemas/PlotOverLineCommand"
+              }
+            ],
+            "title": "Command"
+          },
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "expected_scene_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "预期科学场景修订号；不匹配时返回冲突，不覆盖新状态。",
+            "title": "Expected Scene Revision"
+          },
+          "protocol_version": {
+            "const": 2,
+            "description": "协议版本。v2提供请求防重与可选修订检查；v1保留兼容。",
+            "title": "Protocol Version",
+            "type": "integer"
+          },
+          "request_id": {
+            "description": "调用方生成的稳定请求标识；同一请求重试需保持一致，用于防重或查询执行结果。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id",
+          "protocol_version",
+          "request_id",
+          "command"
+        ],
+        "title": "Version2SessionCommand",
+        "type": "object"
+      },
+      "ViewCloseCommand": {
+        "additionalProperties": false,
+        "description": "关闭视图（view_close）",
+        "properties": {
+          "operation": {
+            "const": "view_close",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "view": {
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "view"
+        ],
+        "title": "ViewCloseCommand",
+        "type": "object"
+      },
+      "ViewCreateCommand": {
+        "additionalProperties": false,
+        "description": "创建或分割视图（view_create）",
+        "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "horizontal",
+                  "vertical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "相机标准方向、窗口分割方向或播放方向，取值见当前操作枚举。",
+            "title": "Direction"
+          },
+          "operation": {
+            "const": "view_create",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图表的数据源对象标识。",
+            "title": "Source"
+          },
+          "view": {
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View",
+            "type": "integer"
+          },
+          "view_type": {
+            "default": "render",
+            "description": "新窗口类型：render三维渲染，line_chart折线图。",
+            "enum": [
+              "render",
+              "line_chart"
+            ],
+            "title": "View Type",
+            "type": "string"
+          },
+          "x_array": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "横轴数据列名，默认arc_length弧长。",
+            "title": "X Array"
+          },
+          "y_arrays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "纵轴数据列名列表。",
+            "title": "Y Arrays"
+          }
+        },
+        "required": [
+          "operation",
+          "view"
+        ],
+        "title": "ViewCreateCommand",
+        "type": "object"
+      },
+      "ViewLayoutCommand": {
+        "additionalProperties": false,
+        "description": "调整视图排列（view_layout）",
+        "properties": {
+          "layout": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "窗口排列配置，不改变科学处理对象。",
+            "title": "Layout",
+            "type": "object"
+          },
+          "operation": {
+            "const": "view_layout",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "layout"
+        ],
+        "title": "ViewLayoutCommand",
+        "type": "object"
+      },
+      "ViewUpdateCommand": {
+        "additionalProperties": false,
+        "description": "更新当前视图设置（view_update）",
+        "properties": {
+          "operation": {
+            "const": "view_update",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "目标视图或瞬态呈现的设置映射。",
+            "title": "Settings",
+            "type": "object"
+          },
+          "view": {
+            "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
+            "title": "View",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation",
+          "view",
+          "settings"
+        ],
+        "title": "ViewUpdateCommand",
+        "type": "object"
+      },
+      "VisibilityCommand": {
+        "additionalProperties": false,
+        "description": "设置场景可见性（visibility）",
+        "properties": {
+          "operation": {
+            "const": "visibility",
+            "description": "操作名称，用于选择具体业务命令或只读查询。",
+            "title": "Operation",
+            "type": "string"
+          },
+          "visible": {
+            "description": "当前对象在目标视图中的可见状态，不向父子对象传播。",
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operation",
+          "visible"
+        ],
+        "title": "VisibilityCommand",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "独立可视化后端：统一提供网格来源、科学场景、分析、保存与输出接口。React工作台、脚本及后续Agent复用同一业务能力。\n\n先取得可信context_id，再创建工作区并执行命令或查询。目录权限由可信上下文决定；控制令牌仅用于受控登记，不应交给浏览器。\n\nSwagger只列HTTP接口。事件WebSocket、Trame/WSLink几何与图像、实时相机协议另见仓库docs/api/README.md和contracts/rendering.json。",
+    "title": "AI4E 可视化后端接口",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "description": "稳定入口交给前端部署边界，后端本身不伪装可用工作台。",
+        "operationId": "home__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "重定向到/workspace/；完整页面由独立React前端提供。"
+          }
+        },
+        "summary": "跳转至工作台入口",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/access-contexts": {
+      "post": {
+        "description": "由VIS核验宿主登录及项目任务访问，服务端生成context，随后另行创建session。",
+        "operationId": "request_access_api_access_contexts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessContextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessContextResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "申请或更新当前用户的VIS授权",
+        "tags": [
+          "网格与文件",
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/access-contexts/{context_id}": {
+      "delete": {
+        "description": "撤销仅影响该context，已有HTTP与WS均不能继续使用。",
+        "operationId": "revoke_access_api_access_contexts__context_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "撤销自己的VIS授权与会话",
+        "tags": [
+          "网格与文件",
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/artifacts": {
+      "get": {
+        "description": "列出当前独立实例中上传的网格。",
+        "operationId": "list_meshes_api_artifacts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAssetList"
+                }
+              }
+            },
+            "description": "独立站返回实例资产；启用宿主认证后仅返回当前用户的上传资产。"
+          }
+        },
+        "summary": "列出已上传网格",
+        "tags": [
+          "网格与文件"
+        ]
+      },
+      "post": {
+        "description": "使用原工作台上传表单登记网格文件。",
+        "operationId": "upload_meshes_api_artifacts_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_meshes_api_artifacts_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedAssetList"
+                }
+              }
+            },
+            "description": "返回每个上传文件的公开资产信息和稳定标识；后续通过来源追加接口加载。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "上传网格文件",
+        "tags": [
+          "网格与文件"
+        ]
+      }
+    },
+    "/api/bootstrap": {
+      "get": {
+        "description": "向独立浏览器交接启动时绑定的不透明上下文。",
+        "operationId": "bootstrap_api_bootstrap_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回启动时登记的context_id；没有默认上下文时返回503。"
+          }
+        },
+        "summary": "获取默认启动上下文",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/capabilities": {
+      "get": {
+        "description": "声明产品业务能力与渲染限制，不等同于VTK/EGL健康检查。",
+        "operationId": "capabilities_api_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回协议、分析工具、渲染模式、窗口及输出限制；不等于GPU健康检查。"
+          }
+        },
+        "summary": "查询业务与渲染能力",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/contexts": {
+      "post": {
+        "description": "仅可信宿主持控制凭据注册用户目录，返回定向交付的工作台能力。",
+        "operationId": "register_context_api_contexts_post",
+        "parameters": [
+          {
+            "description": "可信宿主控制凭据，格式为Bearer加空格和AI4E_VIS_CONTROL_TOKEN；不要交给普通浏览器。",
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "可信宿主控制凭据，格式为Bearer加空格和AI4E_VIS_CONTROL_TOKEN；不要交给普通浏览器。",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextGrant",
+                "description": "当前操作的请求体，字段与约束见下方模型。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回本进程有效的context_id和工作台地址；需要服务器控制凭据，不是登录接口。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "登记可信用户与目录权限",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/contexts/{identity}": {
+      "delete": {
+        "description": "仅服务器控制令牌可以撤销其他用户的授权，旧会话同时释放。",
+        "operationId": "revoke_trusted_context_api_contexts__identity__delete",
+        "parameters": [
+          {
+            "description": "需要撤销的context_id，可用于权限收回或目录策略变更。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "需要撤销的context_id，可用于权限收回或目录策略变更。",
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "服务端控制令牌，不得交给浏览器。",
+            "in": "header",
+            "name": "x-control-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "服务端控制令牌，不得交给浏览器。",
+              "title": "X-Control-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "可信控制方撤销指定VIS授权",
+        "tags": [
+          "服务与授权"
+        ]
+      },
+      "get": {
+        "description": "只公开来源身份和保存作用域，不暴露机器路径。",
+        "operationId": "context_summary_api_contexts__identity__get",
+        "parameters": [
+          {
+            "description": "可信授权上下文标识，由启动配置或受控登记取得。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "可信授权上下文标识，由启动配置或受控登记取得。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回用户、来源身份和项目任务摘要，不返回服务器目录或控制凭据。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取授权上下文摘要",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/examples": {
+      "get": {
+        "description": "提供独立案例清单，不混入上传或服务器来源。",
+        "operationId": "examples_api_examples_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回可显式导入的案例标识和名称；不会自动加载案例。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出内置案例",
+        "tags": [
+          "网格与文件"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "只报告独立工作台进程可用，不初始化平台示例目录。",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回独立VIS进程存活信息；不代表VTK、GPU或文件系统已验收。"
+          }
+        },
+        "summary": "检查后端存活",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/job-results": {
+      "get": {
+        "description": "只读可信宿主显式索引，不从前端路径推导权限。",
+        "operationId": "list_job_results_api_job_results_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出授权任务的作业产物",
+        "tags": [
+          "物理场会话",
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/phys/sessions": {
+      "post": {
+        "description": "建立独立工作区，可显式提供配置或使用受控来源。",
+        "operationId": "create_session_api_phys_sessions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "创建参数：context_id必填；renderer可选local/remote；spec可选完整科学配置，省略时创建空场景。",
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回工作区标识、连接资料和初始快照；没有spec时为空场景。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "创建可视化工作区",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}": {
+      "delete": {
+        "description": "显式关闭工作区。",
+        "operationId": "close_api_phys_sessions__identity__delete",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "关闭会话并释放其工作进程和渲染资源。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "关闭可视化工作区",
+        "tags": [
+          "物理场会话"
+        ]
+      },
+      "get": {
+        "description": "断线恢复读取权威快照，不依赖浏览器控件。",
+        "operationId": "session_state_api_phys_sessions__identity__get",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TypedSessionState"
+                }
+              }
+            },
+            "description": "返回科学场景、瞬态呈现及各自修订；用于断线或事件缺口恢复。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取工作区权威状态",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/commands": {
+      "post": {
+        "description": "旧调用保持原结果，v2使用唯一业务事务和可查询请求身份。\n\nchart_update是源级轴设置，更新采样对象和所有引用该源的折线图窗；\nview仅表示调用上下文，在三维视图属性区调用也会同步图窗。\nview_update(settings.chart)只覆盖指定图窗，不修改采样源或其他图窗；\n后续显式chart_update会再次统一该源全部图窗。换轴不重算采样点。",
+        "operationId": "command_api_phys_sessions__identity__commands_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Version2SessionCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SessionCommand"
+                  }
+                ],
+                "description": "当前操作的请求体，字段与约束见下方模型。",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回更新后的会话状态和操作结果；v2错误保留request_id及实际错误状态。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "执行统一业务命令",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/examples": {
+      "post": {
+        "description": "用户明确选择后才将案例加入当前工作区。",
+        "operationId": "import_example_api_phys_sessions__identity__examples_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExampleOpen",
+                "description": "当前操作的请求体，字段与约束见下方模型。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回添加案例后的场景快照，仅在用户明确选择时执行。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导入指定内置案例",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/files": {
+      "post": {
+        "description": "把授权目录内的结果文件原位加载到当前工作区。",
+        "operationId": "open_file_api_phys_sessions__identity__files_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileOpen",
+                "description": "当前操作的请求体，字段与约束见下方模型。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回加载后的场景快照；不上传、不复制、不移动原文件。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "原位打开服务器结果文件",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/heartbeat": {
+      "post": {
+        "description": "活动页面刷新租约；关闭页面后自然回收。",
+        "operationId": "heartbeat_api_phys_sessions__identity__heartbeat_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "租约参数：context_id必须与会话所属上下文一致。",
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回alive状态；停止心跳后按现有租约策略回收。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "维持工作区租约",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/job-imports": {
+      "post": {
+        "description": "统一业务门面原子加载，失败保留原工作台，成功回读来源身份。",
+        "operationId": "import_jobs_api_phys_sessions__identity__job_imports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "批量追加作业产物",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/job-imports/{request_id}": {
+      "get": {
+        "description": "请求结果未知时只查询，不自动重复发起导入。",
+        "operationId": "job_import_receipt_api_phys_sessions__identity__job_imports__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询作业导入回执",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/queries": {
+      "post": {
+        "description": "查询复用同一场景，不允许夹带写入命令。",
+        "operationId": "query_api_phys_sessions__identity__queries_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionQuery",
+                "description": "当前操作的请求体，字段与约束见下方模型。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回对应查询的结果，例如字段范围、拾取、采样或图表；不改变正式配置。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "执行只读科学查询",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/render-connections": {
+      "post": {
+        "description": "只对验证过的上下文、会话和业务视图发连接资料。",
+        "operationId": "render_connection_api_phys_sessions__identity__render_connections_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderConnectionRequest",
+                "description": "当前操作的请求体，字段与约束见下方模型。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderConnection"
+                }
+              }
+            },
+            "description": "返回当前会话指定视图的受控WS地址与凭据；不得泄露到日志。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "申请视图渲染连接",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/sources": {
+      "post": {
+        "description": "独立应用选择登记资产，宿主来源必须经过宿主控制通道。",
+        "operationId": "append_registered_api_phys_sessions__identity__sources_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "来源参数：context_id、asset_id必填；member可选资产内成员名。",
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回追加资产后的场景快照；保留原对象和相机。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "加载已上传网格",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/view/{context_id}/{identity}/{path}": {
+      "get": {
+        "description": "提供受上下文约束的 Trame 页面和静态资源。",
+        "operationId": "render_http_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "path",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "会话worker内的渲染协议资源相对路径，不是服务器文件路径。",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "会话worker内的渲染协议资源相对路径，不是服务器文件路径。",
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "透传本会话Trame协议资源；普通业务操作应使用统一命令与查询。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "访问会话渲染资源",
+        "tags": [
+          "物理场会话"
+        ]
+      },
+      "post": {
+        "description": "提供受上下文约束的 Trame 页面和静态资源。",
+        "operationId": "render_http_post",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "path",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          },
+          {
+            "description": "会话worker内的渲染协议资源相对路径，不是服务器文件路径。",
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "会话worker内的渲染协议资源相对路径，不是服务器文件路径。",
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "透传本会话Trame协议资源；普通业务操作应使用统一命令与查询。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "访问会话渲染资源",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/server-files": {
+      "get": {
+        "description": "浏览本上下文获授权的服务器目录，拒绝任意机器路径。",
+        "operationId": "browse_files_api_server_files_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "授权目录根标识，不是服务器绝对路径；留空使用当前上下文的首个可用根。",
+            "in": "query",
+            "name": "root_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "授权目录根标识，不是服务器绝对路径；留空使用当前上下文的首个可用根。",
+              "title": "Root Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "授权根内的相对目录；空字符串表示根目录。",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "授权根内的相对目录；空字符串表示根目录。",
+              "title": "Directory",
+              "type": "string"
+            }
+          },
+          {
+            "description": "目录列表偏移量，用于翻页。",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "目录列表偏移量，用于翻页。",
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回授权根、相对目录、文件元数据及分页信息，不读取网格内容。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "浏览服务器目录",
+        "tags": [
+          "网格与文件"
+        ]
+      }
+    },
+    "/api/server-files/locate": {
+      "get": {
+        "description": "定位当前用户授权内的完整文件或目录路径，后续打开仍使用根身份。",
+        "operationId": "locate_file_api_server_files_locate_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "服务器上的完整文件或目录路径，只能定位当前上下文已授权的范围。",
+            "in": "query",
+            "name": "location",
+            "required": true,
+            "schema": {
+              "description": "服务器上的完整文件或目录路径，只能定位当前上下文已授权的范围。",
+              "title": "Location",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回授权根标识、相对目录及可选文件选择；不扩大原目录权限。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "定位服务器文件或目录",
+        "tags": [
+          "网格与文件"
+        ]
+      }
+    },
+    "/api/visualizations": {
+      "get": {
+        "description": "列出独立工作台的已保存配置。",
+        "operationId": "list_configurations_api_visualizations_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回当前授权项目和任务作用域内的配置列表。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出已保存可视化配置",
+        "tags": [
+          "配置与导出"
+        ]
+      },
+      "post": {
+        "description": "来源身份校验后保存当前三维配置。",
+        "operationId": "save_configuration_api_visualizations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "保存参数：context_id、name、spec、request_id；更新已有配置另传visualization_id与expected_revision。只保存引用和配置。",
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回配置身份、修订及内容摘要；保存来源引用和参数，不复制原网格。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存可视化配置",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/visualizations/{visualization_id}": {
+      "get": {
+        "description": "读取固定修订；不创建报告表现或重新推荐方法。",
+        "operationId": "read_configuration_api_visualizations__visualization_id__get",
+        "parameters": [
+          {
+            "description": "已保存的可视化配置标识。",
+            "in": "path",
+            "name": "visualization_id",
+            "required": true,
+            "schema": {
+              "description": "已保存的可视化配置标识。",
+              "title": "Visualization Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "固定配置修订号；读取时省略表示最新修订。",
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "固定配置修订号；读取时省略表示最新修订。",
+              "title": "Revision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回指定固定修订；省略revision时读取最新修订。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取可视化配置修订",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/visualizations/{visualization_id}/exports": {
+      "post": {
+        "description": "显式生成固定修订输出。",
+        "operationId": "export_task_visualization_api_visualizations__visualization_id__exports_post",
+        "parameters": [
+          {
+            "description": "已保存的可视化配置标识。",
+            "in": "path",
+            "name": "visualization_id",
+            "required": true,
+            "schema": {
+              "description": "已保存的可视化配置标识。",
+              "title": "Visualization Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "输出参数：context_id、revision、options。options.format为png/csv/png_sequence/mp4，其他尺寸、帧率和时间范围按所选格式能力设置。",
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJob"
+                }
+              }
+            },
+            "description": "返回输出任务清单，随后轮询状态；只对指定已保存修订生成产物。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "创建固定修订输出任务",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/visualizations/{visualization_id}/exports/{export_id}": {
+      "get": {
+        "description": "输出状态与保存修订独立。",
+        "operationId": "export_status_api_visualizations__visualization_id__exports__export_id__get",
+        "parameters": [
+          {
+            "description": "已保存的可视化配置标识。",
+            "in": "path",
+            "name": "visualization_id",
+            "required": true,
+            "schema": {
+              "description": "已保存的可视化配置标识。",
+              "title": "Visualization Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "输出任务标识。",
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "description": "输出任务标识。",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJob"
+                }
+              }
+            },
+            "description": "返回运行、成功、失败或取消状态、帧进度及已提交文件清单。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询输出任务状态",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/visualizations/{visualization_id}/exports/{export_id}/cancel": {
+      "post": {
+        "description": "取消任务输出。",
+        "operationId": "cancel_export_api_visualizations__visualization_id__exports__export_id__cancel_post",
+        "parameters": [
+          {
+            "description": "已保存的可视化配置标识。",
+            "in": "path",
+            "name": "visualization_id",
+            "required": true,
+            "schema": {
+              "description": "已保存的可视化配置标识。",
+              "title": "Visualization Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "输出任务标识。",
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "description": "输出任务标识。",
+              "title": "Export Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "取消参数：context_id必须与任务所在授权作用域一致。",
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJob"
+                }
+              }
+            },
+            "description": "返回取消后的任务清单；不删除已有成功修订或原始网格。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "取消输出任务",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/visualizations/{visualization_id}/exports/{export_id}/files/{name}": {
+      "get": {
+        "description": "只下载成功清单中的文件，禁止任意路径访问。",
+        "operationId": "download_export_api_visualizations__visualization_id__exports__export_id__files__name__get",
+        "parameters": [
+          {
+            "description": "已保存的可视化配置标识。",
+            "in": "path",
+            "name": "visualization_id",
+            "required": true,
+            "schema": {
+              "description": "已保存的可视化配置标识。",
+              "title": "Visualization Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "输出任务标识。",
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "description": "输出任务标识。",
+              "title": "Export Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "输出成功清单中的文件名，不能使用任意路径。",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "输出成功清单中的文件名，不能使用任意路径。",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回成功清单中的文件字节及下载文件名；未提交文件拒绝下载。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "下载已提交输出文件",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/visualizations/{visualization_id}/recordings": {
+      "post": {
+        "description": "显式录制上传到当前任务。",
+        "operationId": "upload_recording_api_visualizations__visualization_id__recordings_post",
+        "parameters": [
+          {
+            "description": "已保存的可视化配置标识。",
+            "in": "path",
+            "name": "visualization_id",
+            "required": true,
+            "schema": {
+              "description": "已保存的可视化配置标识。",
+              "title": "Visualization Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "本次录制所属的已保存配置修订号，必须明确指定。",
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "description": "本次录制所属的已保存配置修订号，必须明确指定。",
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportJob"
+                }
+              }
+            },
+            "description": "接收WebM原始字节并返回输出清单；上限256MiB。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存浏览器录制视频",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/workspace": {
+      "get": {
+        "description": "前端由独立React部署提供；误连纯API入口时明确报告不可用。",
+        "operationId": "frontend_not_served_workspace_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "后端不提供工作台HTML，实际返回503及frontend_not_served错误。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "提示使用独立React前端",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    },
+    "/workspace/{path}": {
+      "get": {
+        "description": "前端由独立React部署提供；误连纯API入口时明确报告不可用。",
+        "operationId": "frontend_not_served_workspace__path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "后端不提供工作台HTML，实际返回503及frontend_not_served错误。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "提示使用独立React前端",
+        "tags": [
+          "服务与授权"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "服务存活、默认上下文与可信宿主目录授权；不替代生产登录。",
+      "name": "服务与授权"
+    },
+    {
+      "description": "上传网格、浏览和定位授权服务器文件、查询内置案例。",
+      "name": "网格与文件"
+    },
+    {
+      "description": "工作区生命周期、统一业务命令、只读查询及双模式渲染连接。",
+      "name": "物理场会话"
+    },
+    {
+      "description": "配置固定修订、图片/表格/动画输出、取消和下载。",
+      "name": "配置与导出"
+    }
+  ]
+}
