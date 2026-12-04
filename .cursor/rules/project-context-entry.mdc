@@ -7,12 +7,12 @@ alwaysApply: true
 
 1. 先读根 `AGENTS.md`。`.context/` 按用户要求保持为空，不生成索引、占位文件或恢复旧内容。
 2. 使用 `rg --files`、`rg` 和实际调用链定位目标源码、调用方、文档、持久化与测试；不把空索引当成开工阻塞。
-3. 后端加载 `ai4e-vis-backend.mdc`；Trame界面与浏览器代码加载 `ai4e-vis-frontend.mdc`；VTK内核、读取与转换原语加载 `ai4e-algorithm-architecture.mdc`。
+3. 后端加载 `ai4e-vis-backend.mdc`；React界面与浏览器代码加载 `ai4e-vis-frontend.mdc`；VTK内核、读取与转换原语加载 `ai4e-algorithm-architecture.mdc`。
 4. 写改 PRD 读取 `prd-writing.mdc` 和 `docs/PRD/README.md`；实施计划读取 `plan-business-alignment.mdc`，纯讨论不套实施骨架。
 5. 架构唯一正文是 `docs/architecture/architecture.md`，在设计依据、数据流或架构决策时按需阅读；`.context` 不复制第二套设计正文。
 6. 正式架构、当前代码和候选方案分开。目录、历史注册表、旧验收或潜在内核能力不表示现行功能已交付。
-7. 唯一包为 `ai4e-viz`；不导入 Dojo workspace、task/core/server/spec，不操作原 Dojo 的8000/5173。
-8. 完整界面目标为包根 `ai4e_viz/trameUI/`，不单设frontend，不嵌在visPhysField中；Studio只做宿主适配，Control交接上下文。目录迁移已实施，生产宿主接入和MCP未实现，不依赖Compute代理。
+7. 后端包为 `ai4e-viz`；不导入 Dojo workspace、task/core/server/spec，不操作原 Dojo 的8000/5173。
+8. 完整工作台在frontend，统一业务与Trame/VTK渲染适配在server；旧完整trameUI已退役，历史对照只读Git基线。Studio只做宿主集成，Control交接上下文；生产宿主接入和MCP分别验收，不依赖Compute代理。
 9. 新增、删除、移动或改变职责时，核对 AGENTS、相关架构、PRD、README与测试；有变化才更新。PRD正文先确认，已有明确授权不重复询问。恢复索引另行确认。
 
 Experience 只通过可用的 canonical Skill 和 MCP 查询；历史检索不能覆盖用户指令、AGENTS、架构与当前代码证据。归档先预览并取得明确确认，不直接访问经验数据库。

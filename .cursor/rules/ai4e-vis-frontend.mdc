@@ -1,25 +1,21 @@
 ---
-description: 独立 VIS 的 Trame UI、浏览器资源与 Studio 宿主边界
-globs: "{src/ai4e_viz/trameUI/**/*.py,src/ai4e_viz/trameUI/client/**/*.{js,css}}"
+description: 独立VIS的React工作台、双渲染视口及宿主包规范
+globs: "frontend/**/*.{ts,tsx,js,css}"
 alwaysApply: false
 ---
 
-# 界面书写与分层规范
+# 前端书写与分层规范
 
-- 先读根 `AGENTS.md`、正式架构和相关PRD；.context保持为空，从界面事件沿业务门面、命令、场景和测试读取完整链路。
-- 目标界面统一放在 `ai4e_viz/trameUI/`，与 `modules/`、`service/` 平级，不属于visPhysField内部目录，不再单设frontend工程。
-- Trame以Python描述布局和组件，浏览器资源放 `trameUI/client/`。使用其所需JS/CSS不等于另建React工程，也不是Python转译React。
-- trameUI负责布局、工具栏、属性、导入、配置保存、输出和交互适配；业务校验、场景、数据读取和输出任务由所属模块公开门面负责。
-- UI通过公开命令提交意图，用返回的状态/事件更新显示；不直接访问模块私有Scene、Repository、SQL或资产路径，不建立第二份业务场景事实。
-- 业务模块不反向导入trameUI。service在同一会话worker中装配UI与业务能力；纯VTK内核不依赖Trame。
-- 控制器只适配事件，不堆积数值算法、存储事务和权限规则；公共组件只处理界面复用，不成为通用业务Service Locator。
-- 每个Python文件、类、函数和方法有中文Docstring；JS文件有中文文件头，函数有中文JSDoc；独立业务代码块用中文注释，复杂事件顺序、坐标、单位和性能取舍说明原因。
-- 变更核对AGENTS、相关PRD和对应测试；PRD功能正文先确认，已有明确授权不重复询问，不重建.context。
-- Trame交互须核对状态同步、失败保留、迟到事件及实际视口，保存后重开、输出后下载读回；单元、浏览器和Linux远程渲染分别报告。
-
-## 当前路径与宿主边界
-
-- 完整界面位于 `src/ai4e_viz/trameUI/`；文件表单调用现有同源 HTTP API，不能在 worker 中同步等待自己的 IPC。
-- 不恢复独立 React 工程。浏览器脚本、交互测试和安装资源与 Python 界面一起维护。
-- Studio只负责入口、iframe嵌入、授权上下文、Tab生命周期和宿主事件，不维护VTK或第二份可视化业务状态。
-- HTTP/WS、origin和会话失效按实际协议核验，现有同源能力不能冒充已支持任意跨域。
+- 先读根AGENTS、正式架构、相关PRD和统一契约；.context保持空。
+- 完整UI属于frontend；server保留Trame/WSLink渲染适配与VTK，不保留第二套长期工作台。
+- 目录按workbench、session、render、api和file-browser职责划分，不建立第二份科学业务场景。
+- 服务端模型为唯一业务契约源；生成客户端不手改。缺接口先交接评审，不直接访问后端内部状态。
+- 本地vtk.js显示几何，远程视口显示服务器图像；混用共享业务会话和科学结果，按view身份交互。
+- 客户端只持表单草稿、选中和呈现副本；正式提交经过后端；临时拖动不每帧增长正式修订。
+- 计算字段与云图着色字段独立；云图、等值面、等高线分别测试。
+- 目录浏览沿用JupyterLab官方组件和许可证，只提供授权根身份及相对路径，前端不持控制令牌。
+- 所有连接、观察器、媒体流、定时器与GPU对象显式释放；owned/borrowed会话所有权不可混淆。
+- React及已约定宿主共享依赖用peer依赖并从库构建排除；VIS特有依赖锁定并报告闭包。
+- 每个TS/JS文件、组件、Hook和函数有中文说明；独立业务块有中文注释，解释坐标、时序与性能取舍。
+- 保存后新会话重开；输出后下载读回；组件、真实VTK、Local/Remote、Linux及正式入口分层报告。
+- Studio只负责宿主集成，Control交接授权；不改其他仓库或新增Compute代理。

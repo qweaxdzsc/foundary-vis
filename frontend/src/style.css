@@ -1,0 +1,196 @@
+/* 工作台样式仅作用于VIS包根，不重置Studio宿主；视觉结构沿用原独立物理场工作台。 */
+:where(.vis-workbench,.vis-launcher,.vis-boot){box-sizing:border-box;--vis-blue:#0878ff;--vis-border:#c6d9fa;--vis-ink:#17345f;--vis-muted:#7085a6;--vis-paper:#fff;--vis-tint:#f5f9ff;font-family:Inter,"Noto Sans SC","PingFang SC",system-ui,sans-serif;color:var(--vis-ink);background:#f8fbff;font-size:13px;line-height:1.45}
+:where(.vis-workbench,.vis-launcher,.vis-boot) *{box-sizing:border-box}
+:where(.vis-workbench,.vis-launcher,.vis-boot) :is(button,input,select,textarea){font:inherit;color:inherit}
+:where(.vis-workbench,.vis-launcher,.vis-boot) button{cursor:pointer;border:1px solid var(--vis-border);background:#fff;border-radius:4px;padding:5px 9px;transition:background .12s,border-color .12s}
+:where(.vis-workbench,.vis-launcher,.vis-boot) button:hover{background:#eaf3ff;border-color:#91baff}
+:where(.vis-workbench,.vis-launcher,.vis-boot) button:disabled{opacity:.35;cursor:default}
+:where(.vis-workbench,.vis-launcher,.vis-boot) button[aria-pressed=true]{background:#dcecff;border-color:#7eb1ff;color:#0065ef}
+:where(.vis-workbench,.vis-launcher,.vis-boot) :is(button,input,select,textarea,summary,[role=separator]):focus-visible{outline:2px solid #2685ff;outline-offset:2px}
+:where(.vis-workbench,.vis-launcher,.vis-boot) :is(input,select,textarea){border:1px solid var(--vis-border);border-radius:4px;background:#fff;padding:4px 6px;min-width:0;accent-color:var(--vis-blue)}
+:where(.vis-workbench,.vis-launcher,.vis-boot) :is(h1,h2,h3,p){margin:6px 0}
+:where(.vis-workbench,.vis-launcher,.vis-boot) h1{font-size:19px;line-height:1.3;font-weight:700;letter-spacing:.02em}
+:where(.vis-workbench,.vis-launcher,.vis-boot) h2{font-size:15px;font-weight:700}
+:where(.vis-workbench,.vis-launcher,.vis-boot) h3{font-size:12px;font-weight:600;color:var(--vis-muted);border-top:1px solid #e0eafa;padding:10px 0 5px;margin:8px 0 4px}
+:where(.vis-workbench,.vis-launcher,.vis-boot) label{display:flex;align-items:center;gap:7px}
+:where(.vis-workbench,.vis-launcher,.vis-boot) [hidden]{display:none!important}
+.vis-workbench{display:flex;flex-direction:column;width:100%;height:100dvh;min-height:560px;padding:0 4px 5px;border:1px solid #b4d0ff;border-radius:10px;background:#f8fbff;overflow:hidden}
+.vis-header{position:relative;height:32px;flex:0 0 32px;display:flex;align-items:center;justify-content:center;background:#f6f9ff}
+.vis-header h1{margin:0;text-align:center;color:#102f61}
+.vis-header-status{position:absolute;right:38px;top:9px;font-size:10px;color:#8594ac;max-width:90px;overflow:hidden;white-space:nowrap}
+.vis-header>.vis-tool{position:absolute;right:3px;width:28px;height:28px;color:#7694be}
+/* 顶部分析工具和时间是同一层；工具名不替换可访问名称。 */
+.vis-analysis-bar{height:62px;flex:0 0 62px;display:flex;gap:12px;align-items:center;padding:6px 8px;border:1px solid var(--vis-border);border-radius:8px;background:linear-gradient(#fff,#f7faff)}
+.vis-analysis-tools{display:grid;grid-template-columns:repeat(8,minmax(48px,1fr));flex:1;max-width:920px;min-width:0;align-self:stretch}
+.vis-workbench .vis-tool{display:inline-flex;align-items:center;justify-content:center;gap:3px;width:29px;height:31px;flex-shrink:0;min-width:0;padding:3px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--vis-blue)}
+.vis-workbench .vis-tool:hover{background:#e7f1ff;border-color:#bad5ff}
+.vis-workbench .vis-tool[aria-pressed=true]{background:#d6e9ff;color:#0069ff;border-color:#bad5ff}
+.vis-workbench .vis-tool-captioned{flex-direction:column;height:45px;width:28px;gap:0;font-size:10px;line-height:14px;color:var(--vis-ink)}
+.vis-tool-captioned>svg{color:var(--vis-blue)}
+.vis-workbench .vis-analysis-tool{width:100%;height:100%;border-radius:0;border-right:1px solid #d3e2fc;gap:2px;font-size:12px;line-height:17px}
+.vis-analysis-tool svg{width:23px;height:23px}
+.vis-workbench .vis-analysis-tool:hover{border-color:transparent;border-right-color:#d3e2fc}
+.vis-analysis-tool>span{white-space:nowrap}
+.vis-timeline{display:flex;align-items:center;justify-content:flex-end;gap:2px;margin-left:auto;flex-shrink:0;font-size:10px;white-space:nowrap}
+.vis-timeline .vis-tool{width:23px;height:29px}
+.vis-timeline .vis-tool svg{width:16px;height:16px}
+.vis-timeline select{width:68px;height:27px;font-size:11px;padding:2px}
+.vis-physical-time{color:var(--vis-muted);margin-right:4px;min-width:72px;max-width:100px;overflow:hidden;text-overflow:ellipsis}
+.vis-timeline>[role=alert]{position:absolute;right:10px;top:100px;z-index:12;max-width:45%;white-space:normal;background:#fff5e8;color:#9c5107;padding:5px 10px;border-radius:4px}
+/* 左侧资产/属性双面板；分隔条本身拥有指针与键盘调节能力。 */
+.vis-body{display:flex;flex:1;min-height:0;min-width:0;gap:0;padding-top:6px}
+.vis-sidebar{position:relative;display:flex;flex-direction:column;flex-shrink:0;width:clamp(310px,24%,360px);min-width:260px;max-width:45%;padding-right:8px;min-height:0}
+.vis-pipeline,.vis-properties{border:1px solid var(--vis-border);border-radius:5px;background:#fff;min-width:0}
+.vis-pipeline{display:flex;flex-direction:column;flex:0 0 auto;height:40%;min-height:140px;max-height:calc(100% - 186px);overflow:visible;position:relative;z-index:12}
+.vis-properties{flex:1;min-height:180px;overflow:auto;scroll-padding-top:72px;scroll-padding-bottom:50px}
+.vis-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;height:34px;min-height:34px;padding:0 13px;border-bottom:1px solid #dce8fb;background:linear-gradient(#fbfdff,#f2f7ff)}
+.vis-panel-heading h2{margin:0;line-height:32px}
+.vis-panel-heading>svg{color:#406795}
+.vis-properties>.vis-panel-heading{position:sticky;top:0;z-index:8}
+.vis-resizer{position:relative;flex-shrink:0;touch-action:none;outline-offset:-2px!important}
+.vis-resizer-height{height:6px;cursor:ns-resize}
+.vis-resizer-height>span{position:absolute;left:calc(50% - 14px);width:28px;height:2px;top:2px;border-radius:2px;background:#c3d5ef}
+.vis-resizer-width{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:9}
+.vis-resizer-width>span{position:absolute;top:calc(50% - 16px);height:32px;width:2px;left:3px;border-radius:2px;background:#c3d5ef}
+.vis-resizer:hover>span,.vis-resizer:focus-visible>span{background:var(--vis-blue)}
+.vis-asset-menus{display:flex;align-items:center;gap:6px;height:31px;flex-shrink:0;padding:2px 10px;font-size:12px}
+.vis-file-menu{position:relative;flex-shrink:0}
+.vis-file-menu>summary{display:flex;align-items:center;gap:4px;cursor:pointer;list-style:none;border-radius:3px;padding:3px 2px;white-space:nowrap}
+.vis-file-menu>summary::-webkit-details-marker{display:none}
+.vis-file-menu>summary:hover{color:var(--vis-blue);background:#edf4ff}
+.vis-file-menu[open]>summary{color:var(--vis-blue)}
+.vis-file-menu nav{position:absolute;z-index:35;top:100%;left:-2px;min-width:195px;padding:5px;background:#fff;border:1px solid var(--vis-border);border-radius:5px;box-shadow:0 7px 24px #1b3c6c24;display:flex;flex-direction:column;gap:1px}
+.vis-file-menu nav button{font-size:12px;text-align:left;border:0;padding:7px 10px;border-radius:3px;white-space:nowrap}
+.vis-menu-label{padding-left:6px;border-left:1px solid #dce7f7}
+.vis-object-actions{display:flex;align-items:center;gap:0}
+.vis-workbench .vis-object-actions .vis-tool{width:24px;height:25px;color:#496c9f}
+.vis-object-actions svg{width:14px;height:14px}
+.vis-workbench .vis-menu-shortcut{display:flex;align-items:center;gap:5px;border:0;border-left:1px solid #dce7f7;border-radius:0;padding:3px 0 3px 9px;background:transparent;font-size:12px}
+.vis-tree-search{margin:2px 12px 8px;border:1px solid var(--vis-border);border-radius:4px;height:31px;padding:0 8px;color:#7c8b9c;flex-shrink:0}
+.vis-tree-search>input{width:100%;border:0;padding:3px 0;font-size:12px;outline-offset:0!important;background:transparent}
+.vis-tree-search input::placeholder{color:#9aa6b5}
+.vis-tree-scroll{padding:0 10px 10px;overflow:auto;flex:1;min-height:0}
+.vis-empty-assets{display:flex;align-items:center;justify-content:center;flex-direction:column;height:100%;min-height:80px;padding:10px;text-align:center;color:#90a6c4}
+.vis-empty-assets p{font-size:12px;margin:5px 0 2px;color:#6785ac}.vis-empty-assets>span{font-size:11px}
+.vis-source>summary{display:flex;align-items:center;gap:7px;list-style:none;min-height:27px;cursor:pointer;font-size:12px}
+.vis-source>summary::-webkit-details-marker{display:none}
+.vis-source>summary::before{content:'▸';font-size:10px;width:10px;color:#3c6499}
+.vis-source[open]>summary::before{content:'▾'}
+.vis-source>summary>svg{color:#858c95;flex-shrink:0}
+.vis-source>summary>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.vis-source>div{margin-left:18px}
+.vis-tree-node{display:flex;align-items:center;gap:2px;min-height:26px;margin:1px 0;border-radius:2px;color:#214775}
+.vis-tree-node.selected{background:#cce2ff;color:#0877ff}
+.vis-tree-node>button{border:0;background:transparent;padding:3px 4px;line-height:19px}
+.vis-tree-node>button:first-child{display:flex;align-items:center;justify-content:center;color:#0878ff;width:25px;flex-shrink:0}
+.vis-tree-label{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere;font-size:12px}
+.vis-workbench button.vis-tree-delete{display:flex;align-items:center;justify-content:center;width:23px;height:24px;margin-left:auto;padding:3px;border:0;background:transparent;color:#ed4545;flex-shrink:0}
+.vis-tree-delete:hover{background:#ffeded!important}
+.vis-property-content{padding:7px 12px 14px}
+.vis-current-object{display:flex;align-items:flex-start;gap:14px;margin:0!important;padding:5px 0 8px;border-bottom:1px solid #e0eafa;position:sticky;top:34px;background:#fff;z-index:6}
+.vis-current-object>span{color:#42618b;flex:0 0 68px;font-size:12px}
+.vis-current-object>strong{font-size:12px;color:#0877ff;overflow-wrap:anywhere}
+.vis-draft-badge{font-size:10px;white-space:nowrap;color:#a96512;align-self:center}
+.vis-property-content>p:not(.vis-current-object){font-size:11px;color:#8799b2;margin:6px 0}
+.vis-parameter-fieldset{border:0;margin:0;padding:0;min-width:0}
+.vis-form-row{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:6px 0;min-height:26px;font-size:12px}
+.vis-form-row>span:first-child{flex:0 0 78px;min-width:0;max-width:105px;color:#355783;line-height:1.4;overflow-wrap:anywhere}
+.vis-form-row>input,.vis-form-row>select,.vis-form-row>span.vis-vector{width:calc(100% - 85px);min-width:0;max-width:none;flex:1}
+.vis-form-row>input,.vis-form-row>select{height:27px;padding:3px 6px}
+.vis-form-row>input[type=color]{max-width:72px;height:25px;flex:none;padding:2px}
+.vis-form-row>select[multiple]{height:76px}
+.vis-vector{display:flex;gap:4px}.vis-vector input{width:calc(100% / 3);min-width:0;padding:3px;height:27px}
+.vis-check{display:inline-flex!important;margin:5px 9px 5px 0;font-size:11px;gap:5px!important;color:#49678e}
+.vis-check input{margin:0;width:13px;height:13px;padding:0;flex-shrink:0}
+.vis-apply{display:flex;justify-content:flex-end;gap:6px;padding:6px 0;margin:5px 0;border-top:1px solid #e1eafb}
+.vis-apply button{font-size:11px;padding:4px 11px}
+.vis-apply button:first-child{background:#1978dc;color:#fff;border-color:#1978dc}
+.vis-apply button:first-child:hover{background:#096ae0}
+.vis-parameters>button{font-size:11px;margin:5px 4px 4px 0;padding:4px 7px}
+.vis-parameters p,.vis-display-editor p{font-size:10px;color:#8596ad;margin:6px 0;line-height:1.5}
+.vis-display-editor>details{margin:7px 0 4px;border-top:1px solid #e2ebf8;padding-top:5px}
+.vis-display-editor details>summary{cursor:pointer;font-size:11px;font-weight:600;color:#6580a4;padding:3px 0}
+.vis-color-mapping{padding-top:2px}
+.vis-legend-settings[open]{padding:6px 8px;background:#f8fbff;border:1px solid #d9e7fb;border-radius:4px}
+/* 相机与窗口两行工具均在右侧，标签浮于画布左上，不再占一整行。 */
+.vis-main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
+.vis-viewbar{display:flex;align-items:center;gap:6px;height:64px;flex:0 0 64px;padding:5px 7px;border:1px solid var(--vis-border);border-radius:5px;background:linear-gradient(#fff,#f8fbff);overflow:visible}
+.vis-camera-tools,.vis-direction-tools{display:flex;align-items:center;gap:0;flex-shrink:0}
+.vis-direction-tools{border-left:1px solid #d5e3fa;padding-left:6px}
+.vis-quick-display{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto;min-width:0}
+.vis-viewbar .vis-form-row{margin:0;min-width:0;gap:0;flex-shrink:1}
+.vis-viewbar .vis-form-row>span:first-child{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.vis-viewbar .vis-form-row>select{width:112px;max-width:112px;flex:none;font-size:11px;height:29px}
+.vis-viewbar .vis-form-row:has(select[aria-label="快捷显示模式"])>select{width:94px;max-width:94px}
+.vis-viewbar .vis-form-row>input[type=range]{width:65px;max-width:65px;padding:0;flex:none}
+.vis-viewbar .vis-check{font-size:0;margin:0;gap:3px!important}
+.vis-viewbar .vis-check:has(input[aria-label="快捷色标"])::after{content:'';width:4px;height:18px;background:linear-gradient(#e13b38,#ffe03c,#37df9a,#087bff);border-radius:1px}
+.vis-viewbar .vis-check:has(input[aria-label="坐标轴"])::after{content:'XYZ';font-size:9px;color:#0978ff}
+.vis-window-toolbar{display:flex;align-items:center;gap:6px;height:36px;flex:0 0 36px;margin-top:1px;padding:3px 10px;border:1px solid var(--vis-border);border-bottom:0;border-radius:4px 4px 0 0;background:#fff;font-size:11px;min-width:0}
+.vis-view-settings-label{font-size:11px;color:#315989;margin-right:4px;white-space:nowrap}
+.vis-window-toolbar .vis-tool{width:24px;height:26px;color:#75869d}
+.vis-window-toolbar .vis-tool svg{width:17px;height:17px}
+.vis-window-toolbar .vis-form-row{margin:0;min-height:24px;gap:6px}
+.vis-window-toolbar .vis-form-row>span:first-child{flex:none;font-size:0;width:0}
+.vis-window-toolbar .vis-form-row:has(input[type=range])::before{content:'比例';font-size:10px;color:#a5afbd}
+.vis-window-toolbar .vis-form-row>input[type=range]{width:64px;max-width:64px;height:22px;padding:0;flex:none}
+.vis-window-toolbar .vis-form-row>input[type=color]{width:23px;height:22px;padding:1px;flex:none}
+.vis-window-toolbar .vis-check{white-space:nowrap;margin:0;font-size:11px}
+.vis-view-grid{position:relative;flex:1;min-height:220px;min-width:0;background:#24364a;overflow:hidden;border:1px solid var(--vis-border)}
+.vis-window{position:absolute;border:1px solid #c1d6f3;display:flex;min-width:0;min-height:0;overflow:hidden}
+.vis-window.active{border:2px solid #087bff}
+.vis-window>header.vis-window-tab{position:absolute;z-index:7;top:7px;left:7px;display:flex;align-items:center;gap:0;max-width:calc(100% - 14px);height:28px;background:#fff;border:1px solid #a8c8fa;border-radius:4px;box-shadow:0 1px 3px #17345f14;padding:0 3px}
+.vis-window-tab>button{font-size:11px;padding:2px 6px;border:0;background:transparent;height:25px;white-space:nowrap}
+.vis-window-tab>.vis-window-name{color:#0878ff}
+.vis-window-tab>select{width:116px;min-width:60px;height:21px;font-size:9px;padding:1px 2px;border:0;border-left:1px solid #d9e4f5;border-radius:0;background:#fff;color:#7e91ac}
+.vis-window-tab>button:last-child{color:#a4aebc;font-size:17px;padding:0 5px}
+.vis-render{position:relative;flex:1;min-width:0;min-height:0;background:#24364a;overflow:hidden}
+.vis-render-canvas{position:absolute;inset:0;isolation:isolate}.vis-render-canvas canvas{display:block}
+.vis-render-status{position:absolute;inset:0;display:flex;gap:8px;align-items:center;justify-content:center;background:#24364abb;color:#fff}
+.vis-plane-handles{position:absolute;bottom:15px;left:15px;display:flex;gap:4px;z-index:6}.vis-plane-handles button{touch-action:none;font-size:11px}
+/* 通知作为浮层，打开文件和保存时不挤压VTK画布。 */
+.vis-error,.vis-notice{position:fixed;right:16px;bottom:14px;z-index:30;max-width:min(650px,75vw);padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:14px;border:1px solid #cbd8e8;border-radius:4px;background:#fff;box-shadow:0 3px 14px #172d4924;font-size:12px}
+.vis-error{bottom:54px;background:#fff6f5;color:#ae3224;border-color:#ffc5be}.vis-notice{color:#355778}
+.vis-error button,.vis-notice button{border:0;background:transparent;padding:0;color:#7e8c9f;font-size:16px}
+.vis-output{display:flex;gap:10px;align-items:center;padding:5px 10px;border:1px solid var(--vis-border);border-radius:4px;background:#fff;flex-wrap:wrap;max-height:110px;overflow:auto;font-size:11px;margin-top:4px}
+.vis-output a{color:#1677cc;max-width:100%;overflow-wrap:anywhere}
+.vis-table-scroll{overflow:auto;max-height:250px;margin-top:6px}.vis-table-scroll table{width:100%;border-collapse:collapse;font-size:10px}.vis-table-scroll td,.vis-table-scroll th{border:1px solid #dce7f4;padding:4px;text-align:left;white-space:nowrap}.vis-table-scroll th{background:#f4f8fe;color:#45678d}
+.vis-chart{width:100%;flex:1;min-height:150px;background:#fff}.vis-chart-empty{display:flex;align-items:center;justify-content:center;flex:1;padding:20px;background:#fff;color:#8a9bb2;font-size:12px}
+.vis-modal-backdrop{position:fixed;inset:0;background:#142b4b66;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}
+.vis-modal{width:760px;max-width:100%;max-height:90dvh;overflow:auto;background:#fff;border:1px solid #c3d7f6;border-radius:8px;padding:17px 20px;box-shadow:0 16px 70px #15355a33}
+.vis-modal>header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #e1eafb}.vis-modal>header h2{font-size:16px}.vis-modal textarea{width:100%;font-family:monospace}.vis-modal .vis-form-row{max-width:520px}.vis-modal>button{margin:5px 5px 5px 0}.vis-file-browser{height:380px;position:relative;overflow:hidden;margin:10px 0;border:1px solid #ccd5e3}
+/* 官方Lumino布局必须绑定固定父容器；否则长目录按内容撑高并覆盖对话框确认按钮。 */
+.phys-jupyter.vis-file-browser > .jp-FileBrowser{position:absolute;inset:0;min-width:0}
+/* 官方样式异步载入后仍让flex列表在固定高度中收缩，长目录由组件内部滚动。 */
+.phys-jupyter.vis-file-browser .jp-FileBrowser-listing{min-height:0}
+/* 独立启动页与主工作台共享蓝白层次，默认仍为空工作区。 */
+.vis-launcher,.vis-boot{max-width:680px;margin:clamp(40px,11vh,120px) auto;padding:32px 44px 34px;border:1px solid #c5d9fb;border-radius:12px;background:linear-gradient(145deg,#fff,#f7faff);box-shadow:0 12px 45px #375b8f0b}
+.vis-launcher h1{text-align:center;font-size:23px;letter-spacing:.04em;margin:13px 0 9px}.vis-launcher-description{text-align:center;font-size:12px;color:#7c90ad;margin-bottom:25px!important}
+.vis-launcher-mark{position:relative;width:94px;height:80px;margin:auto;color:#0878ff;border:1px solid #d9e8ff;background:#f0f6ff;border-radius:18px;display:flex;align-items:center;justify-content:center}
+.vis-launcher-mark>svg:not(:first-child){position:absolute;opacity:.7}.vis-launcher-mark>svg:nth-child(2){right:9px;bottom:9px}.vis-launcher-mark>svg:nth-child(3){top:7px;left:8px}.vis-launcher-mark>svg:nth-child(4){right:7px;top:7px}.vis-launcher-mark>svg:nth-child(5){bottom:9px;left:8px}.vis-launcher-mark>svg:nth-child(6){right:4px;bottom:34px}
+.vis-launcher-fields{padding:3px 0 8px}.vis-launcher label{justify-content:space-between;gap:16px;margin:16px 0;font-size:12px;color:#3a5d89}.vis-launcher select{width:320px;height:34px;padding:5px 8px;font-size:12px}
+.vis-launcher-mode-note{font-size:11px;color:#8a9bb2;text-align:right;margin-top:-7px!important}.vis-launcher .vis-launcher-open{display:block;width:100%;margin-top:16px;padding:10px;border-color:#0c77ee;background:#0878ff;color:#fff;font-size:13px;font-weight:600}.vis-launcher .vis-launcher-open:hover{background:#006ae6}.vis-launcher .vis-launcher-open:disabled{background:#91b6e4}.vis-launcher [role=alert]{color:#b54133;font-size:12px;margin-top:15px}.vis-boot{text-align:center}
+@media(max-width:1200px){.vis-analysis-bar{gap:8px;padding:5px}.vis-analysis-tools{grid-template-columns:repeat(8,minmax(43px,1fr))}.vis-analysis-tool>span{font-size:11px}.vis-timeline{gap:0}.vis-physical-time{min-width:65px;font-size:9px}.vis-timeline .vis-tool{width:21px}.vis-viewbar{gap:4px;padding:4px}.vis-camera-tools .vis-tool{width:25px}.vis-direction-tools{padding-left:3px}.vis-direction-tools .vis-tool{width:23px}.vis-direction-tools svg{width:19px}.vis-quick-display{gap:4px}.vis-viewbar .vis-form-row>select{width:100px;max-width:100px}.vis-viewbar .vis-form-row:has(select[aria-label="快捷显示模式"])>select{width:88px;max-width:88px}.vis-viewbar .vis-form-row>input[type=range]{width:49px;max-width:49px}.vis-window-toolbar{gap:5px;padding:3px 7px}.vis-window-toolbar .vis-tool{width:22px}.vis-view-settings-label{margin-right:0}.vis-window-toolbar .vis-form-row>input[type=range]{width:53px;max-width:53px}.vis-form-row>span:first-child{flex-basis:74px}}
+@media(max-width:900px){.vis-sidebar{width:280px;min-width:240px}.vis-direction-tools{display:none}.vis-analysis-bar{height:auto;min-height:62px;flex-basis:auto;flex-wrap:wrap}.vis-analysis-tools{max-width:none;flex-basis:100%;height:48px}.vis-timeline{height:28px}.vis-window-toolbar{overflow:auto;white-space:nowrap}.vis-viewbar{overflow:auto}.vis-launcher{margin:35px 20px;padding:25px}.vis-launcher select{width:65%}}
+@media(max-width:650px){.vis-workbench{min-width:540px}.vis-sidebar{min-width:220px;width:220px}.vis-form-row>span:first-child{flex-basis:65px}.vis-property-content{padding:6px 8px}.vis-header h1{font-size:16px}.vis-launcher{margin:20px 10px;padding:22px}.vis-launcher h1{font-size:20px}}
+
+/* 短分析标题只影响视觉，完整原功能名保留在文本与无障碍树中。 */
+.vis-analysis-caption::after{content:attr(data-caption)}
+.vis-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}
+
+/* 静态结果也保留时间工具位置，避免打开时序文件时整条工具带跳动。 */
+.vis-playback-tools{display:flex;gap:4px;align-items:center}
+.vis-playback-tools>.vis-tool{border:1px solid #d8e5f7;width:30px;height:33px;background:#fbfdff}
+.vis-time-readout{display:flex;flex-direction:column;gap:2px;margin:0 8px;min-width:80px}
+.vis-time-readout>select{width:85px;border-color:transparent;background:transparent}
+.vis-time-readout>.vis-physical-time{font-size:10px}
+.vis-workbench .vis-animation-tool{border-left:1px solid #d2e1f8;border-radius:0;width:40px;height:35px;color:#f32e47}
+@media(max-width:1200px){.vis-playback-tools{gap:2px}.vis-playback-tools>.vis-tool{width:25px}.vis-time-readout{margin:0 3px;min-width:68px}.vis-time-readout>select{width:68px}.vis-workbench .vis-animation-tool{width:28px}}
+
+.vis-workbench .vis-animation-tool.vis-tool-captioned{flex-direction:row;gap:7px;width:70px;font-size:12px;color:#ed354b}
+@media(max-width:1200px){.vis-workbench .vis-animation-tool.vis-tool-captioned{width:50px;gap:3px;font-size:10px}}
+/* 完整路径定位只扩展官方浏览器入口，列表仍由JupyterLab管理。 */
+.vis-server-location {display:flex;gap:8px;align-items:end;margin:10px 0}
+.vis-server-location label {flex:1;display:flex;flex-direction:column;gap:4px}
+.vis-server-location input {width:100%;box-sizing:border-box}
+.vis-vector input[aria-invalid="true"] {border-color:#d97706}

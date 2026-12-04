@@ -1,0 +1,75 @@
+"""只提供三维工作台导入框使用的网格列表与上传接口。"""
+from typing import Annotated
+from fastapi import Query
+from fastapi import APIRouter,File,UploadFile,Request
+from . import list_data_assets,register_uploaded_asset,list_server_files,locate_server_file,list_examples
+from .contracts import PublicAssetList, UploadedAssetList
+
+router=APIRouter(tags=['网格与文件'])
+
+
+@router.get('/api/artifacts', response_model=PublicAssetList, response_model_exclude_unset=True, summary='列出已上传网格', response_description='独立站返回实例资产；启用宿主认证后仅返回当前用户的上传资产。')
+def list_meshes(request:Request):
+    """列出当前独立实例中上传的网格。"""
+    owner = getattr(request.state, 'vis_user_id', None)
+    return {'items':list_data_assets(owner=owner) if owner else list_data_assets()}
+
+
+@router.post('/api/artifacts',status_code=201, response_model=UploadedAssetList, response_model_exclude_unset=True, summary='上传网格文件', response_description='返回每个上传文件的公开资产信息和稳定标识；后续通过来源追加接口加载。')
+async def upload_meshes(request:Request, files:list[UploadFile]=File(..., description='待上传的网格文件列表，使用multipart/form-data；上传保存为本实例资产，与原位打开服务器文件不同。')):
+    """使用原工作台上传表单登记网格文件。"""
+    owner = getattr(request.state, 'vis_user_id', None)
+    return {'items':[register_uploaded_asset(file.filename or 'mesh.vtu',await file.read(), **({'owner':owner} if owner else {})) for file in files]}
+
+
+@router.get('/api/server-files', summary='浏览服务器目录', response_description='返回授权根、相对目录、文件元数据及分页信息，不读取网格内容。')
+def browse_files(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], root_id:Annotated[str, Query(description='授权目录根标识，不是服务器绝对路径；留空使用当前上下文的首个可用根。')]='', directory:Annotated[str, Query(description='授权根内的相对目录；空字符串表示根目录。')]='', offset:Annotated[int, Query(description='目录列表偏移量，用于翻页。')]=0):
+    """浏览本上下文获授权的服务器目录，拒绝任意机器路径。"""
+    return list_server_files(request.app.state.runtime.context(context_id),root_id,directory,offset)
+
+
+@router.get('/api/examples', summary='列出内置案例', response_description='返回可显式导入的案例标识和名称；不会自动加载案例。')
+def examples(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')]):
+    """提供独立案例清单，不混入上传或服务器来源。"""
+    request.app.state.runtime.context(context_id)
+    return {'items':list_examples()}
+
+
+@router.get('/api/server-files/locate', summary='定位服务器文件或目录', response_description='返回授权根标识、相对目录及可选文件选择；不扩大原目录权限。')
+def locate_file(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], location:Annotated[str, Query(description='服务器上的完整文件或目录路径，只能定位当前上下文已授权的范围。')]):
+    """定位当前用户授权内的完整文件或目录路径，后续打开仍使用根身份。"""
+    return locate_server_file(request.app.state.runtime.context(context_id), location)
+
+
+from pydantic import BaseModel, ConfigDict, Field
+from fastapi import Response
+
+
+class AccessContextRequest(BaseModel):
+    """Studio只声明当前导航，不提交用户名、角色、目录或输出路径。"""
+    model_config = ConfigDict(extra='forbid')
+    project_id: str = Field(min_length=1, max_length=128, description='Control中当前项目标识，VIS服务端核验访问权。')
+    task_id: str = Field(min_length=1, max_length=128, description='当前任务标识，必须属于该项目。')
+    context_id: str | None = Field(default=None, description='显式切换任务时复用自己的上下文，保留已导入场景；首次申请省略。')
+
+
+class AccessContextResponse(BaseModel):
+    """服务端签发的VIS授权摘要，不暴露路径、Cookie或内部凭据。"""
+    context_id: str = Field(description='VIS生成的不透明授权标识，仍需当前登录凭据，不是登录令牌。')
+    expires_at: float = Field(description='授权到期Unix秒数；到期需要重新申请。')
+    username: str = Field(description='从Control核验得到的用户标识。')
+    target: dict = Field(description='当前project_id、task_id与VIS持久写入权限writable。')
+
+
+@router.post('/api/access-contexts', status_code=201, response_model=AccessContextResponse, summary='申请或更新当前用户的VIS授权', tags=['服务与授权'])
+async def request_access(request:Request, body:AccessContextRequest):
+    """由VIS核验宿主登录及项目任务访问，服务端生成context，随后另行创建session。"""
+    # 协议提取在service入口完成；此处使用统一应用门面，不解析账户结构。
+    return await request.app.state.runtime.access.grant(body, getattr(request.state, 'vis_auth_headers', dict(request.headers)))
+
+
+@router.delete('/api/access-contexts/{context_id}', status_code=204, summary='撤销自己的VIS授权与会话', tags=['服务与授权'])
+async def revoke_access(request:Request, context_id:str):
+    """撤销仅影响该context，已有HTTP与WS均不能继续使用。"""
+    await request.app.state.runtime.access.revoke(context_id, getattr(request.state, 'vis_auth_headers', dict(request.headers)))
+    return Response(status_code=204)

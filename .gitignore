@@ -58,3 +58,8 @@ playwright-report/
 
 # 文件浏览组件维护工具的本机依赖
 scripts/file-browser/node_modules/
+
+# 前后端独立工程的本机产物
+frontend/dist-site/
+server/.venv/
+server/dist/

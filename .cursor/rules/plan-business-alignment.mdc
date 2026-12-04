@@ -194,4 +194,4 @@ tests/
 
 ## 独立 VIS 范围
 
-沿保留六模块列影响面，明确Trame UI、Python/VTK、来源绑定、配置/导出和宿主契约；Studio适配只在Studio，Control交接授权上下文，不把本包移入Compute或新增Compute代理。React功能迁回Trame、Control/Studio接入和MCP必须区分当前与拟实现，规范迁移不代表功能完成。
+沿保留六模块列影响面，明确React工作台、统一Python业务接口、Trame/VTK渲染、来源绑定、配置/导出和宿主契约；Studio适配只在Studio，Control交接授权上下文，不把本包移入Compute或新增Compute代理。React工作台迁移、Control/Studio接入和MCP必须区分当前与拟实现，规范迁移不代表功能完成。

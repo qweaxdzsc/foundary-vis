@@ -1,0 +1,42 @@
+# 新前后端组合候选，显式指定镜像/数据/凭据；不自动替换既有193容器。
+services:
+  vis-server:
+    image: ${VIS_SERVER_IMAGE:?请指定本次后端候选镜像}
+    init: true
+    restart: unless-stopped
+    env_file:
+      - ${VIS_CONTROL_ENV:?请指定服务器私有控制凭据文件}
+    group_add:
+      - "${VIS_RUNS_GID:-24001}"
+    volumes:
+      - type: bind
+        source: ${VIS_DATA_DIR:?请指定本地POSIX候选运行目录}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VIS_CONTEXT_FILE:?请指定可信启动上下文}
+        target: /config/context.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VIS_RUNS_DIR:-/var/lib/ai4e/runs}
+        target: /var/lib/ai4e/runs
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rslave
+    expose:
+      - "8091"
+    shm_size: 512m
+    mem_limit: 6g
+    cpus: 4
+  vis-web:
+    image: ${VIS_FRONTEND_IMAGE:?请指定本次前端候选镜像}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - vis-server
+    ports:
+      - "${VIS_BIND_IP:-127.0.0.1}:${VIS_PORT:-24569}:8080"

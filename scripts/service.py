@@ -29,7 +29,7 @@ def alive(pid):
 
 
 def main():
-    """通过已安装的 ai4e-vis 入口启动独立 FastAPI 与前端。"""
+    """通过已安装的 ai4e-vis 入口启动独立业务API与VTK；React静态入口单独部署。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "status", "stop"])
     args = parser.parse_args()
@@ -56,22 +56,14 @@ def main():
         probe.bind(("127.0.0.1", PORT))
     DATA.mkdir(parents=True, exist_ok=True)
     # 演示入口也是空工作区；案例只从文件菜单显式导入。
-    work_files = DATA / 'files'
-    work_files.mkdir(exist_ok=True)
     context_path = DATA / "context.json"
     previous_context = json.loads(context_path.read_text()) if context_path.exists() else {}
     context = {
         "username": os.environ.get('AI4E_VIS_USERNAME', getpass.getuser()),
         "scope": {"scope_id": "standalone:demo", "project_id": "standalone", "task_id": "demo", "root": str(DATA / "visualizations"), "writable": True},
         "sources": [], "bindings": previous_context.get('bindings', []),
-        "file_roots": {"work": {"name": "工作文件", "path": str(work_files)}},
     }
-    # 显式清单替代默认根；空清单也必须保持无目录权限，不回落到演示目录。
-    configured = os.environ.get('AI4E_VIS_FILE_ROOTS')
-    if configured is not None:
-        context['file_roots'] = {}
-    for key, path in json.loads(configured or '{}').items():
-        context['file_roots']['configured-' + str(len(context['file_roots']))] = {'name': key, 'path': path}
+    # 不固定测试目录，也不把环境默认复制到context；统一由Runtime解析当前环境。
     context_path.write_text(json.dumps(context, ensure_ascii=False, indent=2) + "\n")
     log_path = DATA / "service.log"
     command = [str(ROOT / ".venv/bin/ai4e-vis"), "--port", str(PORT), "--runtime-root", str(DATA / "runtime"), "--context", str(context_path)]
@@ -83,12 +75,14 @@ def main():
     for _ in range(600):
         if process.poll() is not None:
             raise SystemExit(log_path.read_text())
-        matches = re.findall(r"工作台：(http[^\s]+)", log_path.read_text())
+        matches = re.findall(r"(?:API入口|工作台)：(http[^\s]+)", log_path.read_text())
         if matches:
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/workspace/", timeout=1) as response:
+                with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/health", timeout=1) as response:
                     if response.status == 200:
-                        state["url"] = matches[-1]
+                        state["api_url"] = f"http://127.0.0.1:{PORT}/"
+                        state["url"] = os.environ.get("DOJO_VIS_FRONTEND_URL")
+                        state["frontend"] = "独立React入口，见STANDALONE.md"
                         STATE.write_text(json.dumps(state, indent=2) + "\n")
                         print(json.dumps(state, ensure_ascii=False, indent=2))
                         return

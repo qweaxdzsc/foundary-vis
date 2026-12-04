@@ -7,7 +7,7 @@ const postcss=require('postcss');
 const prefix=require('postcss-prefix-selector');
 const dependencies=process.env.AI4E_VIS_BROWSER_DEPENDENCIES||__dirname;
 const root=path.resolve(__dirname,'../..');
-const output=path.join(root,'src/ai4e_viz/trameUI/client/vendor/jupyterlab');
+const output=path.join(root,'frontend/public/vendor/jupyterlab');
 /** 构建同一锁文件的JS、隔离CSS及所有传递依赖许可证和摘要。 */
 async function main() {
   fs.mkdirSync(output,{recursive:true});

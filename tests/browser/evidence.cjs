@@ -1,0 +1,6 @@
+/** 对真实浏览器截图和下载输出做内容检查，不把ready/HTTP200当作显示成功。 */
+const {execFileSync}=require('node:child_process');
+const path=require('node:path');
+/** 真实视口必须含足够非背景像素，纯空背景不能通过视觉门槛。 */
+async function assertViewport(page,view,evidence,name){const file=path.join(evidence,name);await page.locator(`[data-testid="viewport-${view}"]`).screenshot({path:file});const script=`from PIL import Image\nimport json,sys\nim=Image.open(sys.argv[1]).convert('RGB')\nw,h=im.size\nim=im.crop((3,3,w-3,h-3))\ncolors=im.getcolors(im.width*im.height)\ncolors.sort(reverse=True)\nnon_background=im.width*im.height-colors[0][0]\nbg=im.getpixel((1,1))\ncenter=im.crop((int(im.width*.35),int(im.height*.3),int(im.width*.65),int(im.height*.7)))\nmodel_pixels=sum(count for count,p in center.getcolors(center.width*center.height) if max(abs(p[i]-bg[i]) for i in range(3))>12)\nprint(json.dumps({'size':[w,h],'unique_colors':len(colors),'non_background_pixels':non_background,'central_model_pixels':model_pixels}))\nassert len(colors)>32 and non_background>200 and model_pixels>200,'empty_model_viewport_pixels'\n`;return JSON.parse(execFileSync(path.resolve(__dirname,'../../.venv/bin/python'),['-c',script,file],{encoding:'utf8'}));}
+module.exports={assertViewport};

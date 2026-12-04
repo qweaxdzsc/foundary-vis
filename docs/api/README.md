@@ -1,12 +1,14 @@
 # API兼容说明
 
-当前挂载路径与方法直接查询 [应用装配](../../src/ai4e_viz/service/api.py)、[来源接口](../../src/ai4e_viz/modules/dataAssets/api.py)、[工作台接口](../../src/ai4e_viz/modules/visPhysField/api.py) 和 [配置输出接口](../../src/ai4e_viz/modules/visIO/api.py)。.context已清空，不再作为API注册表。其他模块通过公开Python门面使用。
+当前挂载路径与方法直接查询 [应用装配](../../server/src/ai4e_viz/service/api.py)、[来源接口](../../server/src/ai4e_viz/modules/dataAssets/api.py)、[工作台接口](../../server/src/ai4e_viz/modules/visPhysField/api.py) 和 [配置输出接口](../../server/src/ai4e_viz/modules/visIO/api.py)。.context已清空，不再作为API注册表。其他模块通过公开Python门面使用。
 
 保留现行URL、状态、请求和响应语义。变更前核对调用方、会话、来源与存储边界，并更新受影响测试和API文档；原Dojo的内部控制API、推荐/报告接口不因旧文档存在而成为独立VIS能力。
 
+CLI的 `--ssl-certfile` / `--ssl-keyfile`（或 `AI4E_VIS_SSL_CERTFILE` / `AI4E_VIS_SSL_KEYFILE` 环境配置）可直接启用HTTPS，HTTP路由及字段保持不变。工作台自动使用同源WSS连接真实Trame会话。证书、部署与Compute纯iframe宿主边界见 [运行指南](../../STANDALONE.md#直接启用-https)；没有增加跨域凭据交接或登录协议。
+
 可信绑定及允许浏览的目录根来自CLI/Runtime或受控HTTP登记；公开上传产生资产身份，服务器文件打开只接受授权根身份及根内相对路径。当前没有Control生产接入接口或自动生成的MCP。接入目标见 [架构](../architecture/architecture.md)，历史宿主差异见 [接入记录](../migration/dojo-integration.md)。
 
-目录迁移保持现有 HTTP 请求、响应与路由契约。`/workspace/` 改为包内轻量会话入口；完整表单位于 Trame，文件操作复用上述 API。当前接口未增加任意服务器路径、生产 Control 或 MCP 能力。
+保留既有v1接口兼容；新增v2统一命令、查询、快照、事件与渲染连接。`/workspace/`由独立React站点交付，Python服务提供业务API和受控Trame/WSLink渲染；其直连`/workspace/`及子路径明确返回503 `frontend_not_served`，不再提供旧HTML。当前接口未增加任意服务器路径、生产Control或MCP能力。
 
 
 ## 文件打开
@@ -21,8 +23,61 @@
 
 ## 可信用户目录登记
 
-`POST /api/contexts` 要求 `Authorization: Bearer <AI4E_VIS_CONTROL_TOKEN>`，缺失或错误返回403。输入为 `username`（非空用户标识，最多128字符）、`file_roots`（根ID到name/path对象）、可选scope/sources/bindings；未知顶层字段和无效用户/目录返回422。每根必须是已有绝对目录，根ID只用字母、数字、下划线和连字符。空清单表示无服务器目录浏览权限。来源绑定及scope由可信宿主决定，不接受浏览器自己登记。
+`POST /api/contexts` 要求 `Authorization: Bearer <AI4E_VIS_CONTROL_TOKEN>`，缺失或错误返回403。输入为 `username`（非空用户标识，最多128字符）、可选 `file_roots`（根ID到name/path对象）和scope/sources/bindings；未知顶层字段和无效用户/目录返回422。每根必须是已有绝对目录，根ID只用字母、数字、下划线和连字符。省略 `file_roots` 时继承后端环境默认范围：`AI4E_VIS_FILE_ROOT` 指定单目录，兼容 `AI4E_VIS_FILE_ROOTS` 多目录，均未配置时允许浏览进程可读的整个文件系统。显式清单替代环境默认，不合并；空清单表示无服务器目录浏览权限，null无效。来源绑定及scope由可信宿主决定，不接受浏览器自己登记。
 
 成功201返回context_id、username、来源身份、作用域摘要和workspace_url，不返回目录路径或控制令牌。登记不会修改默认bootstrap。浏览器通过该能力打开本次工作台，GET /api/contexts/{id}和目录响应增加username；目录列表默认进入首个根。用户名是可信来源标识，不能作为认证凭据；前端改变用户名或绝对路径参数不能改变已登记权限。context能力仅在当前进程存在，必须保密定向交付。
 
 本机CLI用--username或context.username，file_roots非空但没有有效用户名时拒绝登记。公网多用户模式不设公共默认context，由可信宿主每次登记。尚未实现Control生产登录接入，上传资产列表仍是原实例边界。
+
+
+## React统一工作台协议
+
+`object_create` 创建 Slice、Clip、Isosurface、Glyph 或 Streamline 成功后，在同一次场景事务中隐藏目标窗口的输入显示实例并显示新结果；失败不撤下输入，不改其他窗口。之后 `display` 仍只控制指定对象/窗口，不向父子传播。等值面未提供显示场时默认用计算场着色，显式显示草稿（含纯色）优先。请求/响应字段保持不变。
+
+`preview_update.kind` 支持 `plot_over_line`，只显示两端点和连线，不执行取样。流线预览可附目标对象 `id`；若与当前流线及输入匹配，仅暂时隐藏该对象当前窗口的正式种子，清除预览后按最新眼睛和种子显隐恢复，不改科学参数。Probe 的默认参数提供一个标签字段；显式查询 `fields`、标签、侧栏和 CSV 使用同一字段子集，空列表不回退为全部字段，未传字段的既有查询仍返回全部。
+
+唯一传输模型为 `server/src/ai4e_viz/modules/visPhysField/contracts.py`；HTTP快照由 `scripts/contract-check.py` 生成至 [openapi.json](../../contracts/openapi.json)，渲染能力来自同一后端装配生成至 [rendering.json](../../contracts/rendering.json)。修改后执行 `--write` 并生成前端类型；检查使用 `--check`，检查不会覆盖文件。生成文件不能代替真实协议测试。
+
+- `GET /api/capabilities`：业务、渲染模式、视口上限及导出限制。
+- `GET /api/phys/sessions/{identity}?context_id=…`：权威科学快照、scene_revision、presentation_revision、event_seq。
+- `POST /api/phys/sessions/{identity}/commands`：v2包裹 `context_id`、`protocol_version:2`、`request_id`、可选 `expected_scene_revision` 和判别联合 `command`；同身份同请求防重，不同请求或旧修订冲突明确失败。v1载荷保持独立兼容，不能伪装v2防重。
+- `POST …/queries`：`context_id`与受限`query`，提供默认值、字段、拾取、Probe、线段和图表查询。瞬态提取/查询不改正式科学配置。temporal保持原rows，并附同一组有效数值生成的chart.headers/body，缺帧保留缺失，不填0。
+- `WS …/events?context_id=…`：仅发送变化计数；断线或缺口通过权威快照恢复，不作为持久消息账本。
+- `POST …/render-connections`：`context_id`、数值`view_id`、`mode:local|remote`；只返回本会话受控WS地址、有效渲染窗口身份及短作用域连接凭据。Local同步几何、Remote消费图像；二者共用科学场景与相机。
+
+v2错误保留request_id和服务端实际HTTP状态；验证失败422、上下文错误403、资源缺失404、修订冲突409。浏览器不能自动重放有副作用的请求。事件、业务命令与渲染协议使用独立连接，业务操作只能经过统一业务门面。
+
+`field_info`查询沿真实字段关联与分量返回`range`及`default_value`（有限范围中值，常量取其值，无有效范围为null）。React只在用户换字段/分量且原首值不在新范围时将该默认值写入未应用草稿；重开和同字段手工越界不自动改科学声明。
+
+完整路径定位：`GET /api/server-files/locate?context_id=…&location=…`，返回 `root_id`、根内 `directory` 和可空 `selection:{root_id,path}`。只允许当前上下文原有目录，目录与文件不读内容字节；根外、越界软链接或非VTK文件422，缺失404，权限不足403。可识别复制路径外围成对引号；不展开变量、URL或shell命令。随后仍通过原根身份/相对路径打开接口加载网格，不复制、不移动。
+
+React“隐藏种子”复用现有 `display(id,view,helpers:{seeds_visible:false})` 后再 `preview_clear`，因此球/线/平面、实际点和命名面线框都隐藏；普通取消/切对象仍仅清临时预览。坐标文本中间态只在前端草稿，完整数值转换后提交原统一命令。
+
+
+## 实时相机联动
+
+沿用授权渲染连接，新增 WSLink RPC `viewport.camera.pose(window_id, camera, origin="")`。`window_id`必须属于本业务会话，未知窗口明确拒绝；不能访问其他会话或回落默认窗口。`camera`为完整声明：`position`、`focal_point`、`view_up`各3个有限数，`clipping_range`为正且递增的2个有限数，`parallel_scale`及`view_angle`为正有限数，`parallel_projection`为布尔值。非法声明拒绝且不改变原相机。返回实际完整姿态。
+
+已联动时发布 `viewport.camera.subscription`，消息对象为 `{view_id, views, camera, origin}`：`view_id`是操作源的业务视图ID，`views`是共享该相机的业务视图ID，`camera`为实际完整姿态。WSLink订阅回调以参数数组承载该消息对象。`origin`仅用于本页识别回音，不作为鉴权。标准Remote鼠标/滚轮亦在过程中推送此消息及相关远程图像。
+
+同页Local显示副本先同帧同步，再通过原WS连接交付后端共享相机；每连接最多一个在途包和一个最新待发姿态，丢弃中间旧帧，防止慢网堆积。实时姿态不计算过滤、不增加科学修订，结束仍走原统一HTTP `camera`命令保存最终状态；工具栏操作先结清在途渲染包。未联动保留原结束回写方式，组外不传播；生命周期结束撤订阅、清队列。HTTP契约和依赖保持不变。
+
+
+## 中文Swagger文档
+
+后端提供`/docs`（Swagger UI）、`/redoc`和`/openapi.json`。接口按服务与授权、网格与文件、物理场会话、配置与导出分组；摘要、输入参数、业务模型字段、动态命令用途和响应说明使用中文，字段名及枚举值保持原样。Swagger只描述HTTP，WebSocket与WSLink仍查渲染协议说明。
+
+本机当前后端直连地址为`http://127.0.0.1:8094/docs`；前端8091的现有网关只转发`/api/`，`8091/docs`不适用。部署到其他地址时使用实际后端入口的`/docs`，不能从仓库更新推定193已采用。
+
+
+## 可信作业结果与追加导入
+
+可信宿主在既有受控上下文登记中提供 `job_results` 清单（项目、任务、版本、作业、产物身份与授权根内相对路径），浏览器不能通过查询参数增加目录权限。不扫描磁盘猜测作业归属。当前仅实现可信清单边界，未接入生产 Control 身份交换或真实执行端作业目录解析。
+
+- `GET /api/job-results?context_id=…`：返回当前项目任务的作业结果索引；不返回根身份或服务器绝对路径。
+- `POST /api/phys/sessions/{identity}/job-imports`：传 `context_id`、`request_id` 和 `artifact_ids`，先解析全部受权来源，再通过原物理场门面一次追加；保留原资产、过滤器、相机与窗口。同请求身份和同一组产物返回原回执，不重复追加；同请求身份换产物明确拒绝。
+- `GET /api/phys/sessions/{identity}/job-imports/{request_id}?context_id=…`：读取该会话已有导入回执；未知结果不得盲目换请求身份重发。回执随内存会话回收，不是重启后持久作业队列。
+
+## Studio 动态接入候选
+
+`feat/vis_webconnect` 新增宿主身份验证、VIS动态context申请与撤销，既有session、统一业务与渲染接口继续复用。调用、权限、环境配置、可信目录/作业映射和入口维护人交接见 [Studio同域接入](WEB_CONNECT.md)。源码候选与正式部署分别验收；当前文档不表示staging入口已接通。
