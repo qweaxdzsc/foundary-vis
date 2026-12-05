@@ -237,5 +237,27 @@ describe('宿主来源授权撤回',()=>{
  });
  it('关闭已打开服务器文件弹窗，迟到选择不再提交，已有管线保留',async()=>{await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'task-a',path:'old.vtk'}));const before=structuredClone(mocked.workspace.state.snapshot.spec);await act(async()=>root.render(<VisWorkbench client={client} sourceAccess={false}/>));expect(host.querySelector('[role="dialog"]')).toBeNull();await act(async()=>choose({root_id:'task-a',path:'late.vtk'}));expect(client.openServerFile).not.toHaveBeenCalled();expect(mocked.workspace.state.snapshot.spec).toEqual(before);expect(button('打开服务器文件').disabled).toBe(true);});
  it('上传返回前撤权时保留已上传字节身份但不继续追加新来源',async()=>{const wait=deferred<any>();client.upload.mockImplementationOnce(()=>wait.promise);await menu('上传文件并打开');await act(async()=>{const input=control('上传文件');Object.defineProperty(input,'files',{value:[new File(['vtk'],'old.vtk')]});input.dispatchEvent(new Event('change',{bubbles:true}));});expect(client.upload).toHaveBeenCalledOnce();await act(async()=>root.render(<VisWorkbench client={client} sourceAccess={false}/>));await act(async()=>wait.resolve({items:[{artifact_id:'uploaded-a',artifact:{id:'uploaded-a',name:'old.vtk'}}]}));expect(client.appendAsset).not.toHaveBeenCalled();expect(host.querySelector('[role="dialog"]')).toBeNull();});
+ it('探针与线段结果开表格视图（同对象只开一个），一大两小放大当前窗口，作业导入显示可导入数',async()=>{
+  const value=mocked.workspace.state.snapshot;value.spec.probes.push({id:'tp',input:'base',name:'表格探针',position:[1,0,0],fields:[],views:{}});value.probes={tp:{position:[1,0,0],valid:true,fields:{'point:temperature':[17.25]}}};
+  value.spec.pipeline.push({id:'tl',input:'base',type:'plot_over_line',name:'表格线段',parameters:{}});
+  client.query.mockImplementation(async(_id:string,q:any)=>q.operation==='chart_data'?{headers:['arc_length','temperature'],body:[[0,1],[1,2]]}:{range:[0,12]});
+  await act(async()=>mocked.force());
+  await click('查看 表格探针 表格');
+  expect(host.querySelector('[aria-label="数据视图 表格探针 表格"]')?.textContent).toContain('point:temperature');
+  await click('查看 表格线段 表格');
+  expect(client.query).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({operation:'chart_data',id:'tl'}));
+  expect(host.querySelector('[aria-label="表格线段 表格"]')?.textContent).toContain('arc_length');
+  await click('查看 表格线段 表格');
+  expect(host.querySelectorAll('[aria-label="数据视图 表格线段 表格"]')).toHaveLength(1);
+  await click('一大两小');
+  expect(host.querySelector('.vis-stage')?.getAttribute('data-layout')).toBe('focus');
+  const big=host.querySelector('[aria-label="数据视图 表格线段 表格"]') as HTMLElement;
+  expect([big.style.top,big.style.height,big.style.width]).toEqual(['0%','62%','100%']);
+  const small=[...host.querySelectorAll<HTMLElement>('.vis-view-grid>.vis-window'),host.querySelector<HTMLElement>('[aria-label="数据视图 表格探针 表格"]')!];
+  expect(small.map(element=>element.style.top)).toEqual(['62%','62%','62%']);
+  expect(small.map(element=>parseFloat(element.style.left).toFixed(1))).toEqual(['0.0','33.3','66.7']);
+  await act(async()=>root.render(<VisWorkbench client={client} onJobImport={()=>{}} jobImportCount={3}/>));
+  expect(host.querySelector('.vis-count-badge')?.textContent).toBe('3 个可导入');
+ });
  it('服务器对话框里选中数据文件时打开数据视图，不进三维场景',async()=>{client.filePreview=vi.fn(async()=>({name:'m.csv',format:'csv',offset:0,kind:'table',columns:['t','p'],rows:[[0,1]],total_rows:1,text:''}));await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'runs',path:'data/m.csv'}));await click('打开数据视图');expect(client.openServerFile).not.toHaveBeenCalled();expect(host.querySelector('[aria-label="数据视图 m.csv"]')).not.toBeNull();expect(host.querySelector('[aria-label="m.csv 表格"]')?.textContent).toContain('p');await click('关闭数据视图 m.csv');expect(host.querySelector('[aria-label="数据视图 m.csv"]')).toBeNull();});
 });

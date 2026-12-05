@@ -1,6 +1,6 @@
 /** 工作台外壳：顶栏菜单、可收起的左右面板与底部时间轴。只管摆放和收起状态，不碰科学场景与命令。 */
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {ChevronDown,LayoutGrid,PanelBottom,PanelLeft,PanelRight,Search,type LucideIcon} from 'lucide-react';
+import {ChevronDown,LayoutGrid,PanelBottom,PanelLeft,PanelRight,Pin,PinOff,Search,type LucideIcon} from 'lucide-react';
 
 export type PanelName='left'|'right'|'bottom';
 export type Panels=Record<PanelName,boolean>;
@@ -41,11 +41,23 @@ export function Menu({label,icon:Icon,className='',align='start',children,summar
  </details>;
 }
 
-export type FeatureItem={label:string;icon?:LucideIcon;disabled?:boolean;run:()=>void};
+export type FeatureItem={label:string;id?:string;icon?:LucideIcon;disabled?:boolean;run:()=>void};
 export type FeatureGroup={name:string;items:FeatureItem[]};
-/** 全部功能：按类别列出所有入口并可按名称过滤。条目只在打开时渲染，不和顶栏按钮重名争抢。 */
-export function AllFeatures({groups}:{groups:FeatureGroup[]}){
- const [open,setOpen]=useState(false),[filter,setFilter]=useState('');
+/** 条目身份：组名/稳定id（标签会随状态变化时用 id，如「录制」）。 */
+export const featureId=(group:string,item:FeatureItem)=>`${group}/${item.id??item.label}`;
+const PIN_KEY='vis.toolbar.pins';
+/** 工具栏固定项：存本地，读不到就用默认（分析工具）。只是界面偏好，不进会话快照。 */
+export function usePins(defaults:string[]){
+ const [stored,setStored]=useState<string[]|null>(()=>{try{const value=JSON.parse(localStorage.getItem(PIN_KEY)||'null');return Array.isArray(value)&&value.every(v=>typeof v==='string')?value:null;}catch{return null;}});
+ const save=useCallback((next:string[]|null)=>{setStored(next);try{if(next)localStorage.setItem(PIN_KEY,JSON.stringify(next));else localStorage.removeItem(PIN_KEY);}catch{}},[]);
+ const pins=stored??defaults;
+ const toggle=useCallback((id:string)=>save(pins.includes(id)?pins.filter(value=>value!==id):[...pins,id]),[pins,save]);
+ return {pins,toggle,reset:useCallback(()=>save(null),[save]),customized:stored!==null};
+}
+const isMac=typeof navigator!=='undefined'&&/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);
+/** 全部功能：按类别列出所有入口，可过滤、键盘选择执行，并可固定到工具栏。⌘K / Ctrl+K 在工作台内打开。 */
+export function AllFeatures({groups,pins=[],onPin,onResetPins,customized=false}:{groups:FeatureGroup[];pins?:string[];onPin?:(id:string)=>void;onResetPins?:()=>void;customized?:boolean}){
+ const [open,setOpen]=useState(false),[filter,setFilter]=useState(''),[cursor,setCursor]=useState(0);
  const box=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
  useEffect(()=>{
   if(!open)return;
@@ -55,15 +67,47 @@ export function AllFeatures({groups}:{groups:FeatureGroup[]}){
   document.addEventListener('pointerdown',close,true);document.addEventListener('keydown',key);
   return ()=>{document.removeEventListener('pointerdown',close,true);document.removeEventListener('keydown',key);};
  },[open]);
+ /** 只认发生在本工作台里的 ⌘K（嵌入 Studio 时不抢 Studio 自己的搜索）；独立页面焦点在 body 上也算。 */
+ useEffect(()=>{
+  const shortcut=(event:KeyboardEvent)=>{
+   if(event.altKey||!(event.metaKey||event.ctrlKey)||event.key.toLowerCase()!=='k')return;
+   const root=box.current?.closest('.vis-workbench'),target=event.target as Node|null;
+   const ownsDocument=!root?.hasAttribute('data-embedded')||window.parent!==window;
+   const inside=!!root&&!!target&&(root.contains(target)||(target===document.body&&ownsDocument));
+   if(!inside)return;
+   event.preventDefault();event.stopPropagation();setFilter('');setCursor(0);setOpen(true);
+  };
+  document.addEventListener('keydown',shortcut,true);
+  return ()=>document.removeEventListener('keydown',shortcut,true);
+ },[]);
  const term=filter.trim().toLowerCase();
  const shown=groups.map(group=>({...group,items:group.items.filter(item=>!term||item.label.toLowerCase().includes(term)||group.name.includes(term))})).filter(group=>group.items.length);
+ const runnable=shown.flatMap(group=>group.items.filter(item=>!item.disabled));
+ const current=runnable[Math.min(cursor,runnable.length-1)];
+ const run=(item:FeatureItem)=>{setOpen(false);item.run();};
  return <div className="vis-all-features" ref={box}>
-  <button type="button" className="vis-all-features-trigger" aria-expanded={open} aria-haspopup="dialog" onClick={()=>{setOpen(value=>!value);setFilter('');}}><LayoutGrid size={15} strokeWidth={1.7} aria-hidden="true"/>全部功能<ChevronDown size={12} aria-hidden="true"/></button>
+  <button type="button" className="vis-all-features-trigger" aria-expanded={open} aria-haspopup="dialog" title={`全部功能（${isMac?'⌘':'Ctrl+'}K）`} onClick={()=>{setOpen(value=>!value);setFilter('');setCursor(0);}}><LayoutGrid size={15} strokeWidth={1.7} aria-hidden="true"/>全部功能<kbd className="vis-kbd">{isMac?'⌘':'Ctrl '}K</kbd><ChevronDown size={12} aria-hidden="true"/></button>
   {open&&<div className="vis-all-features-panel" role="dialog" aria-label="全部功能列表">
-   <label className="vis-all-features-search"><Search size={14} aria-hidden="true"/><input ref={input} aria-label="搜索功能" placeholder="搜索功能…" value={filter} onChange={event=>setFilter(event.target.value)}/></label>
-   <div className="vis-all-features-groups">{shown.map(group=><section key={group.name}><h3>{group.name}</h3>{group.items.map(item=>{const Icon=item.icon;return <button type="button" key={item.label} disabled={item.disabled} onClick={()=>{setOpen(false);item.run();}}>{Icon&&<Icon size={15} strokeWidth={1.7} aria-hidden="true"/>}<span>{item.label}</span></button>;})}</section>)}{!shown.length&&<p className="vis-all-features-empty">没有匹配的功能</p>}</div>
+   <label className="vis-all-features-search"><Search size={14} aria-hidden="true"/><input ref={input} aria-label="搜索功能" placeholder="搜索功能…" value={filter} aria-activedescendant={current?`vis-feature-${current.label}`:undefined}
+    onChange={event=>{setFilter(event.target.value);setCursor(0);}}
+    onKeyDown={event=>{
+     if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(runnable.length)setCursor(value=>(Math.min(value,runnable.length-1)+(event.key==='ArrowDown'?1:-1)+runnable.length)%runnable.length);}
+     else if(event.key==='Enter'&&current){event.preventDefault();run(current);}
+    }}/></label>
+   <div className="vis-all-features-groups">{shown.map(group=><section key={group.name}><h3>{group.name}</h3>{group.items.map(item=>{const Icon=item.icon,id=featureId(group.name,item),pinned=pins.includes(id);return <div className="vis-feature-row" key={item.label} data-current={item===current||undefined}>
+    <button type="button" id={`vis-feature-${item.label}`} disabled={item.disabled} onPointerEnter={()=>{const index=runnable.indexOf(item);if(index>=0)setCursor(index);}} onClick={()=>run(item)}>{Icon&&<Icon size={15} strokeWidth={1.7} aria-hidden="true"/>}<span>{item.label}</span></button>
+    {onPin&&<button type="button" className="vis-feature-pin" aria-pressed={pinned} aria-label={`${pinned?'取消固定':'固定到工具栏'}：${item.label}`} title={pinned?'从工具栏移除':'固定到工具栏'} onClick={()=>onPin(id)}>{pinned?<PinOff size={13} aria-hidden="true"/>:<Pin size={13} aria-hidden="true"/>}</button>}
+   </div>;})}</section>)}{!shown.length&&<p className="vis-all-features-empty">没有匹配的功能</p>}</div>
+   <footer className="vis-all-features-footer"><span>↑↓ 选择 · ↵ 执行 · Esc 关闭</span><span className="vis-topbar-spacer"/>{onResetPins&&<button type="button" disabled={!customized} onClick={onResetPins}>恢复默认工具栏</button>}</footer>
   </div>}
  </div>;
+}
+
+/** 固定到工具栏的非分析功能：图标+名字的紧凑按钮，跟随条目的可用状态。 */
+export function PinnedTools({groups,pins}:{groups:FeatureGroup[];pins:string[]}){
+ const items=pins.map(id=>{for(const group of groups){const item=group.items.find(value=>featureId(group.name,value)===id);if(item)return item;}return null;}).filter((item):item is FeatureItem=>!!item);
+ if(!items.length)return null;
+ return <div className="vis-pinned-tools" role="group" aria-label="已固定的功能">{items.map(item=>{const Icon=item.icon??Pin;return <button type="button" key={item.label} className="vis-pinned-tool" aria-label={`${item.label}（已固定）`} title={item.label} disabled={item.disabled} onClick={item.run}><Icon size={15} strokeWidth={1.7} aria-hidden="true"/><span>{item.label}</span></button>;})}</div>;
 }
 
 /** 侧面板：可拖动宽度（指针与键盘），收起后只留展开按钮。宽度只是呈现状态。 */

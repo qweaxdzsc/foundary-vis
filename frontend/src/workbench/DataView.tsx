@@ -7,7 +7,7 @@ import {ChartView,formatNumber} from './ChartView';
 
 export type DataMode='table'|'text'|'chart';
 /** 打开的数据文件：授权根身份 + 根内路径；名字只用于显示。 */
-export interface DataSource {key:string;name:string;root_id:string;path:string;mode:DataMode}
+export interface DataSource {key:string;name:string;root_id:string;path:string;mode:DataMode;result?:{node:string;kind:'probe'|'plot_over_line'}}
 const DATA_SUFFIXES=['.csv','.tsv','.txt','.dat','.npy','.npz','.pt','.pth'];
 /** 后缀判断只决定用哪种视图打开，读取权限仍由后端按授权根校验。 */
 export function isDataFile(path:string){const lower=path.toLowerCase();return DATA_SUFFIXES.some(suffix=>lower.endsWith(suffix));}

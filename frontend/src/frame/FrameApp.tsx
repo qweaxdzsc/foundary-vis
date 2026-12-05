@@ -23,13 +23,14 @@ const failureStatus=(error:unknown)=>{const status=(error as {status?:unknown})?
 
 export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:window.parent,search=location.search,readCookie=documentCookie}:Props){
  const [link,setLink]=useState<HostLink|null>(null),[client,setClient]=useState<VisClient|null>(null);
- const [visible,setVisible]=useState(true),[hostTheme,setHostTheme]=useState<VisTheme>(),[error,setError]=useState(''),[epoch,setEpoch]=useState(0);
+ const [visible,setVisible]=useState(true),[hostTheme,setHostTheme]=useState<VisTheme>(),[importCount,setImportCount]=useState<number>(),[error,setError]=useState(''),[epoch,setEpoch]=useState(0);
  const controller=useRef<VisWorkbenchController|null>(null),linkRef=useRef<HostLink|null>(null);
  const handle=useCallback((message:HostMessage)=>{
   const current=linkRef.current;
   if(!current)return;
   if(message.type==='vis:visible'){setVisible(message.value);return;}
   if(message.type==='vis:theme'){setHostTheme(message.value);return;}
+  if(message.type==='vis:import-count'){setImportCount(message.value);return;}
   const workbench=controller.current;
   // 工作台未就绪时明确失败(409)，宿主据此判定未提交，不进入回执查询。
   if(!workbench){current.send({type:'vis:result',requestId:message.requestId,ok:false,error:{message:'VIS 工作台尚未就绪',status:409}});return;}
@@ -41,7 +42,7 @@ export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:win
   if(host)return waitForHost({host,onMessage:handle,onProtocolError:protocol=>setError(`Studio 消息协议版本 ${protocol} 与 VIS 嵌入页不一致，请刷新 Studio`),
    onLink:value=>{
     linkRef.current?.close();linkRef.current=value;controller.current=null;
-    setLink(value);setVisible(value.init.visible);setHostTheme(value.init.theme??'light');setError('');
+    setLink(value);setVisible(value.init.visible);setHostTheme(value.init.theme??'light');setImportCount(value.init.importCount);setError('');
     setClient(hostClient(baseUrl,value.init.contextId,value.init.csrfCookie??CSRF_COOKIE,readCookie));
     setEpoch(previous=>previous+1);
    }});
@@ -66,6 +67,6 @@ export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:win
  if(error)return <main className="vis-frame-message" role="alert">{error}</main>;
  if(!client)return <main className="vis-frame-message" aria-busy="true">正在连接 VIS…</main>;
  return <VisWorkbench key={epoch} client={client} session={{ownership:'owned'}} embedded visible={visible} theme={theme} fileBrowserAssetsUrl={assetsUrl}
-  onJobImport={link?()=>linkRef.current?.send({type:'vis:request-import'}):undefined} jobImportLabel={labels.jobImport}
+  onJobImport={link?()=>linkRef.current?.send({type:'vis:request-import'}):undefined} jobImportLabel={labels.jobImport} jobImportCount={importCount}
   onControllerReady={controllerReady} onSessionReady={sessionReady} onDirtyChange={dirtyChange}/>;
 }
