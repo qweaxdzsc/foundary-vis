@@ -107,6 +107,17 @@ describe('宿主与嵌入页握手',()=>{
   cleanups.push(()=>{host.dispose();second();});
   expect(links[1].init.theme).toBe('dark');
  });
+ it('可导入计数：握手前记下随 init 交出，之后变化才推送',async()=>{
+  const w=windows(),counts:number[]=[],links:any[]=[];
+  const host=connectFrame({contentWindow:w.frameWindow},{contextId:'c',visible:true},{onMessage:()=>{},self:w.hostSelf,origin:ORIGIN});
+  host.setImportCount(3);
+  const stop=waitForHost({host:w.hostWindow,self:w.pageSelf,origin:ORIGIN,onProtocolError:()=>{},onMessage:message=>{if(message.type==='vis:import-count')counts.push(message.value);},onLink:value=>links.push(value)});
+  cleanups.push(()=>{host.dispose();stop();});
+  await host.ready;
+  expect(links[0].init.importCount).toBe(3);
+  host.setImportCount(3);host.setImportCount(1);
+  await vi.waitFor(()=>expect(counts).toEqual([1]));
+ });
  it('不认识的主题值被丢弃',()=>{
   expect(isHostMessage({type:'vis:theme',value:'dark'})).toBe(true);
   expect(isHostMessage({type:'vis:theme',value:'#000'})).toBe(false);
