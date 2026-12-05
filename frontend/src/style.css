@@ -200,4 +200,5 @@
 .vis-workbench[data-embedded] .vis-analysis-bar{border:0;border-bottom:1px solid var(--vis-border);border-radius:0;background:var(--surface,#fff)}
 .vis-workbench[data-embedded] :is(.vis-panel-heading,.vis-asset-menus,.vis-viewbar,.vis-window-toolbar){background:var(--surface,#fff)}
 .vis-workbench[data-embedded] :is(.vis-sidebar,.vis-pipeline,.vis-properties,.vis-property-content){background:var(--surface,#fff);border-radius:0}
-.vis-workbench[data-embedded] :is(input,select,textarea,button){background-color:var(--surface,#fff)}
+/* 只替换控件的默认白底；零优先级让「应用」等自带底色的按钮保持原样。 */
+:where(.vis-workbench[data-embedded]) :where(input,select,textarea,button){background-color:var(--surface,#fff)}
