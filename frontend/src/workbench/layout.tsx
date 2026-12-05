@@ -86,7 +86,7 @@ export function AllFeatures({groups,pins=[],onPin,onResetPins,customized=false}:
  const current=runnable[Math.min(cursor,runnable.length-1)];
  const run=(item:FeatureItem)=>{setOpen(false);item.run();};
  return <div className="vis-all-features" ref={box}>
-  <button type="button" className="vis-all-features-trigger" aria-expanded={open} aria-haspopup="dialog" title={`全部功能（${isMac?'⌘':'Ctrl+'}K）`} onClick={()=>{setOpen(value=>!value);setFilter('');setCursor(0);}}><LayoutGrid size={15} strokeWidth={1.7} aria-hidden="true"/>全部功能<kbd className="vis-kbd">{isMac?'⌘':'Ctrl '}K</kbd><ChevronDown size={12} aria-hidden="true"/></button>
+  <button type="button" className="vis-all-features-trigger" aria-expanded={open} aria-haspopup="dialog" title={`全部功能（${isMac?'⌘':'Ctrl+'}K）`} onClick={()=>{setOpen(value=>!value);setFilter('');setCursor(0);}}><LayoutGrid size={14} strokeWidth={1.7} aria-hidden="true"/><span>全部功能</span></button>
   {open&&<div className="vis-all-features-panel" role="dialog" aria-label="全部功能列表">
    <label className="vis-all-features-search"><Search size={14} aria-hidden="true"/><input ref={input} aria-label="搜索功能" placeholder="搜索功能…" value={filter} aria-activedescendant={current?`vis-feature-${current.label}`:undefined}
     onChange={event=>{setFilter(event.target.value);setCursor(0);}}
@@ -111,10 +111,10 @@ export function PinnedTools({groups,pins}:{groups:FeatureGroup[];pins:string[]})
 }
 
 /** 侧面板：可拖动宽度（指针与键盘），收起后只留展开按钮。宽度只是呈现状态。 */
-export function SidePanel({side,open,onToggle,label,className='',children,defaultWidth,minWidth=220}:{side:'left'|'right';open:boolean;onToggle:()=>void;label:string;className?:string;children:ReactNode;defaultWidth:number;minWidth?:number}){
+export function SidePanel({side,open,onToggle,label,className='',children,defaultWidth,minWidth=220,onResize}:{side:'left'|'right';open:boolean;onToggle:()=>void;label:string;className?:string;children:ReactNode;defaultWidth:number;minWidth?:number;onResize?:(width:number)=>void}){
  const panel=useRef<HTMLElement>(null),[width,setWidth]=useState(defaultWidth),drag=useRef<{start:number;size:number}|null>(null);
  const direction=side==='left'?1:-1;
- function adjust(value:number){const available=panel.current?.parentElement?.getBoundingClientRect().width||1200;setWidth(Math.round(Math.max(minWidth,Math.min(Math.max(minWidth,available*.4),value))));}
+ function adjust(value:number){const available=panel.current?.parentElement?.getBoundingClientRect().width||1200;const next=Math.round(Math.max(minWidth,Math.min(Math.max(minWidth,available*.4),value)));setWidth(next);onResize?.(next);}
  const Icon=side==='left'?PanelLeft:PanelRight;
  return <aside ref={panel} className={`vis-side vis-side-${side} ${className}`} data-collapsed={!open||undefined} style={open?{width}:undefined} aria-label={label}>
   {open?children:<button type="button" className="vis-icon-button vis-side-expand" aria-label={`展开${label}`} title={`展开${label}`} onClick={onToggle}><Icon size={16} strokeWidth={1.7} aria-hidden="true"/></button>}

@@ -57,7 +57,9 @@
 .vis-topbar{display:flex;align-items:center;gap:4px;height:46px;flex:0 0 46px;padding:0 10px;background:var(--vis-surface);border-bottom:1px solid var(--vis-line);min-width:0;position:relative;z-index:20}
 .vis-title{margin:0 10px 0 4px!important;white-space:nowrap}
 .vis-topbar-spacer{flex:1;min-width:8px}
-.vis-topbar-menus{display:flex;align-items:center;gap:2px;padding-right:8px;margin-right:6px;border-right:1px solid var(--vis-line-soft);flex-shrink:0}
+.vis-topbar-menus{display:flex;align-items:center;gap:2px;height:100%;padding-right:6px;margin-right:6px;border-right:1px solid var(--vis-line);flex-shrink:0}
+.vis-topbar-menus[data-aligned]{min-width:max-content;width:calc(var(--vis-left-w,268px) - 10px);justify-content:space-between}
+.vis-workbench .vis-topbar-menus :is(.vis-menu>summary,.vis-file-menu>summary,.vis-menu-shortcut){padding:0 5px;gap:3px;font-size:12.5px}
 .vis-header-status{font-size:11px;color:var(--vis-faint);max-width:90px;overflow:hidden;white-space:nowrap;font-family:var(--vis-mono)}
 .vis-panel-toggles{display:flex;gap:2px;padding-left:8px;margin-left:4px;border-left:1px solid var(--vis-line-soft)}
 
@@ -97,14 +99,18 @@
 .vis-workbench .vis-analysis-tool:hover:not(:disabled)>svg{color:var(--vis-accent)}
 .vis-analysis-caption::after{content:attr(data-caption)}
 
-/* 全部功能：位于文件菜单右侧，分类面板向左对齐展开。 */
-.vis-all-features{position:relative;flex-shrink:0;margin-right:6px}
-.vis-workbench .vis-all-features-trigger{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--vis-line);border-radius:6px;background:var(--vis-well);white-space:nowrap;font-size:12.5px}
+/* 全部功能：位于文件菜单组最右侧，分类面板向左对齐展开。 */
+.vis-all-features{position:relative;flex-shrink:0}
+.vis-workbench .vis-all-features-trigger{display:flex;align-items:center;gap:4px;height:30px;padding:0 5px;border:0;border-radius:5px;background:transparent;white-space:nowrap;font-size:12.5px;color:var(--vis-ink)}
+.vis-workbench .vis-all-features-trigger:hover{background:var(--vis-hover)}
 .vis-workbench .vis-all-features-trigger>svg{color:var(--vis-muted)}
-.vis-workbench .vis-all-features-trigger[aria-expanded=true]{background:var(--vis-selected);color:var(--vis-on-selected);border-color:transparent}
+.vis-workbench .vis-all-features-trigger[aria-expanded=true]{background:var(--vis-selected);color:var(--vis-on-selected)}
 .vis-all-features-panel{position:absolute;left:0;top:calc(100% + 6px);z-index:45;width:min(560px,80vw);max-height:min(520px,70vh);display:flex;flex-direction:column;background:var(--vis-raised);border:1px solid var(--vis-line);border-radius:10px;box-shadow:var(--vis-shadow);overflow:hidden}
-.vis-topbar-views{display:flex;align-items:center;gap:6px;padding-left:8px;margin-left:4px;border-left:1px solid var(--vis-line-soft);flex-shrink:0}
-.vis-topbar-views .vis-switch{margin-left:4px}
+.vis-topbar-views{display:flex;align-items:center;gap:4px;height:100%;padding-left:6px;margin-left:4px;border-left:1px solid var(--vis-line);flex-shrink:0}
+.vis-topbar-views[data-aligned]{min-width:calc(var(--vis-right-w,312px) - 10px);justify-content:space-between}
+.vis-workbench .vis-topbar-views .vis-new-view>summary{padding:0 4px;gap:3px;font-size:12px}
+.vis-workbench .vis-topbar-views .vis-segmented>button.vis-icon-button{width:24px}
+.vis-workbench .vis-topbar-views .vis-switch{margin-left:0;gap:5px!important;font-size:12px}
 .vis-all-features-search{margin:10px;padding:0 10px;height:34px;border:1px solid var(--vis-line);border-radius:6px;background:var(--vis-well);color:var(--vis-faint)}
 .vis-all-features-search>input{flex:1;border:0!important;background:transparent!important;padding:0!important;outline:0!important}
 .vis-all-features-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;padding:0 12px 12px;overflow:auto}
@@ -551,3 +557,54 @@
 .vis-all-features-footer{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--vis-line-soft);font-size:11.5px;color:var(--vis-faint)}
 .vis-workbench .vis-all-features-footer>button{height:26px;padding:0 10px;font-size:12px}
 .vis-count-badge{margin-left:auto;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:500;background:color-mix(in srgb,var(--vis-accent) 14%,transparent);color:var(--vis-accent);white-space:nowrap}
+
+/* 张量视图：维度映射条 + 主图（热图/曲线/矩阵/多图）+ 右侧统计。 */
+.vis-tensor-view{display:flex;flex-direction:column;flex:1;min-height:0}
+.vis-dims{display:flex;flex-wrap:wrap;gap:6px;padding:6px 10px;border-bottom:1px solid var(--vis-line-soft);background:var(--vis-well)}
+.vis-dim{display:flex;align-items:center;gap:8px;padding:3px 6px 3px 8px;border:1px solid var(--vis-line-soft);border-radius:7px;background:var(--vis-surface);font-size:12px}
+.vis-dim[data-role=x],.vis-dim[data-role=y],.vis-dim[data-role=facet]{border-color:var(--vis-accent)}
+.vis-dim-name{font:600 12px var(--vis-mono);color:var(--vis-ink);display:flex;align-items:baseline;gap:4px}
+.vis-dim-name small{font-weight:400;color:var(--vis-faint)}
+.vis-dim-role{font-size:11.5px;color:var(--vis-accent)}
+.vis-dim .vis-segmented>button{height:22px;padding:0 7px;font-size:11.5px}
+.vis-dim-slider{display:flex;align-items:center;gap:6px}
+.vis-dim-slider input[type=range]{width:140px;accent-color:var(--vis-accent)}
+.vis-dim-slider input[type=number]{width:58px;height:24px;font:12px var(--vis-mono)}
+.vis-tensor-custom{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--vis-muted)}
+.vis-tensor-custom input{width:84px;height:26px;font:12px var(--vis-mono)}
+.vis-tensor-body{display:flex;flex:1;min-height:0}
+.vis-tensor-main{display:flex;flex:1;min-width:0;min-height:0;gap:8px;padding:8px 6px 8px 10px}
+.vis-tensor-main>.vis-data-chart,.vis-tensor-main>.vis-sheet-scroll{flex:1;min-width:0;display:flex;flex-direction:column}
+.vis-tensor-side{width:220px;flex:none;overflow:auto;padding:10px 12px;border-left:1px solid var(--vis-line-soft);font-size:12px;color:var(--vis-muted)}
+.vis-tensor-side h4{margin:0 0 6px;font-size:13px;color:var(--vis-ink);word-break:break-all}
+.vis-tensor-side h5{margin:12px 0 4px;font-size:12px;color:var(--vis-ink);font-weight:600}
+.vis-tensor-side h5 small{font:400 11px var(--vis-mono);color:var(--vis-faint);margin-left:4px}
+.vis-tensor-shape{display:flex;flex-wrap:wrap;gap:4px;margin:0}
+.vis-tensor-shape span{font:11.5px var(--vis-mono);padding:1px 6px;border-radius:4px;background:var(--vis-well)}
+.vis-tensor-shape b{margin-left:4px;color:var(--vis-ink)}
+.vis-tensor-shape em{font:11.5px var(--vis-mono);color:var(--vis-faint);align-self:center}
+.vis-tensor-stats{display:grid;grid-template-columns:1fr;gap:2px;margin:0}
+.vis-tensor-stats>div{display:flex;justify-content:space-between}
+.vis-tensor-stats dd{margin:0;font-family:var(--vis-mono);color:var(--vis-ink)}
+.vis-tensor-hist{width:100%;height:48px;margin-top:8px}
+.vis-tensor-hist rect{fill:var(--vis-accent)}
+.vis-tensor-hist rect[data-out]{opacity:.25}
+.vis-tensor-scalar{flex:1;display:flex;align-items:center;justify-content:center;font:600 28px var(--vis-mono);color:var(--vis-ink)}
+.vis-heatmap{position:relative;flex:1;min-width:0;min-height:0;margin:0;display:grid;grid-template-rows:1fr auto auto}
+.vis-heatmap-plot{position:relative;display:flex;min-height:0}
+.vis-heatmap-plot canvas{flex:1;min-width:0;width:100%;height:100%;image-rendering:pixelated;cursor:crosshair;background:var(--vis-well)}
+.vis-heatmap-yaxis{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;padding:0 6px 0 0;font:11px var(--vis-mono);color:var(--vis-faint);position:relative;min-width:34px}
+.vis-heatmap-yaxis em,.vis-heatmap-xaxis em{font-style:normal;color:var(--vis-accent);font-weight:600}
+.vis-heatmap-yaxis em{position:absolute;left:0;top:50%;transform:translateY(-50%)}
+.vis-heatmap-xaxis{display:flex;justify-content:space-between;padding:4px 0 0 40px;font:11px var(--vis-mono);color:var(--vis-faint)}
+.vis-heatmap figcaption{font:11.5px var(--vis-mono);color:var(--vis-muted);text-align:center;padding-top:2px}
+.vis-heatmap-aspect{position:absolute;right:4px;top:4px;z-index:2;height:22px;padding:0 8px;font-size:11px;border-radius:11px;background:var(--vis-float);border:1px solid var(--vis-line);color:var(--vis-muted)}
+.vis-heatmap-aspect[aria-pressed=true]{color:var(--vis-accent);border-color:var(--vis-accent)}
+.vis-heatmap-tip{position:absolute;z-index:3;pointer-events:none;padding:5px 8px;border-radius:6px;background:var(--vis-float);box-shadow:var(--vis-shadow);font:11.5px var(--vis-mono);color:var(--vis-muted);white-space:nowrap}
+.vis-heatmap-tip b{display:block;color:var(--vis-ink);font-size:13px}
+.vis-heatmap[data-compact]{grid-template-rows:1fr auto;min-height:120px;border:1px solid var(--vis-line-soft);border-radius:6px;padding:4px;cursor:pointer}
+.vis-heatmap[data-compact]:hover{border-color:var(--vis-accent)}
+.vis-tensor-grid{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:minmax(150px,1fr);gap:8px;overflow:auto}
+.vis-colorbar{display:flex;flex-direction:column;align-items:center;gap:4px;width:46px;flex:none;font:11px var(--vis-mono);color:var(--vis-muted)}
+.vis-colorbar i{flex:1;width:14px;border-radius:3px;border:1px solid var(--vis-line)}
+.vis-tensor-matrix td{font-size:11.5px;padding:3px 8px}
