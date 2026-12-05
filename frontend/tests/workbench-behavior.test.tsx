@@ -226,7 +226,7 @@ describe('宿主来源授权撤回',()=>{
   await act(async()=>root.render(<VisWorkbench client={client}/>));
   expect(host.querySelector('.vis-workbench')).not.toBeNull();
   expect(host.textContent).toContain('可视化资产');
-  expect(host.textContent).toContain('属性 / 配置');
+  expect(host.querySelector('.vis-panel-heading h2')?.textContent).toBe('属性');
   expect(host.querySelector('.vis-file-menu')).not.toBeNull();
   expect(control('窗口0渲染模式').value).toBe('local');
   expect(host.textContent).toContain('VIS unavailable');
@@ -237,4 +237,5 @@ describe('宿主来源授权撤回',()=>{
  });
  it('关闭已打开服务器文件弹窗，迟到选择不再提交，已有管线保留',async()=>{await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'task-a',path:'old.vtk'}));const before=structuredClone(mocked.workspace.state.snapshot.spec);await act(async()=>root.render(<VisWorkbench client={client} sourceAccess={false}/>));expect(host.querySelector('[role="dialog"]')).toBeNull();await act(async()=>choose({root_id:'task-a',path:'late.vtk'}));expect(client.openServerFile).not.toHaveBeenCalled();expect(mocked.workspace.state.snapshot.spec).toEqual(before);expect(button('打开服务器文件').disabled).toBe(true);});
  it('上传返回前撤权时保留已上传字节身份但不继续追加新来源',async()=>{const wait=deferred<any>();client.upload.mockImplementationOnce(()=>wait.promise);await menu('上传文件并打开');await act(async()=>{const input=control('上传文件');Object.defineProperty(input,'files',{value:[new File(['vtk'],'old.vtk')]});input.dispatchEvent(new Event('change',{bubbles:true}));});expect(client.upload).toHaveBeenCalledOnce();await act(async()=>root.render(<VisWorkbench client={client} sourceAccess={false}/>));await act(async()=>wait.resolve({items:[{artifact_id:'uploaded-a',artifact:{id:'uploaded-a',name:'old.vtk'}}]}));expect(client.appendAsset).not.toHaveBeenCalled();expect(host.querySelector('[role="dialog"]')).toBeNull();});
+ it('服务器对话框里选中数据文件时打开数据视图，不进三维场景',async()=>{client.filePreview=vi.fn(async()=>({name:'m.csv',format:'csv',offset:0,kind:'table',columns:['t','p'],rows:[[0,1]],total_rows:1,text:''}));await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'runs',path:'data/m.csv'}));await click('打开数据视图');expect(client.openServerFile).not.toHaveBeenCalled();expect(host.querySelector('[aria-label="数据视图 m.csv"]')).not.toBeNull();expect(host.querySelector('[aria-label="m.csv 表格"]')?.textContent).toContain('p');await click('关闭数据视图 m.csv');expect(host.querySelector('[aria-label="数据视图 m.csv"]')).toBeNull();});
 });

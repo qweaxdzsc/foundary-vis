@@ -18,7 +18,9 @@ export type SessionState=BackendState;
 /** 编辑器可同时选择来源、过滤器或Probe；可编辑键直接取自生成模型，不另定义科学契约。 */
 export type Node=Partial<components['schemas']['PipelineNode'] & components['schemas']['SceneSource'] & components['schemas']['SceneProbe']> & {id:string};
 export type RenderConnection=components['schemas']['RenderConnection'];
-export interface DirectoryPage {username:string|null;roots:{text:string;value:string}[];root_id:string;directory:string;items:{name:string;path:string;directory:boolean}[];offset:number;more:boolean}
+export interface DirectoryPage {username:string|null;roots:{text:string;value:string}[];root_id:string;directory:string;items:{name:string;path:string;directory:boolean;kind?:'data'}[];offset:number;more:boolean}
+/** 数据文件一页：表格列与行、总行数、文本前段；NPZ/PT 带数组成员。 */
+export interface DataPreview {name:string;format:string;kind:'table'|'text';columns:string[];rows:(number|string|null)[][];total_rows:number;offset:number;text:string;truncated?:boolean;members?:{name:string;shape:number[];dtype:string}[];member?:string;shape?:number[];dtype?:string;note?:string}
 export interface Asset {visualization_id:string;name:string;revision:number;content_hash:string;kind:string;spec?:Spec}
 export type ExportJob=components['schemas']['ExportJob'];
 export type PublicAsset=components['schemas']['PublicAsset'];

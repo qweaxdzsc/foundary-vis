@@ -1,5 +1,5 @@
 /** 统一HTTP客户端；控制令牌永不进入浏览器，命令超时不盲目重放。 */
-import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, Asset, ExportJob, Spec,PublicAssetList,UploadedAssetList} from './types';
+import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, Asset, ExportJob, Spec,PublicAssetList,UploadedAssetList} from './types';
 export type Transport = (url:string, init?:RequestInit)=>Promise<Response>;
 export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport}
 /** 保留服务端状态与错误身份，界面可区分冲突、无权限和计算错误。 */
@@ -29,6 +29,7 @@ export function createVisClient(options:ClientOptions){
   connectRender:(id:string,view:number,mode:ViewMode)=>{const request=post<RenderConnection>(sessionPath(id,'/render-connections'),{context_id:contextId,view_id:view,mode});renderRequests.add(request);void request.finally(()=>renderRequests.delete(request)).catch(()=>{});return request;},
   files:(rootId='',directory='',offset=0,signal?:AbortSignal)=>request<DirectoryPage>(`/api/server-files?${new URLSearchParams({context_id:contextId,root_id:rootId,directory,offset:String(offset)})}`,{signal}),
   locateFile:(location:string,signal?:AbortSignal)=>request<{root_id:string;directory:string;selection:{root_id:string;path:string}|null}>(`/api/server-files/locate?${new URLSearchParams({context_id:contextId,location})}`,{signal}),
+  filePreview:(item:{root_id:string;path:string;member?:string;offset?:number;limit?:number},signal?:AbortSignal)=>request<DataPreview>(`/api/server-files/preview?${new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',offset:String(item.offset||0),limit:String(item.limit||200)})}`,{signal}),
   openServerFile:(id:string,item:{root_id:string;path:string;block?:number})=>post<Snapshot>(sessionPath(id,'/files'),{context_id:contextId,...item}),
   upload:(files:File[],signal?:AbortSignal)=>{const body=new FormData();files.forEach(file=>body.append('files',file));return request<UploadedAssetList>('/api/artifacts',{method:'POST',body,signal});},
   artifacts:()=>request<PublicAssetList>('/api/artifacts'),
