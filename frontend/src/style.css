@@ -470,6 +470,28 @@
 .vis-chart-legend>[data-series]:not([data-series="0"])>i{background:var(--vis-series)}
 
 /* 窄屏：先收工具文字，再收面板宽度。 */
+/* v5 属性表单：统一 32px 圆角控件、自绘下拉箭头、分组标题、滑块+数值成对 */
+.vis-properties .vis-form-row{margin:6px 0;min-height:32px;font-size:12.5px}
+.vis-properties .vis-form-row>span:first-child{flex:0 0 76px;color:var(--vis-muted)}
+.vis-properties .vis-form-row>input:not([type=checkbox]):not([type=range]):not([type=color]),.vis-properties .vis-form-row>select{height:32px;border-radius:6px;border:1px solid var(--vis-line);background-color:var(--vis-paper);color:var(--vis-ink);padding:0 10px;font-size:12.5px}
+.vis-properties .vis-form-row>select,.vis-float .vis-form-row>select,.vis-window-tab>select,.vis-data-member>select,.vis-time-readout>select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a94a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;padding-right:26px!important}
+.vis-properties .vis-form-row>input[type=number]{font-family:var(--vis-mono);font-size:12px}
+.vis-properties .vis-form-row>select:hover,.vis-properties .vis-form-row>input:hover{border-color:var(--vis-border)}
+.vis-properties .vis-form-row>select:focus-visible,.vis-properties .vis-form-row>input:focus-visible{outline:none;border-color:var(--vis-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--vis-accent) 18%,transparent)}
+.vis-display-editor>h3,.vis-parameters>h3{display:flex;align-items:center;justify-content:space-between;margin:14px -14px 4px;padding:12px 14px 2px;border-top:1px solid var(--vis-line-soft);font-size:12px;font-weight:600;color:var(--vis-ink);letter-spacing:0}
+.vis-display-editor>h3:first-child{margin-top:0;padding-top:4px}
+.vis-slider-pair{flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+.vis-slider-pair>input[type=range]{flex:1;min-width:0;accent-color:var(--vis-accent);height:4px}
+.vis-slider-pair>input[type=number]{width:64px;flex:none;height:32px;border-radius:6px;border:1px solid var(--vis-line);background:var(--vis-paper);color:var(--vis-ink);font-family:var(--vis-mono);font-size:12px;padding:0 8px;text-align:center}
+.vis-display-editor details>summary{padding:10px 0;font-size:12px}
+/* 右下画面浮条：图标开关 */
+.vis-float-toggle{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;color:var(--vis-faint);cursor:pointer}
+.vis-float-toggle>input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.vis-float-toggle:hover{background:var(--vis-hover);color:var(--vis-ink)}
+.vis-float-toggle:has(input:checked){color:var(--vis-accent);background:color-mix(in srgb,var(--vis-accent) 12%,transparent)}
+.vis-float-toggle:has(input:focus-visible){outline:2px solid var(--vis-accent);outline-offset:1px}
+.vis-statusbar>span:last-child{font-family:var(--vis-mono)}
+.vis-data-toolbar{flex-wrap:nowrap;min-width:0}.vis-data-series{flex-wrap:nowrap;overflow-x:auto;min-width:0;scrollbar-width:none}.vis-data-meta{white-space:nowrap;flex:none}
 @media(max-width:1400px){.vis-workbench .vis-analysis-tool{padding:0 6px}.vis-workbench .vis-analysis-tool>span:first-of-type{font-size:12px}}
 @media(max-width:1180px){.vis-workbench .vis-analysis-tool .vis-analysis-caption{display:none}.vis-workbench .vis-analysis-tool{width:30px;padding:0}.vis-float-display .vis-direction-tools{display:none}}
 @media(max-width:820px){.vis-panel-toggles{display:none}.vis-launcher{margin:30px 16px;padding:24px}.vis-launcher select{width:100%}.vis-launcher label{flex-direction:column;align-items:stretch}}

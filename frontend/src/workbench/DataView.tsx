@@ -19,7 +19,7 @@ const MODES:{value:DataMode;label:string;icon:typeof Table2}[]=[{value:'table',l
 
 export function DataView({client,source,onMode}:{client:VisClient;source:DataSource;onMode:(mode:DataMode)=>void}){
  const [member,setMember]=useState(''),[offset,setOffset]=useState(0),[page,setPage]=useState<DataPreview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
- const [cell,setCell]=useState<[number,number]|null>(null),[chartPage,setChartPage]=useState<DataPreview|null>(null),[xColumn,setXColumn]=useState(-1),[yColumns,setYColumns]=useState<number[]|null>(null);
+ const [cell,setCell]=useState<[number,number]|null>(null),[chartPage,setChartPage]=useState<DataPreview|null>(null),[xChoice,setXColumn]=useState<number|null>(null),[yColumns,setYColumns]=useState<number[]|null>(null);
  const mode=source.mode;
  /** 换文件、换成员或翻页都重新取这一页；迟到响应被丢弃。 */
  useEffect(()=>{const abort=new AbortController();setLoading(true);setError('');client.filePreview({root_id:source.root_id,path:source.path,member,offset,limit:PAGE},abort.signal).then(value=>{setPage(value);setLoading(false);}).catch(exc=>{if(!abort.signal.aborted){setError((exc as Error).message);setLoading(false);}});return()=>abort.abort();},[client,source.root_id,source.path,member,offset]);
@@ -27,7 +27,10 @@ export function DataView({client,source,onMode}:{client:VisClient;source:DataSou
  useEffect(()=>{if(mode!=='chart')return;const abort=new AbortController();client.filePreview({root_id:source.root_id,path:source.path,member,offset:0,limit:CHART_ROWS},abort.signal).then(setChartPage).catch(exc=>{if(!abort.signal.aborted)setError((exc as Error).message);});return()=>abort.abort();},[client,source.root_id,source.path,member,mode]);
  const columns=page?.columns||[],rows=page?.rows||[],total=page?.total_rows||0;
  const numericColumns=useMemo(()=>(chartPage?.columns||[]).map((_,i)=>i).filter(i=>(chartPage?.rows||[]).some(row=>typeof row[i]==='number')),[chartPage]);
- const ys=yColumns??numericColumns.filter(i=>i!==xColumn).slice(0,4);
+ /** 默认 X：第一列严格递增的数值列（时间、迭代步），没有就用行号；默认 Y：其后两列数值。 */
+ const autoX=useMemo(()=>{const rows=chartPage?.rows||[];return numericColumns.find(i=>rows.length>1&&rows.every((row,r)=>typeof row[i]==='number'&&(r===0||(row[i] as number)>(rows[r-1][i] as number))))??-1;},[chartPage,numericColumns]);
+ const xColumn=xChoice??autoX;
+ const ys=yColumns??numericColumns.filter(i=>i!==xColumn).slice(0,2);
  const chart=useMemo(()=>{if(!chartPage)return {};const header=xColumn<0?'行号':chartPage.columns[xColumn];return {headers:[header,...ys.map(i=>chartPage.columns[i])],body:chartPage.rows.map((row,r)=>[xColumn<0?r:typeof row[xColumn]==='number'?row[xColumn]:null,...ys.map(i=>typeof row[i]==='number'?row[i]:null)])};},[chartPage,xColumn,ys.join(',')]);
  const selectedValue=cell?rows[cell[0]]?.[cell[1]]:undefined;
  /** 选中列在当前页上的均值与计数，只统计有限数。 */
@@ -36,7 +39,7 @@ export function DataView({client,source,onMode}:{client:VisClient;source:DataSou
  return <div className="vis-data-view" data-mode={mode}>
   <div className="vis-data-toolbar">
    <div className="vis-segmented" role="group" aria-label="数据视图方式">{MODES.map(item=><button key={item.value} type="button" aria-pressed={mode===item.value} onClick={()=>onMode(item.value)}><item.icon size={14} aria-hidden="true"/>{item.label}</button>)}</div>
-   {page?.members&&page.members.length>1&&<label className="vis-data-member"><span>数组</span><select aria-label="数组成员" value={page.member} onChange={event=>{setMember(event.target.value);setOffset(0);setCell(null);setYColumns(null);setXColumn(-1);}}>{page.members.map(item=><option key={item.name} value={item.name}>{item.name} · {item.shape.join('×')||'标量'}</option>)}</select></label>}
+   {page?.members&&page.members.length>1&&<label className="vis-data-member"><span>数组</span><select aria-label="数组成员" value={page.member} onChange={event=>{setMember(event.target.value);setOffset(0);setCell(null);setYColumns(null);setXColumn(null);}}>{page.members.map(item=><option key={item.name} value={item.name}>{item.name} · {item.shape.join('×')||'标量'}</option>)}</select></label>}
    {mode==='chart'&&chartPage&&<><label className="vis-data-member"><span>X 轴</span><select aria-label="折线 X 轴" value={xColumn} onChange={event=>{setXColumn(Number(event.target.value));setYColumns(null);}}><option value={-1}>行号</option>{numericColumns.map(i=><option key={i} value={i}>{chartPage.columns[i]}</option>)}</select></label><div className="vis-data-series" role="group" aria-label="折线 Y 列">{numericColumns.filter(i=>i!==xColumn).slice(0,12).map(i=><button type="button" key={i} aria-pressed={ys.includes(i)} onClick={()=>setYColumns(ys.includes(i)?ys.filter(v=>v!==i):[...ys,i])}>{chartPage.columns[i]}</button>)}</div></>}
    <span className="vis-topbar-spacer"/>
    <span className="vis-data-meta">{loading?'读取中…':page?`只读 · ${total.toLocaleString()} 行${page.shape?` · ${page.shape.join('×')} ${page.dtype}`:''}`:''}</span>

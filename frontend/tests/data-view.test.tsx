@@ -26,9 +26,11 @@ describe('数据视图',()=>{
   expect(onMode).toHaveBeenCalledWith('chart');});
  it('折线只取数值列作为 Y，另取更多行',async()=>{const filePreview=vi.fn(async()=>table);await render({filePreview},{mode:'chart'});
   expect(filePreview).toHaveBeenCalledWith(expect.objectContaining({limit:5000}),expect.anything());
-  expect([...host.querySelectorAll('[aria-label="折线 Y 列"] button')].map(b=>b.textContent)).toEqual(['t','p']);
-  await act(async()=>{const s=host.querySelector('[aria-label="折线 X 轴"]') as HTMLSelectElement;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(s,'0');s.dispatchEvent(new Event('change',{bubbles:true}));});
-  expect([...host.querySelectorAll('[aria-label="折线 Y 列"] button')].map(b=>b.textContent)).toEqual(['p']);});
+  // 递增的 t 自动当 X，Y 只剩 p；改回行号后 t 也可作 Y。
+  expect((host.querySelector('[aria-label="折线 X 轴"]') as HTMLSelectElement).value).toBe('0');
+  expect([...host.querySelectorAll('[aria-label="折线 Y 列"] button')].map(b=>b.textContent)).toEqual(['p']);
+  await act(async()=>{const s=host.querySelector('[aria-label="折线 X 轴"]') as HTMLSelectElement;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(s,'-1');s.dispatchEvent(new Event('change',{bubbles:true}));});
+  expect([...host.querySelectorAll('[aria-label="折线 Y 列"] button')].map(b=>b.textContent)).toEqual(['t','p']);});
  it('数组集合可切换成员，读取失败给出提示',async()=>{const filePreview=vi.fn(async(q:any)=>({...table,members:[{name:'a',shape:[2,3],dtype:'float32'},{name:'b',shape:[4],dtype:'int64'}],member:q.member||'a'}));await render({filePreview});
   await act(async()=>{const s=host.querySelector('[aria-label="数组成员"]') as HTMLSelectElement;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(s,'b');s.dispatchEvent(new Event('change',{bubbles:true}));});
   expect(filePreview).toHaveBeenLastCalledWith(expect.objectContaining({member:'b',offset:0}),expect.anything());
