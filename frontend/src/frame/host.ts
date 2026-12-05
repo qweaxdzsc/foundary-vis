@@ -1,5 +1,5 @@
 /** 宿主端：等待嵌入页握手，交出专用端口与授权，并把导入请求转成可等待的结果。 */
-import {FRAME_PROTOCOL,fromExpected,isFrameMessage,isHello,type FrameInit,type FrameMessage,type HostMessage,type MessageTarget} from './protocol';
+import {FRAME_PROTOCOL,fromExpected,isFrameMessage,isHello,type FrameInit,type FrameMessage,type HostMessage,type MessageTarget,type VisTheme} from './protocol';
 
 /** 嵌入页失败；status沿用VIS的HTTP状态，缺省表示结果未知。 */
 export class FrameError extends Error {constructor(message:string,public status?:number,public code?:'protocol'|'timeout'|'closed'){super(message);this.name='FrameError';}}
@@ -9,6 +9,8 @@ export interface FrameLink {
  appendJobResults(ids:string[],requestId:string):Promise<unknown>;
  jobImportReceipt(requestId:string):Promise<unknown>;
  setVisible(value:boolean):void;
+ /** 记下最新明暗：已连接立即推送；未连接或嵌入页重载时随下一次 init 交出，保证不丢。 */
+ setTheme(value:VisTheme):void;
  /** 移除监听、关闭端口并拒绝未完成请求。 */
  dispose():void;
 }
@@ -25,7 +27,7 @@ type Pending={resolve:(value:unknown)=>void;reject:(error:Error)=>void};
 /** Listen before the iframe navigates; every hello from it (re)binds a fresh channel with the same authorization. */
 export function connectFrame(frame:{contentWindow:Window|null},init:FrameInit,options:FrameOptions):FrameLink{
  const self=options.self??(window as unknown as MessageTarget),origin=options.origin??location.origin;
- let port:MessagePort|undefined,disposed=false,connected=false,visible=init.visible;
+ let port:MessagePort|undefined,disposed=false,connected=false,visible=init.visible,theme=init.theme;
  const pending=new Map<string,Pending>();
  let settle!:{resolve:()=>void;reject:(error:Error)=>void};
  const ready=new Promise<void>((resolve,reject)=>{settle={resolve,reject};});
@@ -49,7 +51,7 @@ export function connectFrame(frame:{contentWindow:Window|null},init:FrameInit,op
   port?.close();rejectPending(new FrameError('VIS 嵌入页已重新加载',undefined,'closed'));
   const channel=new MessageChannel();
   port=channel.port1;port.onmessage=receive;port.start?.();
-  frame.contentWindow!.postMessage({type:'vis:init',protocol:FRAME_PROTOCOL,init:{...init,visible}},origin,[channel.port2]);
+  frame.contentWindow!.postMessage({type:'vis:init',protocol:FRAME_PROTOCOL,init:{...init,visible,...(theme?{theme}:{})}},origin,[channel.port2]);
   if(!connected){connected=true;clearTimeout(timer);settle.resolve();}
   if(reloaded)options.onReload?.();
  }
@@ -73,6 +75,7 @@ export function connectFrame(frame:{contentWindow:Window|null},init:FrameInit,op
   appendJobResults:(ids,requestId)=>request({type:'vis:import',requestId,ids}),
   jobImportReceipt:requestId=>request({type:'vis:receipt',requestId}),
   setVisible(value){visible=value;if(port&&!disposed)send({type:'vis:visible',value});},
+  setTheme(value){if(theme===value)return;theme=value;if(port&&!disposed)send({type:'vis:theme',value});},
   dispose,
  };
 }

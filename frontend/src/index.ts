@@ -7,5 +7,5 @@ export type {ViewMode,Snapshot,SessionState,ExportJob,Camera,Command,Query,Spec,
 export type {CaptureSource} from './render/capture';
 export type {SessionOptions} from './session/useSession';
 export {connectFrame,FrameError,type FrameLink,type FrameOptions} from './frame/host';
-export {FRAME_PROTOCOL,type FrameInit,type FrameMessage,type HostMessage} from './frame/protocol';
+export {FRAME_PROTOCOL,type FrameInit,type FrameMessage,type HostMessage,type VisTheme} from './frame/protocol';
 import './style.css';

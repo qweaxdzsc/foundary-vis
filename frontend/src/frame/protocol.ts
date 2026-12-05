@@ -1,14 +1,18 @@
 /** Studio宿主与VIS嵌入页之间的同源消息协议。握手后只在专用端口上通信，不经全局message广播业务。 */
 export const FRAME_PROTOCOL=1;
-/** 宿主交给嵌入页的启动参数；授权由宿主申请，嵌入页不自行扩权。 */
-export interface FrameInit {contextId:string;visible:boolean;csrfCookie?:string;labels?:{jobImport?:string}}
+/** 宿主界面的明暗；VIS 按它选用自己的配色，不读取宿主的颜色值。 */
+export type VisTheme='light'|'dark';
+export const isVisTheme=(value:unknown):value is VisTheme=>value==='light'||value==='dark';
+/** 宿主交给嵌入页的启动参数；授权由宿主申请，嵌入页不自行扩权。theme 可选：旧宿主不发时嵌入页用亮色。 */
+export interface FrameInit {contextId:string;visible:boolean;csrfCookie?:string;labels?:{jobImport?:string};theme?:VisTheme}
 export type HelloMessage={type:'vis:hello';protocol:number};
 export type InitMessage={type:'vis:init';protocol:number;init:FrameInit};
 /** 宿主 → 嵌入页。 */
 export type HostMessage=
  |{type:'vis:import';requestId:string;ids:string[]}
  |{type:'vis:receipt';requestId:string}
- |{type:'vis:visible';value:boolean};
+ |{type:'vis:visible';value:boolean}
+ |{type:'vis:theme';value:VisTheme};
 /** 嵌入页 → 宿主；导入结果带原请求身份，失败保留HTTP状态供宿主判断是否可能已提交。 */
 export type FrameMessage=
  |{type:'vis:session-ready';sessionId:string}
@@ -27,6 +31,7 @@ export function isHostMessage(value:unknown):value is HostMessage{
  if(!isObject(value))return false;
  if(value.type==='vis:import')return typeof value.requestId==='string'&&!!value.requestId&&Array.isArray(value.ids)&&value.ids.every(id=>typeof id==='string');
  if(value.type==='vis:receipt')return typeof value.requestId==='string'&&!!value.requestId;
+ if(value.type==='vis:theme')return isVisTheme(value.value);
  return value.type==='vis:visible'&&typeof value.value==='boolean';
 }
 export function isFrameMessage(value:unknown):value is FrameMessage{

@@ -9,7 +9,7 @@ import {visBaseUrl} from '../src/api/baseUrl';
 import {FrameApp} from '../src/frame/FrameApp';
 import {connectFrame,FrameError} from '../src/frame/host';
 import {csrfHeader,waitForHost} from '../src/frame/page';
-import {FRAME_PROTOCOL,type HostMessage,type MessageTarget} from '../src/frame/protocol';
+import {FRAME_PROTOCOL,isHostMessage,type HostMessage,type MessageTarget} from '../src/frame/protocol';
 
 const ORIGIN='https://studio.test';
 const flush=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
@@ -90,6 +90,28 @@ describe('宿主与嵌入页握手',()=>{
   expect(reload).toHaveBeenCalledTimes(1);
   expect(links.map(link=>link.init.visible)).toEqual([true,false]);
  });
+ it('主题一定送达：握手前记下、连接后推送、重载随 init 补交',async()=>{
+  const w=windows(),themes:string[]=[],links:any[]=[];
+  const host=connectFrame({contentWindow:w.frameWindow},{contextId:'c',visible:true},{onMessage:()=>{},self:w.hostSelf,origin:ORIGIN});
+  host.setTheme('dark');// 握手前切换
+  const listen=()=>waitForHost({host:w.hostWindow,self:w.pageSelf,origin:ORIGIN,onProtocolError:()=>{},onMessage:message=>{if(message.type==='vis:theme')themes.push(message.value);},onLink:value=>links.push(value)});
+  const first=listen();
+  await host.ready;
+  expect(links[0].init.theme).toBe('dark');
+  host.setTheme('light');host.setTheme('light');// 重复值不重发
+  await vi.waitFor(()=>expect(themes).toEqual(['light']));
+  host.setTheme('dark');
+  await vi.waitFor(()=>expect(themes).toEqual(['light','dark']));
+  first();// 嵌入页重载
+  const second=listen();
+  cleanups.push(()=>{host.dispose();second();});
+  expect(links[1].init.theme).toBe('dark');
+ });
+ it('不认识的主题值被丢弃',()=>{
+  expect(isHostMessage({type:'vis:theme',value:'dark'})).toBe(true);
+  expect(isHostMessage({type:'vis:theme',value:'#000'})).toBe(false);
+  expect(isHostMessage({type:'vis:theme'})).toBe(false);
+ });
  it('未连接时请求明确失败为未提交',async()=>{
   const w=windows();
   const host=connectFrame({contentWindow:w.frameWindow},{contextId:'c',visible:true},{onMessage:()=>{},self:w.hostSelf,origin:ORIGIN});
@@ -130,6 +152,18 @@ describe('嵌入页',()=>{
   expect(appendJobResults).toHaveBeenCalledWith(['a','b'],'r1');
   channel.port1.postMessage({type:'vis:visible',value:true});
   await vi.waitFor(()=>expect(mocked.props.visible).toBe(true));
+  // 旧宿主 init 不带主题：亮色；之后宿主推送暗色，工作台与整页都切换。
+  expect(mocked.props.theme).toBe('light');
+  channel.port1.postMessage({type:'vis:theme',value:'dark'});
+  await vi.waitFor(()=>expect(mocked.props.theme).toBe('dark'));
+  expect(document.documentElement.dataset.visTheme).toBe('dark');
+ });
+ it('init 带暗色主题时工作台首帧就是暗色',async()=>{
+  const fakeHost:any={postMessage:vi.fn()},channel=new MessageChannel();
+  cleanups.push(()=>channel.port1.close());
+  act(()=>root.render(<FrameApp baseUrl="" assetsUrl="/v/" host={fakeHost} readCookie={()=>''}/>));
+  await act(async()=>{window.dispatchEvent(Object.assign(new Event('message'),{data:{type:'vis:init',protocol:FRAME_PROTOCOL,init:{contextId:'c',visible:true,theme:'dark'}},origin:location.origin,source:fakeHost,ports:[channel.port2]}));});
+  expect(mocked.props.theme).toBe('dark');
  });
  it('无宿主且带项目任务：带防伪令牌自行申请授权',async()=>{
   const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({context_id:'ctx-dev'}),{status:201,headers:{'content-type':'application/json'}}));
