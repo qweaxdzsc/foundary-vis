@@ -226,7 +226,7 @@ describe('宿主来源授权撤回',()=>{
   await act(async()=>root.render(<VisWorkbench client={client}/>));
   expect(host.querySelector('.vis-workbench')).not.toBeNull();
   expect(host.textContent).toContain('可视化资产');
-  expect(host.querySelector('.vis-panel-heading h2')?.textContent).toBe('属性');
+  expect(host.querySelector('.vis-properties .vis-panel-heading h2')?.textContent).toBe('属性');
   expect(host.querySelector('.vis-file-menu')).not.toBeNull();
   expect(control('窗口0渲染模式').value).toBe('local');
   expect(host.textContent).toContain('VIS unavailable');
@@ -260,4 +260,37 @@ describe('宿主来源授权撤回',()=>{
   expect(host.querySelector('.vis-count-badge')?.textContent).toBe('3 个可导入');
  });
  it('服务器对话框里选中数据文件时打开数据视图，不进三维场景',async()=>{client.filePreview=vi.fn(async()=>({name:'m.csv',format:'csv',offset:0,kind:'table',columns:['t','p'],rows:[[0,1]],total_rows:1,text:''}));await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'runs',path:'data/m.csv'}));await click('打开数据视图');expect(client.openServerFile).not.toHaveBeenCalled();expect(host.querySelector('[aria-label="数据视图 m.csv"]')).not.toBeNull();expect(host.querySelector('[aria-label="m.csv 表格"]')?.textContent).toContain('p');await click('关闭数据视图 m.csv');expect(host.querySelector('[aria-label="数据视图 m.csv"]')).toBeNull();});
+ it('时间轴收起后留在底部可重新展开；左侧与视口栏去重；全部功能在文件菜单右侧且视图控制在顶栏右侧',async()=>{
+  // 时间轴收起后仍保留在 DOM 中，可通过「展开时间轴」恢复。
+  const timeline=host.querySelector('.vis-timeline') as HTMLElement;
+  const row=host.querySelector('.vis-timeline-row') as HTMLElement;
+  expect(timeline.hasAttribute('data-collapsed')).toBe(false);
+  expect(row.hidden).toBe(false);
+  await click('收起时间轴');
+  expect(timeline.hidden).toBe(false);
+  expect(timeline.hasAttribute('data-collapsed')).toBe(true);
+  expect(row.hidden).toBe(true);
+  await click('展开时间轴');
+  expect(timeline.hasAttribute('data-collapsed')).toBe(false);
+  expect(row.hidden).toBe(false);
+  // 左侧无重复三页签与四图标，中间无重复视图栏，顶栏无重复视图菜单与面板开关组。
+  expect(host.querySelector('.vis-panel-tabs')).toBeNull();
+  expect(host.querySelector('.vis-asset-toolbar')).toBeNull();
+  expect(host.querySelector('.vis-viewbar')).toBeNull();
+  expect(host.querySelector('.vis-view-menu')).toBeNull();
+  expect(host.querySelector('.vis-panel-toggles')).toBeNull();
+  // 顶栏顺序：文件菜单 -> 全部功能 -> 分析工具 -> 右侧视图控制（新建视图、布局、相机联动）。
+  const topbarChildren=[...host.querySelector('.vis-topbar')!.children].map(el=>el.className);
+  expect(topbarChildren.indexOf('vis-all-features')).toBe(topbarChildren.indexOf('vis-topbar-menus')+1);
+  expect(host.querySelector('.vis-topbar-views .vis-new-view')).not.toBeNull();
+  expect(host.querySelector('.vis-topbar-views .vis-layout-buttons')).not.toBeNull();
+  expect(host.querySelector('.vis-topbar-views .vis-switch')).not.toBeNull();
+  // 单视图多窗口时可在视口标题下拉里切换窗口。
+  await click('单视图');
+  const switcher=host.querySelector('select.vis-window-switcher') as HTMLSelectElement;
+  expect(switcher).not.toBeNull();
+  expect(switcher.value).toBe('view:0');
+  await act(async()=>{switcher.value='view:1';switcher.dispatchEvent(new Event('change',{bubbles:true}));});
+  expect((host.querySelector('select.vis-window-switcher') as HTMLSelectElement).value).toBe('view:1');
+ });
 });
