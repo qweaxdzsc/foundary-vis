@@ -62,12 +62,19 @@ def geometry_signature(mesh) -> str:
             ).encode()
         )
     else:
+        # 结构网格与直线网格的拓扑由范围隐式决定；VTK 9.4 起其 GetCells 返回没有显式数组的 vtkStructuredCellArray。
+        if hasattr(mesh, "GetExtent"):
+            digest.update(str(mesh.GetExtent()).encode())
+        for name in ("GetXCoordinates", "GetYCoordinates", "GetZCoordinates"):
+            if hasattr(mesh, name) and getattr(mesh, name)():
+                digest.update(vtk_to_numpy(getattr(mesh, name)()).tobytes())
         if hasattr(mesh, "GetPoints") and mesh.GetPoints():
             digest.update(vtk_to_numpy(mesh.GetPoints().GetData()).tobytes())
         for name in ("GetCells", "GetVerts", "GetLines", "GetPolys", "GetStrips"):
             if hasattr(mesh, name):
                 cells = getattr(mesh, name)()
-                if cells:
+                # 只有显式单元数组才有偏移与连接数组。
+                if cells and cells.IsA("vtkCellArray"):
                     digest.update(vtk_to_numpy(cells.GetOffsetsArray()).tobytes())
                     digest.update(vtk_to_numpy(cells.GetConnectivityArray()).tobytes())
         if hasattr(mesh, "GetCellTypesArray") and mesh.GetCellTypesArray():

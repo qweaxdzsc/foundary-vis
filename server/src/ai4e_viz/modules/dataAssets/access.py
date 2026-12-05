@@ -1,12 +1,17 @@
 """宿主访问应用门面：验证已有账户授权，只维护VIS上下文与存储作用域。"""
 import hashlib
 import json
+import logging
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 import httpx
 from .repository import get_access_context, save_access_context, source_context_history
+
+logger = logging.getLogger(__name__)
+TASK_SEGMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 
 
 class AccessDenied(Exception):
@@ -74,25 +79,33 @@ def remember_context_sources(context):
         save_access_context(context)
 
 
+def runs_root():
+    """作业根与 Compute 同一约定：AI4E_VIS_RUNS_ROOT 优先，否则 AI4E_VIS_WORK_ROOT/runs/id；未配置或非绝对路径为空。"""
+    runs = os.getenv('AI4E_VIS_RUNS_ROOT', '').strip()
+    work = os.getenv('AI4E_VIS_WORK_ROOT', '').strip()
+    value = runs or (str(Path(work)/'runs'/'id') if work else '')
+    if not value or not Path(value).is_absolute():
+        logger.warning('VIS作业根未配置或不是绝对路径，Studio任务目录一律为空')
+        return None
+    return Path(value)
+
+
 def task_policy(target):
-    """缺少任务目录时返回空来源；已配置的目录仍须通过可信策略校验。"""
-    empty = {'scope': target, 'file_roots': {}, 'job_results': []}
-    path = os.getenv('AI4E_VIS_ACCESS_POLICY')
-    if not path:
+    """授权以Control为准，VIS不审批目录：只把 作业根/项目/任务 换算成目录，存在就显示，不存在为空。"""
+    empty = {'scope': target, 'file_roots': {}, 'job_root': None}
+    root = runs_root()
+    # 标识只能是单段名称，拼路径时不能跳出作业根。
+    if root is None or not all(isinstance(target[k], str) and TASK_SEGMENT.fullmatch(target[k]) for k in ('project_id', 'task_id')):
         return empty
+    task_dir = root/target['project_id']/target['task_id']
+    if not task_dir.is_dir():
+        return empty
+    from .serverFiles import normalize_file_roots
     try:
-        policy = json.loads(Path(path).read_text())
-        selected = next((row for row in policy['tasks'] if all(row.get(k) == v for k, v in target.items())), None)
-        if selected is None:
-            return empty
-        from .serverFiles import normalize_file_roots
-        from .jobResults import job_results
-        roots = normalize_file_roots(selected.get('file_roots', {}))
-        result = {'scope': target, 'file_roots': roots, 'job_results': selected.get('job_results', []) if roots else []}
-        job_results(result)
-        return result
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise AccessDenied(503, 'vis_task_policy_invalid') from exc
+        roots = normalize_file_roots({'runs': {'name': '作业结果', 'path': str(task_dir)}})
+    except ValueError:
+        return empty
+    return {'scope': target, 'file_roots': roots, 'job_root': 'runs'}
 
 
 async def authorize_context(context_id, headers):
@@ -175,12 +188,12 @@ class AccessContexts:
         if not root or not Path(root).is_absolute():
             raise AccessDenied(503, 'vis_output_scope_not_configured')
         key = hashlib.sha256(json.dumps([identity['user_id'], body.project_id, body.task_id]).encode()).hexdigest()
-        # 宿主只能采用任务级策略；缺省空清单不能继承独立站的全局目录。
+        # 宿主只用任务目录；不存在时为空，不继承独立站的全局目录。
         policy = task_policy(target)
         context = {**(self.runtime.context(body.context_id) if previous else {}),
                    'username': identity['user_id'], 'user_id': identity['user_id'],
                    'scope': {**target, 'root': str(Path(root)/key/'visualizations'), 'scope_id': key, 'writable': identity['writable']},
-                   'file_roots': policy['file_roots'], 'job_results': policy['job_results']}
+                   'file_roots': policy['file_roots'], 'job_root': policy['job_root'], 'job_results': []}
         if not previous:
             context['bindings'] = recovered['bindings']
             summary = self.runtime.register(context)

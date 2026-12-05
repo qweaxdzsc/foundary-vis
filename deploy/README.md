@@ -62,17 +62,9 @@ docker compose -p dojo-vis-<本次版本> \
 
 ## 作业结果索引
 
-`gen-access-policy.py` 把 `VIS_RUNS_HOST` 下的 `<项目>/<任务>/<版本>-r<修订>/<作业>`
-目录投影到访问策略的 `job_results`。`VIS_RUNS_CONTAINER` 指定相同数据在 VIS 容器内的根；
-`VIS_POLICY_OUT` 指定输出策略文件。先指向本地临时目录验收，再由部署者采用到正式定时任务。
-当前任务只做本地验证，未替换193脚本或正式策略。
-
-只有存在 `run_report.json` 的作业进入索引，每个节点取编号最新的尝试，只收工作台支持的
-VTK 文件并忽略符号链接。`v1-r2` 映射为 Control 的版本 `v1`；物理路径仍保留修订目录。
-缓存以作业报告修改时间为依据，完成后的产物应保持不变；相同输入不改写策略文件。
-
-Control 作业列表与 VIS 文件索引分别提供信息。`job_results` 为空时，导入弹窗能显示作业，
-但没有文件可勾选；服务器文件浏览成功不能证明作业索引已生成。策略采用后，重新打开
-作业导入会由 Studio 更新当前上下文的任务授权，保留已加载场景并读取新索引。
+2026-12-04 起不再生成访问策略文件。VIS 按 `AI4E_VIS_RUNS_ROOT`（或 `AI4E_VIS_WORK_ROOT/runs/id`）
+直接确定任务目录 `<项目>/<任务>`，打开作业导入时现场遍历 `<版本>-r<修订>/<作业>`；规则见
+[Studio同域接入](../docs/api/WEB_CONNECT.md)「任务目录与作业清单」。部署时只需把 Compute 作业根
+只读挂载进容器，并设置上述变量；无需定时任务。
 
 定向验证：`uv run --no-sync python -P -m pytest server/tests/test_job_imports.py server/tests/test_webconnect_access.py -q`。

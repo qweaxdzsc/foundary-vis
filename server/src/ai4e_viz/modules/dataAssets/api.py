@@ -58,7 +58,7 @@ class AccessContextResponse(BaseModel):
     context_id: str = Field(description='VIS生成的不透明授权标识，仍需当前登录凭据，不是登录令牌。')
     expires_at: float = Field(description='授权到期Unix秒数；到期需要重新申请。')
     username: str = Field(description='从Control核验得到的用户标识。')
-    target: dict = Field(description='当前project_id、task_id与VIS持久写入权限writable。')
+    target: dict = Field(description='当前project_id、task_id、VIS持久写入权限writable，以及file_sources_configured：作业根下该任务目录是否存在（false时Studio提示目录不存在）。')
 
 
 @router.post('/api/access-contexts', status_code=201, response_model=AccessContextResponse, summary='申请或更新当前用户的VIS授权', tags=['服务与授权'])

@@ -65,12 +65,10 @@ def test_batch_append_replay_and_scope(catalog):
     client.delete(base, params={'context_id':ctx})
 
 
-def test_generated_policy_turns_finished_job_into_importable_results(tmp_path, monkeypatch):
-    """复现空索引，并经部署扫描器、授权策略和真实 VTK 导入验证修复。"""
-    import json
-    import os
-    import subprocess
-    import sys
+def test_task_directory_scan_turns_finished_job_into_importable_results(tmp_path, monkeypatch):
+    """作业根下的已结束作业现场进入清单，版本与Control对齐，并经真实VTK导入。"""
+    import hashlib
+    from ai4e_viz.modules.dataAssets import access, jobResults
     from ai4e_viz.modules.dataAssets.access import task_policy
 
     runs = tmp_path / 'runs'
@@ -91,38 +89,91 @@ def test_generated_policy_turns_finished_job_into_importable_results(tmp_path, m
     writer.SetFileName(str(attempt / 'fields.vti'))
     assert writer.Write()
     (attempt / 'linked.vti').symlink_to(attempt / 'fields.vti')
-    policy = tmp_path / 'access-policy.json'
-    policy.write_text(json.dumps({'tasks':[{'project_id':'p','task_id':'t',
-        'file_roots':{'runs':{'name':'作业结果','path':str(runs/'p/t')}},'job_results':[]}]}))
-    monkeypatch.setenv('AI4E_VIS_ACCESS_POLICY', str(policy))
-    assert task_policy({'project_id':'p','task_id':'t'})['job_results'] == []
-    script = Path(__file__).resolve().parents[2] / 'deploy/gen-access-policy.py'
-    env = os.environ | {'VIS_RUNS_HOST':str(runs),'VIS_RUNS_CONTAINER':str(runs),'VIS_POLICY_OUT':str(policy)}
-    subprocess.run([sys.executable, str(script)], env=env, check=True, capture_output=True)
-    published = policy.read_bytes()
-    stamp = policy.stat().st_mtime_ns
-    subprocess.run([sys.executable, str(script)], env=env, check=True, capture_output=True)
-    assert policy.read_bytes() == published and policy.stat().st_mtime_ns == stamp
-    selected = task_policy({'project_id':'p','task_id':'t'})
-    assert len(selected['job_results']) == 1
-    row = selected['job_results'][0]
-    assert (row['version_id'], row['job_id']) == ('v1', 'job-1')
-    assert row['relative_path'].endswith('/attempts/10/fields.vti')
+    monkeypatch.setenv('AI4E_VIS_RUNS_ROOT', str(runs))
+    monkeypatch.delenv('AI4E_VIS_WORK_ROOT', raising=False)
+
+    policy = task_policy({'project_id':'p','task_id':'t'})
+    assert policy['job_root'] == 'runs'
     runtime = Runtime()
     previous = app.state.runtime
     app.state.runtime = runtime
     try:
         cid = runtime.register({'username':'tester','sources':[], 'bindings':[],
-            'file_roots':selected['file_roots'], 'job_results':selected['job_results'],
+            'file_roots':policy['file_roots'], 'job_root':policy['job_root'], 'job_results':[],
             'scope':{'project_id':'p','task_id':'t','scope_id':'p:t','root':str(tmp_path/'saved'),'writable':True}})['context_id']
         with TestClient(app) as client:
             listed = client.get('/api/job-results', params={'context_id':cid}).json()['items']
             assert len(listed) == 1
+            row = listed[0]
+            assert (row['version_id'], row['job_id'], row['status'], row['name']) == ('v1', 'job-1', 'succeeded', 'fields.vti')
+            assert row['relative_path'] == 'v1-r2/job-1/outputs/Execute_CAE/attempts/10/fields.vti'
+            # 产物身份与原生成脚本一致，已保存场景的来源可以恢复。
+            assert row['artifact_id'] == 'jr_' + hashlib.sha256(f"p/t/{row['relative_path']}".encode()).hexdigest()[:32]
+            calls = []
+            original = jobResults._job_files
+            monkeypatch.setattr(jobResults, '_job_files', lambda path: calls.append(path) or original(path))
+            assert client.get('/api/job-results', params={'context_id':cid}).json()['items'] == listed
+            assert calls == []
+            # 新作业结束后无需任何生成步骤即可出现。
+            second = runs / 'p/t/v1-r2/job-2/outputs/n/attempts/1'
+            second.mkdir(parents=True)
+            writer.SetFileName(str(second / 'more.vti'))
+            assert writer.Write()
+            (second.parents[3] / 'run_report.json').write_text('{"ok":false}')
+            again = client.get('/api/job-results', params={'context_id':cid}).json()['items']
+            assert [(r['job_id'], r['status']) for r in again] == [('job-1', 'succeeded'), ('job-2', 'failed')]
             sid = client.post('/api/phys/sessions', json={'context_id':cid,'renderer':'local'}).json()['session_id']
             result = client.post(f'/api/phys/sessions/{sid}/job-imports', json={
-                'context_id':cid,'request_id':'indexed','artifact_ids':[listed[0]['artifact_id']]})
+                'context_id':cid,'request_id':'indexed','artifact_ids':[row['artifact_id']]})
             assert result.status_code == 200, result.text
             assert len(result.json()['snapshot']['spec']['sources']) == 1
+            assert result.json()['snapshot']['spec']['sources'][0]['name'] == 'v1 / job-1 / fields.vti'
+    finally:
+        runtime.shutdown()
+        app.state.runtime = previous
+
+
+def test_structured_grid_job_imports_without_selection_limit(tmp_path, monkeypatch):
+    """Compute 常见的旧格式结构网格可导入；一次选择超过 100 个产物也不被拒绝。"""
+    from ai4e_viz.modules.dataAssets.access import task_policy
+
+    runs = tmp_path / 'runs'
+    attempt = runs / 'p/t/v2-r1/job-1/outputs/Execute_CAE/attempts/001/cae'
+    for case in range(101):
+        folder = attempt / f'case-{case:03d}'
+        folder.mkdir(parents=True)
+        grid = vtk.vtkStructuredGrid()
+        grid.SetDimensions(3, 2, 1)
+        points = vtk.vtkPoints()
+        for j in range(2):
+            for i in range(3):
+                points.InsertNextPoint(i, j + case, 0)
+        grid.SetPoints(points)
+        writer = vtk.vtkStructuredGridWriter()
+        writer.SetFileTypeToBinary()
+        writer.SetInputData(grid)
+        writer.SetFileName(str(folder / 'fields.vtk'))
+        assert writer.Write()
+    (runs / 'p/t/v2-r1/job-1/run_report.json').write_text('{"ok":true}')
+    monkeypatch.setenv('AI4E_VIS_RUNS_ROOT', str(runs))
+    monkeypatch.delenv('AI4E_VIS_WORK_ROOT', raising=False)
+
+    policy = task_policy({'project_id':'p','task_id':'t'})
+    runtime = Runtime()
+    previous = app.state.runtime
+    app.state.runtime = runtime
+    try:
+        cid = runtime.register({'username':'tester','sources':[], 'bindings':[],
+            'file_roots':policy['file_roots'], 'job_root':policy['job_root'], 'job_results':[],
+            'scope':{'project_id':'p','task_id':'t','scope_id':'p:t','root':str(tmp_path/'saved'),'writable':True}})['context_id']
+        with TestClient(app) as client:
+            listed = client.get('/api/job-results', params={'context_id':cid}).json()['items']
+            assert len(listed) == 101
+            sid = client.post('/api/phys/sessions', json={'context_id':cid,'renderer':'local'}).json()['session_id']
+            result = client.post(f'/api/phys/sessions/{sid}/job-imports', json={
+                'context_id':cid,'request_id':'all','artifact_ids':[row['artifact_id'] for row in listed]})
+            assert result.status_code == 200, result.text
+            assert len(result.json()['snapshot']['spec']['sources']) == 101
     finally:
         runtime.shutdown()
         app.state.runtime = previous

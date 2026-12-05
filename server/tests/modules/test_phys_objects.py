@@ -616,3 +616,35 @@ def test_named_blocks_cache_same_file(tmp_path, monkeypatch):
     assert list_named_blocks(empty) == []
     assert list_named_blocks(empty) == []
     assert reads["n"] == 2
+
+
+def test_geometry_signature_covers_implicit_structured_topology():
+    """结构网格和直线网格没有显式单元数组，签名按范围与坐标区分拓扑。"""
+    from ai4e_viz.modules.visEngine.cache import geometry_signature
+
+    def structured(nx):
+        grid = vtk.vtkStructuredGrid()
+        grid.SetDimensions(nx, 2, 1)
+        points = vtk.vtkPoints()
+        for j in range(2):
+            for i in range(nx):
+                points.InsertNextPoint(i, j, 0)
+        grid.SetPoints(points)
+        return grid
+
+    def rectilinear(xs):
+        grid = vtk.vtkRectilinearGrid()
+        grid.SetDimensions(len(xs), 1, 1)
+        coords = vtk.vtkDoubleArray()
+        for x in xs:
+            coords.InsertNextValue(x)
+        zero = vtk.vtkDoubleArray()
+        zero.InsertNextValue(0)
+        grid.SetXCoordinates(coords)
+        grid.SetYCoordinates(zero)
+        grid.SetZCoordinates(zero)
+        return grid
+
+    assert geometry_signature(structured(3)) == geometry_signature(structured(3))
+    assert geometry_signature(structured(3)) != geometry_signature(structured(4))
+    assert geometry_signature(rectilinear([0, 1, 2])) != geometry_signature(rectilinear([0, 1, 5]))

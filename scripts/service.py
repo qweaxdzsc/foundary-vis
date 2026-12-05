@@ -15,6 +15,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("DOJO_VIS_DATA", ROOT.parent / "dojo_vis_data")).resolve()
 PORT = int(os.environ.get("DOJO_VIS_PORT", "8091"))
+# 默认只听本机；局域网联调设 DOJO_VIS_HOST=0.0.0.0。
+HOST = os.environ.get("DOJO_VIS_HOST", "127.0.0.1")
 STATE = DATA / "service.json"
 
 
@@ -53,7 +55,7 @@ def main():
     # 启动前拒绝端口冲突，不接管其他服务。
     with socket.socket() as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(("127.0.0.1", PORT))
+        probe.bind((HOST, PORT))
     DATA.mkdir(parents=True, exist_ok=True)
     # 演示入口也是空工作区；案例只从文件菜单显式导入。
     context_path = DATA / "context.json"
@@ -66,7 +68,7 @@ def main():
     # 不固定测试目录，也不把环境默认复制到context；统一由Runtime解析当前环境。
     context_path.write_text(json.dumps(context, ensure_ascii=False, indent=2) + "\n")
     log_path = DATA / "service.log"
-    command = [str(ROOT / ".venv/bin/ai4e-vis"), "--port", str(PORT), "--runtime-root", str(DATA / "runtime"), "--context", str(context_path)]
+    command = [str(ROOT / ".venv/bin/ai4e-vis"), "--host", HOST, "--port", str(PORT), "--runtime-root", str(DATA / "runtime"), "--context", str(context_path)]
     with log_path.open("w") as log:
         process = subprocess.Popen(command, cwd=DATA, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     state = {"pid": process.pid, "port": PORT, "log": str(log_path), "data": str(DATA)}

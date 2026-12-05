@@ -9,37 +9,30 @@
 3. 以返回的context创建 `/api/phys/sessions`。Context是授权范围，Session是独立科学场景；多个会话可属于同一context。Cookie不是这两个ID，不写入VIS数据库。
 4. 所有HTTP业务带原有body/query context或 `X-VIS-Context`（URI编码）。多处身份不一致拒绝；缺省Content-Type、大小写和application/*+json与普通JSON采用相同校验。上传用该header。同一context的HTTP操作与任务切换串行，不能把旧任务的写权限带到新任务。启用宿主模式后列表和资产加载均按当前用户隔离，旧无拥有者资产不自动公开。
 5. 事件与Trame渲染WS保持同一context/session及公开路径前缀。浏览器自动带Cookie，VIS核对精确Origin并用Cookie中的CSRF配对值向Control验证。连接默认每10秒复核，失效/撤权后关闭。Cookie过期后需现有宿主登录恢复，不长期保存旧Cookie维持连接。
-6. `DELETE /api/access-contexts/{context_id}` 撤销自己的授权并回收worker；Studio登出或工作空间身份变更时调用。可信服务器登记 `/api/contexts` 的内部控制令牌不进入浏览器，生产模式不能回退独立站 `/api/bootstrap`。维护方可通过仅服务器持有的 `X-Control-Token` 调用 `DELETE /api/contexts/{context_id}` 收回指定授权（例如目录策略改变后）；不得把控制令牌交给Studio。后台也会回收已到期/撤销授权的worker。
+6. `DELETE /api/access-contexts/{context_id}` 撤销自己的授权并回收worker；Studio登出或工作空间身份变更时调用。可信服务器登记 `/api/contexts` 的内部控制令牌不进入浏览器，生产模式不能回退独立站 `/api/bootstrap`。维护方可通过仅服务器持有的 `X-Control-Token` 调用 `DELETE /api/contexts/{context_id}` 收回指定授权；不得把控制令牌交给Studio。后台也会回收已到期/撤销授权的worker。
 
 切项目/任务仍先提示，取消不动场景；确认打开作业导入时，申请接口额外传自己的context_id，在原context和原worker中切换目标任务，不清空已导入数据。版本/Job切换不重建授权。VIS保留已导入任务集合，并持续检查这些任务的访问权。保存作用域跟随明确选中的当前任务；已有固定配置身份不能跨作用域读取或覆盖。
 
-成功加载的来源绑定保存在VIS自己的授权记录中，不复制网格。刷新或重新登录后新context仍创建空场景，但会恢复同用户、同保存作用域的历史来源映射，以便实际应用保存配置或导出。历史记录只提供固定引用：每个原任务重新核对当前Control权限，每个原路径重新核对当前目录策略；本人上传和显式包案例使用对应来源门面。已撤销的任务或目录不因历史记录恢复权限，实际加载仍严格复核内容身份。登出后即使卸载时的DELETE因Cookie已失效而失败，已接受的WS监督也会在下一次复核发现登录失效时撤销授权并停止worker；Control暂时不可用只关闭连接，不永久撤销有效授权。
+成功加载的来源绑定保存在VIS自己的授权记录中，不复制网格。刷新或重新登录后新context仍创建空场景，但会恢复同用户、同保存作用域的历史来源映射，以便实际应用保存配置或导出。历史记录只提供固定引用：每个原任务重新核对当前Control权限，每个原路径重新核对是否仍在当前任务目录内；本人上传和显式包案例使用对应来源门面。已撤销的任务或目录不因历史记录恢复权限，实际加载仍严格复核内容身份。登出后即使卸载时的DELETE因Cookie已失效而失败，已接受的WS监督也会在下一次复核发现登录失效时撤销授权并停止worker；Control暂时不可用只关闭连接，不永久撤销有效授权。
 
 ## VIS 后端运行配置
 
 - `AI4E_VIS_CONTROL_URL`：193可访问的Control API根，包含 `/api/v1`。开启后启用宿主认证；未配置时申请接口返回503，原独立站模式兼容保留。
 - `AI4E_VIS_PUBLIC_ORIGIN`：外侧精确来源，例如 `https://staging.foundry.uniforceai.com`，不能用通配符。193内侧仍可为HTTP。
-- `AI4E_VIS_ACCESS_POLICY`：可信任务目录和作业索引JSON文件。没有配置该文件、没有匹配项目/任务，或任务没有目录时，已通过 Control 授权的工作台仍可打开。服务器目录为空，不继承 `AI4E_VIS_FILE_ROOT` / `AI4E_VIS_FILE_ROOTS` 等独立站默认范围。申请响应的 `target.file_sources_configured` 为 `false`，供 Studio 提示。上传、内置案例和会话仍按原权限使用。
+- `AI4E_VIS_RUNS_ROOT` / `AI4E_VIS_WORK_ROOT`：作业根，与 Compute 的 `AWF_RUNS_ROOT` / `AWF_WORK_ROOT` 同一约定。`AI4E_VIS_RUNS_ROOT` 优先；未设置时取 `AI4E_VIS_WORK_ROOT/runs/id`。必须是容器内可读的绝对路径。见下文「任务目录与作业清单」。
 - `AI4E_VIS_ACCESS_ROOT`：本地POSIX输出根，服务端按用户、项目、任务的摘要隔离保存配置与导出。不是原网格目录；SQLite、临时文件不放OSSFS2。
 - `AI4E_VIS_CONTEXT_TTL`：授权有效秒数，默认28800，至少60。`AI4E_VIS_AUTH_RECHECK_SECONDS` 默认10，用于长连接复核。CSRF Cookie改名时配置 `AI4E_VIS_CSRF_COOKIE`，与Studio/Control保持一致。
 
-策略示例（路径和索引由部署者用真实数据填写；目录必须在容器中已挂载）：
+## 任务目录与作业清单
 
-```json
-{
-  "tasks": [{
-    "project_id": "prj_example", "task_id": "tsk_example",
-    "file_roots": {"results": {"name": "当前任务结果", "path": "/mnt/results/authorized-task"}},
-    "job_results": [{
-      "artifact_id": "job-1-result", "project_id": "prj_example", "task_id": "tsk_example",
-      "version_id": "v1", "job_id": "job-1", "submitted_at": "2026-12-01T00:00:00Z",
-      "status": "succeeded", "name": "volume.vtu", "root_id": "results", "relative_path": "v1/job-1/volume.vtu"
-    }]
-  }]
-}
-```
+授权以 Control 为准，VIS 不再审批目录（2026-12-04 起，取代原 `AI4E_VIS_ACCESS_POLICY` 白名单）：
 
-`job_results: []`表示真实无索引，作业树可以显示Control的版本/Job但不会猜磁盘地址。当前不包含生产Control→VIS自动结果索引同步；维护人需采用真实任务映射，不能用样例冒充。
+- 任务目录 = `作业根/<project_id>/<task_id>`，与 Compute 的布局 `<project_id>/<task_id>/<version>-r<revision>/<job>` 一致。
+- 申请授权时只判断目录是否存在，不遍历。存在就作为只读目录「作业结果」（根身份 `runs`）显示，`target.file_sources_configured=true`。
+- 不存在、作业根未配置，或标识不是单段名称（含 `..`、斜杠或以点开头）时，工作台照常打开，目录和作业清单为空，`file_sources_configured=false`。Studio 据此提示「该任务的作业目录不存在」。作业根未配置时 VIS 另记一条警告日志。
+- 浏览和打开文件仍限制在任务目录内，不能经 `../` 或符号链接跳出。不继承独立站的 `AI4E_VIS_FILE_ROOT` / `AI4E_VIS_FILE_ROOTS`。
+- `GET /api/job-results` 现场遍历任务目录：只收已结束（有 `run_report.json`）的作业，每个节点只取 `outputs/<节点>/attempts/` 下最新一次尝试的可视化文件，忽略符号链接。版本目录 `v1-r2` 映射为 Control 的版本 `v1`，作业目录名即 Control 的作业 ID。进程内按运行报告修改时间缓存。状态和提交时间仅为占位，Studio 以 Control 的版本和作业列表过滤并显示其状态。
+- 产物身份为 `jr_` + `sha256("<project>/<task>/<任务内相对路径>")` 前 32 位，与原生成脚本相同，已保存场景的来源切换后仍可恢复。
 
 ## staging入口采用条件
 
@@ -74,7 +67,7 @@ location /vis-backend/ {
 - 新增环境：`AI4E_VIS_CONTROL_URL=https://staging.foundry.uniforceai.com/api/v1`、`AI4E_VIS_PUBLIC_ORIGIN=https://staging.foundry.uniforceai.com`、`AI4E_VIS_ACCESS_ROOT=/data/access`（宿主 `/opt/AI4E/dojo-vis/data/access`，属主10001）。模板见 `deploy/staging-webconnect.env.example`。
 - 任务目录策略（同日后续变更）：`AI4E_VIS_ACCESS_POLICY=/config/access/access-policy.json`。
   - 宿主侧 `/opt/AI4E/dojo-vis/config/access` 只读挂载到容器。
-  - 策略由 `/opt/AI4E/dojo-vis/bin/gen-access-policy.py`（仓库副本 `deploy/gen-access-policy.py`）按 Compute `AWF_RUNS_ROOT` 布局 `<project_id>/<task_id>/<version>/<job>` 生成：每个任务一个只读目录 `runs`（显示名「作业结果」），指向 `/mnt/oss/staging/ai4e/workflow/runs/id/<project_id>/<task_id>`。`job_results` 为空。
+  - 策略由 `/opt/AI4E/dojo-vis/bin/gen-access-policy.py`（仓库副本已于 2026-12-04 随白名单机制删除）按 Compute `AWF_RUNS_ROOT` 布局 `<project_id>/<task_id>/<version>/<job>` 生成：每个任务一个只读目录 `runs`（显示名「作业结果」），指向 `/mnt/oss/staging/ai4e/workflow/runs/id/<project_id>/<task_id>`。`job_results` 为空。
   - `/etc/cron.d/dojo-vis-access-policy` 每分钟刷新一次；内容不变时不重写，新任务目录约一分钟后出现。
   - 目录挂载：宿主 `/mnt/oss/staging` 的 ossfs2 没有 `allow_other`，容器用户 10001 无法读取。因此改为把同一 bucket 带 `allow_other` 的 `/mnt/oss-airflow/staging/ai4e/workflow/runs/id` 以 `ro,rslave` 挂到容器内的 `/mnt/oss/staging/ai4e/workflow/runs/id`。
   - 首次生成 53 个任务；容器内用 `task_policy` 逐条校验通过。
@@ -106,3 +99,8 @@ location /vis-backend/ {
   变更前的容器保留为 `dojo-vis-before-file-roots-20261204`（已停止），备份文件为 `runtime.private.env.before-file-roots` 和 `before-file-roots.private.json`。
 - 现场验证：真实用户在 staging 打开任务后，context 申请返回 201，事件与渲染 WebSocket 均返回 101，心跳返回 200。
 - 容量提醒：193 根盘已用 94%（约剩 18G）。上传不设上限后需关注磁盘水位。
+
+### 2026-12-04：仓库改为按作业根动态确定任务目录（193 尚未采用）
+
+- 仓库删除 `AI4E_VIS_ACCESS_POLICY` 与 `deploy/gen-access-policy.py`，改用 `AI4E_VIS_RUNS_ROOT` / `AI4E_VIS_WORK_ROOT`，规则见「任务目录与作业清单」。
+- 193 仍运行旧镜像与白名单，未改动。采用新镜像时：在 `runtime.private.env` 中删除 `AI4E_VIS_ACCESS_POLICY`，加入 `AI4E_VIS_RUNS_ROOT=/mnt/oss/staging/ai4e/workflow/runs/id`（沿用现有只读挂载）；撤掉 `/etc/cron.d/dojo-vis-access-policy` 与 `/config/access` 挂载。新代码不需要 `AI4E_VIS_FILE_ROOTS`，保留也不影响宿主授权。

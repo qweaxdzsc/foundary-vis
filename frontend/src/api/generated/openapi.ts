@@ -216,7 +216,7 @@ export interface paths {
         };
         /**
          * 列出授权任务的作业产物
-         * @description 只读可信宿主显式索引，不从前端路径推导权限。
+         * @description 列出当前任务的作业产物：宿主模式现场读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。
          */
         get: operations["list_job_results_api_job_results_get"];
         put?: never;
@@ -746,7 +746,7 @@ export interface components {
             expires_at: number;
             /**
              * Target
-             * @description 当前project_id、task_id与VIS持久写入权限writable。
+             * @description 当前project_id、task_id、VIS持久写入权限writable，以及file_sources_configured：作业根下该任务目录是否存在（false时Studio提示目录不存在）。
              */
             target: {
                 [key: string]: unknown;
@@ -1266,7 +1266,7 @@ export interface components {
         JobImport: {
             /**
              * Artifact Ids
-             * @description 从当前授权作业索引选中的产物身份。
+             * @description 从当前授权作业索引选中的产物身份；数量不设上限。
              */
             artifact_ids: string[];
             /**

@@ -14,11 +14,13 @@ def connected(tmp_path, monkeypatch):
     from ai4e_viz.modules.dataAssets import access
     monkeypatch.setenv('AI4E_VIS_CONTROL_URL', 'https://control.example/api/v1')
     monkeypatch.setenv('AI4E_VIS_PUBLIC_ORIGIN', 'https://studio.example')
-    monkeypatch.setenv('AI4E_VIS_FILE_ROOT', str(tmp_path))
     monkeypatch.setenv('AI4E_VIS_ACCESS_ROOT', str(tmp_path/'saved'))
-    policy=tmp_path/'access-policy.json'
-    policy.write_text(json.dumps({'tasks':[{'project_id':'p','task_id':task,'file_roots':{'default':{'name':'任务结果','path':str(tmp_path)}},'job_results':[]} for task in ('t','other')]}))
-    monkeypatch.setenv('AI4E_VIS_ACCESS_POLICY', str(policy))
+    # 与Compute同一布局：作业根/项目/任务；独立站全局目录不得进入宿主授权。
+    monkeypatch.setenv('AI4E_VIS_FILE_ROOT', str(tmp_path))
+    monkeypatch.delenv('AI4E_VIS_RUNS_ROOT', raising=False)
+    monkeypatch.setenv('AI4E_VIS_WORK_ROOT', str(tmp_path/'work'))
+    for task in ('t', 'other'):
+        (tmp_path/'work/runs/id/p'/task).mkdir(parents=True)
     monkeypatch.setenv('QODER_ASSET_DB', str(tmp_path/'db.sqlite3'))
     monkeypatch.setenv('AI4E_VIS_AUTH_RECHECK_SECONDS', '.02')
 
@@ -201,7 +203,7 @@ def test_real_worker_file_save_render_and_user_boundary(connected, tmp_path):
     values=vtk.vtkFloatArray(); values.SetName('pressure')
     for index in range(27): values.InsertNextValue(index)
     image.GetPointData().SetScalars(values)
-    source=tmp_path/'volume.vti'
+    source=tmp_path/'work/runs/id/p/t/volume.vti'
     writer=vtk.vtkXMLImageDataWriter(); writer.SetFileName(str(source)); writer.SetInputData(image); writer.Write()
     before=source.read_bytes()
     cid=grant(client).json()['context_id']
@@ -210,7 +212,7 @@ def test_real_worker_file_save_render_and_user_boundary(connected, tmp_path):
     sid=created.json()['session_id']; base='/api/phys/sessions/'+sid
     try:
         assert created.json()['snapshot']['spec']['sources']==[]
-        opened=client.post(base+'/files',json={'context_id':cid,'root_id':'default','path':'volume.vti'})
+        opened=client.post(base+'/files',json={'context_id':cid,'root_id':'runs','path':'volume.vti'})
         assert opened.status_code==200,opened.text
         assert source.read_bytes()==before
         spec=opened.json()['spec']
@@ -257,7 +259,7 @@ def test_source_recovery_rechecks_current_roots_and_owner(connected, tmp_path, m
     from ai4e_viz.modules.dataAssets import remember_context_sources
     client,runtime=connected
     cid=grant(client).json()['context_id']
-    path=tmp_path/'known.vti';path.write_text('binding evidence only')
+    path=tmp_path/'work/runs/id/p/t/known.vti';path.write_text('binding evidence only')
     binding={'ref':{'asset_id':'known','revision':'fixed'},'path':str(path),'data_revision':'fixed'}
     runtime.context(cid)['bindings'].append(binding)
     remember_context_sources(runtime.context(cid))
@@ -280,8 +282,9 @@ def test_source_recovery_rechecks_current_roots_and_owner(connected, tmp_path, m
     bob=grant(client).json()['context_id']
     assert runtime.context(bob)['bindings']==[]
     client.headers['cookie']='login=alice; foundry_control_csrf_token=csrf'
-    policy=tmp_path/'access-policy.json'
-    policy.write_text(json.dumps({'tasks':[{'project_id':'p','task_id':'t','file_roots':{},'job_results':[]}]}))
+    # 任务目录被删除后，旧路径不能再恢复。
+    import shutil
+    shutil.move(tmp_path/'work/runs/id/p/t', tmp_path/'moved-away')
     narrowed=grant(client).json()['context_id']
     assert runtime.context(narrowed)['bindings']==[]
 
@@ -306,19 +309,17 @@ def test_logged_out_ws_revokes_context_and_stops_real_worker(connected, monkeypa
     assert sid not in runtime.sessions.items
 
 
-@pytest.mark.parametrize('missing', ['file_setting', 'task_entry', 'directory'])
+@pytest.mark.parametrize('missing', ['runs_root', 'directory', 'relative_root'])
 def test_host_opens_without_task_file_sources(connected, monkeypatch, tmp_path, missing):
-    """无目录时可用VIS，服务器路径与作业结果仍保持空授权。"""
+    """无目录时可用VIS：201，目录与作业清单为空，并标明任务目录不存在。"""
     client, _ = connected
     task = 't'
-    if missing == 'file_setting':
-        monkeypatch.delenv('AI4E_VIS_ACCESS_POLICY')
-    elif missing == 'task_entry':
-        task = 'unlisted'
+    if missing == 'runs_root':
+        monkeypatch.delenv('AI4E_VIS_WORK_ROOT')
+    elif missing == 'directory':
+        task = 'no-runs-yet'
     else:
-        (tmp_path / 'access-policy.json').write_text(json.dumps({'tasks': [
-            {'project_id': 'p', 'task_id': task, 'job_results': [{'artifact_id': 'stale'}]},
-        ]}))
+        monkeypatch.setenv('AI4E_VIS_RUNS_ROOT', 'relative/runs')
     result = grant(client, task_id=task)
     assert result.status_code == 201, result.text
     grant_receipt = result.json()
@@ -329,6 +330,34 @@ def test_host_opens_without_task_file_sources(connected, monkeypatch, tmp_path, 
     assert client.get('/api/server-files', params={'context_id': cid}).json()['roots'] == []
     assert client.get('/api/job-results', params={'context_id': cid}).json()['items'] == []
     assert grant(client, project_id='forbidden', task_id=task).status_code == 403
+
+
+@pytest.mark.parametrize('variable, value, expected', [
+    ('AI4E_VIS_WORK_ROOT', 'work', 'work/runs/id/p/t'),
+    ('AI4E_VIS_RUNS_ROOT', 'custom-runs', 'custom-runs/p/t'),
+])
+def test_task_directory_follows_compute_layout(connected, monkeypatch, tmp_path, variable, value, expected):
+    """作业根优先，否则 工作根/runs/id；任务目录存在就显示为「作业结果」。"""
+    from ai4e_viz.modules.dataAssets.access import task_policy
+    client, runtime = connected
+    (tmp_path/'custom-runs/p/t').mkdir(parents=True)
+    monkeypatch.setenv(variable, str(tmp_path/value))
+    result = grant(client)
+    assert result.status_code == 201, result.text
+    assert result.json()['target']['file_sources_configured'] is True
+    cid = result.json()['context_id']
+    assert client.get('/api/server-files', params={'context_id': cid}).json()['roots'] == [{'text': '作业结果', 'value': 'runs'}]
+    assert runtime.context(cid)['file_roots']['runs']['path'] == str((tmp_path/expected).resolve())
+    assert task_policy({'project_id': 'p', 'task_id': 't'})['job_root'] == 'runs'
+
+
+@pytest.mark.parametrize('project_id, task_id', [('..', 't'), ('p', '..'), ('p/t', 'x'), ('.hidden', 't')])
+def test_task_identity_cannot_leave_runs_root(connected, tmp_path, project_id, task_id):
+    """标识只能是单段名称；即使目标目录存在也不拼出作业根外的路径。"""
+    from ai4e_viz.modules.dataAssets.access import task_policy
+    (tmp_path/'work/runs/id/.hidden/t').mkdir(parents=True)
+    (tmp_path/'work/runs/x').mkdir(parents=True, exist_ok=True)
+    assert task_policy({'project_id': project_id, 'task_id': task_id})['file_roots'] == {}
 
 
 def test_workbench_can_render_and_import_example_without_task_directory(connected):

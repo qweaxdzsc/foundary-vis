@@ -70,9 +70,9 @@ React“隐藏种子”复用现有 `display(id,view,helpers:{seeds_visible:fals
 本机当前后端直连地址为`http://127.0.0.1:8094/docs`；前端8091的现有网关只转发`/api/`，`8091/docs`不适用。部署到其他地址时使用实际后端入口的`/docs`，不能从仓库更新推定193已采用。
 
 
-## 可信作业结果与追加导入
+## 作业结果与追加导入
 
-可信宿主在既有受控上下文登记中提供 `job_results` 清单（项目、任务、版本、作业、产物身份与授权根内相对路径），浏览器不能通过查询参数增加目录权限。不扫描磁盘猜测作业归属。当前仅实现可信清单边界，未接入生产 Control 身份交换或真实执行端作业目录解析。
+Studio 宿主模式下，作业清单由 VIS 在 Control 已授权任务的目录（`作业根/<project_id>/<task_id>`）内现场读取，规则见 [Studio同域接入](WEB_CONNECT.md)「任务目录与作业清单」。可信服务器经 `/api/contexts` 登记时仍可显式提供 `job_results` 清单（项目、任务、版本、作业、产物身份与授权根内相对路径）。浏览器不能通过查询参数增加目录权限。
 
 - `GET /api/job-results?context_id=…`：返回当前项目任务的作业结果索引；不返回根身份或服务器绝对路径。
 - `POST /api/phys/sessions/{identity}/job-imports`：传 `context_id`、`request_id` 和 `artifact_ids`，先解析全部受权来源，再通过原物理场门面一次追加；保留原资产、过滤器、相机与窗口。同请求身份和同一组产物返回原回执，不重复追加；同请求身份换产物明确拒绝。

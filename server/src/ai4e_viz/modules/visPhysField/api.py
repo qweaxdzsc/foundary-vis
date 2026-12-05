@@ -201,12 +201,12 @@ class JobImport(BaseModel):
     model_config = ConfigDict(extra='forbid')
     context_id: str = Field(description='与会话相同的可信上下文。')
     request_id: str = Field(min_length=1, max_length=128, description='本次导入意图的唯一身份，重放不会重复追加。')
-    artifact_ids: list[str] = Field(min_length=1, max_length=100, description='从当前授权作业索引选中的产物身份。')
+    artifact_ids: list[str] = Field(min_length=1, description='从当前授权作业索引选中的产物身份；数量不设上限。')
 
 
 @router.get('/api/job-results', summary='列出授权任务的作业产物', tags=['服务与授权'])
 def list_job_results(request: Request, context_id: str):
-    """只读可信宿主显式索引，不从前端路径推导权限。"""
+    """列出当前任务的作业产物：宿主模式现场读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。"""
     from ai4e_viz.modules.dataAssets import job_results
     return job_results(request.app.state.runtime.context(context_id))
 
