@@ -4,6 +4,7 @@ from fastapi import Query
 from fastapi import APIRouter,File,UploadFile,Request
 from . import list_data_assets,register_uploaded_asset,list_server_files,locate_server_file,list_examples
 from .contracts import PublicAssetList, UploadedAssetList
+from .serverFiles import server_path
 
 router=APIRouter(tags=['网格与文件'])
 
@@ -26,6 +27,14 @@ async def upload_meshes(request:Request, files:list[UploadFile]=File(..., descri
 def browse_files(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], root_id:Annotated[str, Query(description='授权目录根标识，不是服务器绝对路径；留空使用当前上下文的首个可用根。')]='', directory:Annotated[str, Query(description='授权根内的相对目录；空字符串表示根目录。')]='', offset:Annotated[int, Query(description='目录列表偏移量，用于翻页。')]=0):
     """浏览本上下文获授权的服务器目录，拒绝任意机器路径。"""
     return list_server_files(request.app.state.runtime.context(context_id),root_id,directory,offset)
+
+
+@router.get('/api/server-files/preview', summary='预览服务器数据文件', response_description='返回一页表格（列名、行、总行数）与文本前256KiB；NPZ/PT列出数组成员。只读，不进入三维场景。')
+def preview_file(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], root_id:Annotated[str, Query(description='授权目录根标识。')], path:Annotated[str, Query(description='授权根内的相对文件路径，后缀为csv/tsv/txt/dat/npy/npz/pt/pth。')], member:Annotated[str, Query(description='NPZ或PT字典内的数组名；留空取第一个。')]='', offset:Annotated[int, Query(description='表格起始行。')]=0, limit:Annotated[int, Query(description='本页行数，1到10000。')]=200):
+    """按授权根读取数据文件的一页；越权、格式不支持或参数无效由全局处理转成错误响应。"""
+    from .dataPreview import DATA_SUFFIXES, preview_data_file
+    _, file = server_path(request.app.state.runtime.context(context_id), root_id, path, suffixes=DATA_SUFFIXES)
+    return preview_data_file(file, member, offset, limit)
 
 
 @router.get('/api/examples', summary='列出内置案例', response_description='返回可显式导入的案例标识和名称；不会自动加载案例。')

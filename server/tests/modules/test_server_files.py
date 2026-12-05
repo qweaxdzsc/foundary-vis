@@ -15,7 +15,7 @@ def roots(tmp_path):
     folder.mkdir()
     (folder/'任务一').mkdir()
     (folder/'任务一'/'结果.vtk').write_text('mesh bytes')
-    (folder/'hidden.txt').write_text('ignored')
+    (folder/'hidden.bin').write_text('ignored')
     (folder/'.secret.vtk').write_text('hidden')
     (tmp_path/'outside.vtk').write_text('outside')
     (folder/'escape.vtk').symlink_to(tmp_path/'outside.vtk')
@@ -38,7 +38,7 @@ def test_listing_reads_only_metadata_and_supports_navigation(roots,monkeypatch):
     assert list_server_files({})['roots']==[]
 
 
-@pytest.mark.parametrize('relative',['../outside.vtk','/etc/passwd','escape.vtk','outside-dir/outside.vtk','hidden.txt',''])
+@pytest.mark.parametrize('relative',['../outside.vtk','/etc/passwd','escape.vtk','outside-dir/outside.vtk','hidden.bin',''])
 def test_open_cannot_escape_root_or_use_unsupported_file(roots,relative):
     """拒绝父目录、绝对路径、软链接逃逸、非网格与目录本身。"""
     with pytest.raises(ValueError):
@@ -196,7 +196,7 @@ def test_absolute_location_uses_existing_grants_and_metadata_only(roots, monkeyp
     assert locate_server_file(roots, '"'+str(base/'任务一/结果.vtk')+'"') == {
         'root_id':'jobs','directory':'任务一','selection':{'root_id':'jobs','path':'任务一/结果.vtk'}}
     for location in (str(base.parent/'outside.vtk'), str(base/'escape.vtk'), str(base/'outside-dir'),
-                     str(base/'hidden.txt'), str(base/'../outside.vtk'), 'relative.vtk'):
+                     str(base/'hidden.bin'), str(base/'../outside.vtk'), 'relative.vtk'):
         with pytest.raises(ValueError):
             locate_server_file(roots, location)
     with pytest.raises(FileNotFoundError):

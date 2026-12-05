@@ -5039,6 +5039,107 @@
         ]
       }
     },
+    "/api/server-files/preview": {
+      "get": {
+        "description": "按授权根读取数据文件的一页；越权、格式不支持或参数无效由全局处理转成错误响应。",
+        "operationId": "preview_file_api_server_files_preview_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "授权目录根标识。",
+            "in": "query",
+            "name": "root_id",
+            "required": true,
+            "schema": {
+              "description": "授权目录根标识。",
+              "title": "Root Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "授权根内的相对文件路径，后缀为csv/tsv/txt/dat/npy/npz/pt/pth。",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "授权根内的相对文件路径，后缀为csv/tsv/txt/dat/npy/npz/pt/pth。",
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "description": "NPZ或PT字典内的数组名；留空取第一个。",
+            "in": "query",
+            "name": "member",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "NPZ或PT字典内的数组名；留空取第一个。",
+              "title": "Member",
+              "type": "string"
+            }
+          },
+          {
+            "description": "表格起始行。",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "表格起始行。",
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "本页行数，1到10000。",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "description": "本页行数，1到10000。",
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "返回一页表格（列名、行、总行数）与文本前256KiB；NPZ/PT列出数组成员。只读，不进入三维场景。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览服务器数据文件",
+        "tags": [
+          "网格与文件"
+        ]
+      }
+    },
     "/api/visualizations": {
       "get": {
         "description": "列出独立工作台的已保存配置。",

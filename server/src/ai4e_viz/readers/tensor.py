@@ -29,7 +29,13 @@ def read_tensors(path: Path) -> dict:
         if not arrays:
             raise ValueError("empty_tensor_store")
         return arrays
-    import torch
+    try:
+        import torch
+    except ImportError:
+        # 环境没有 torch 时走白名单 zip 解析，行为同 weights_only：只收张量。
+        from .torchzip import read_torch_zip
+
+        return read_torch_zip(path)
 
     value = torch.load(path, map_location="cpu", weights_only=True)
     values = value if isinstance(value, dict) else {"array": value}

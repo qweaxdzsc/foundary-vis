@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from ai4e_viz.infrastructure.storage.atomic import contained
 from .externalSources import fingerprint
+from .dataPreview import DATA_SUFFIXES
 
 MESH_SUFFIXES = {'.vtk', '.vtu', '.vtp', '.vti', '.vts', '.vtr', '.vtkhdf', '.vtkh5', '.vtm', '.pvd'}
 EXAMPLE_DIR = Path(__file__).resolve().parents[2] / 'resources/examples'
@@ -60,7 +61,7 @@ def file_roots(context):
     return [{'text': value['name'], 'value': key} for key, value in context.get('file_roots', {}).items()]
 
 
-def server_path(context, root_id, relative='', *, directory=False):
+def server_path(context, root_id, relative='', *, directory=False, suffixes=MESH_SUFFIXES):
     """约束相对路径及符号链接，根目录只可用于列表而不可当作文件打开。"""
     root = context.get('file_roots', {}).get(root_id)
     if root is None:
@@ -73,8 +74,8 @@ def server_path(context, root_id, relative='', *, directory=False):
         raise FileNotFoundError('所选文件或目录不存在')
     if directory and not path.is_dir():
         raise ValueError('请选择目录')
-    if not directory and (not path.is_file() or path.suffix.lower() not in MESH_SUFFIXES):
-        raise ValueError('请选择支持的 VTK 文件')
+    if not directory and (not path.is_file() or path.suffix.lower() not in suffixes):
+        raise ValueError('请选择支持的 VTK 文件' if suffixes is MESH_SUFFIXES else '请选择支持的数据文件')
     return base, path
 
 
@@ -96,11 +97,15 @@ def list_server_files(context, root_id='', directory='', offset=0):
             if not entry.resolve().is_relative_to(base):
                 continue
             is_directory = entry.is_dir()
-            supported_file = entry.is_file() and entry.suffix.lower() in MESH_SUFFIXES
+            suffix = entry.suffix.lower() if entry.is_file() else ''
         except (OSError, RuntimeError):
             continue
-        if is_directory or supported_file:
-            entries.append({'name': entry.name, 'path': (logical + '/' if logical else '') + entry.name, 'directory': is_directory})
+        # 网格文件进三维场景；数据文件（CSV/TXT/NPY/NPZ/PT）以表格、文本或折线视图打开。
+        if is_directory or suffix in MESH_SUFFIXES or suffix in DATA_SUFFIXES:
+            item = {'name': entry.name, 'path': (logical + '/' if logical else '') + entry.name, 'directory': is_directory}
+            if suffix in DATA_SUFFIXES:
+                item['kind'] = 'data'
+            entries.append(item)
     entries.sort(key=lambda item: (not item['directory'], item['name'].casefold()))
     return {'username': context.get('username'), 'roots': roots, 'root_id': root_id, 'directory': logical,
             'items': entries[offset:offset + PAGE_SIZE], 'offset': offset, 'more': len(entries) > offset + PAGE_SIZE}

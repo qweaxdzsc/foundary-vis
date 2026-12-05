@@ -520,6 +520,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/server-files/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 预览服务器数据文件
+         * @description 按授权根读取数据文件的一页；越权、格式不支持或参数无效由全局处理转成错误响应。
+         */
+        get: operations["preview_file_api_server_files_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visualizations": {
         parameters: {
             query?: never;
@@ -3655,6 +3675,48 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 返回授权根标识、相对目录及可选文件选择；不扩大原目录权限。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_file_api_server_files_preview_get: {
+        parameters: {
+            query: {
+                /** @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。 */
+                context_id: string;
+                /** @description 授权目录根标识。 */
+                root_id: string;
+                /** @description 授权根内的相对文件路径，后缀为csv/tsv/txt/dat/npy/npz/pt/pth。 */
+                path: string;
+                /** @description NPZ或PT字典内的数组名；留空取第一个。 */
+                member?: string;
+                /** @description 表格起始行。 */
+                offset?: number;
+                /** @description 本页行数，1到10000。 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回一页表格（列名、行、总行数）与文本前256KiB；NPZ/PT列出数组成员。只读，不进入三维场景。 */
             200: {
                 headers: {
                     [name: string]: unknown;
