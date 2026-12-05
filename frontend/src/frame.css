@@ -1,4 +1,7 @@
-/* 嵌入页占满iframe；外框与标题由宿主提供。 */
+/* 嵌入页占满iframe；外框与标题由宿主提供。整页底色随宿主告知的明暗切换。 */
 html,body,#root{height:100%;margin:0}
-body{overflow:hidden;background:var(--canvas,#f8fbff)}
-.vis-frame-message{display:grid;place-items:center;height:100%;padding:16px;box-sizing:border-box;color:#17345f;font:14px/1.6 system-ui,sans-serif;text-align:center}
+body{overflow:hidden;background:#f4f6f8}
+:root[data-vis-theme=dark]{color-scheme:dark}
+:root[data-vis-theme=dark] body{background:#191919}
+.vis-frame-message{display:grid;place-items:center;height:100%;padding:16px;box-sizing:border-box;color:#515963;font:14px/1.6 Inter,"PingFang SC",system-ui,sans-serif;text-align:center}
+:root[data-vis-theme=dark] .vis-frame-message{color:#a2a8b1}
