@@ -104,3 +104,21 @@ location /vis-backend/ {
 
 - 仓库删除 `AI4E_VIS_ACCESS_POLICY` 与 `deploy/gen-access-policy.py`，改用 `AI4E_VIS_RUNS_ROOT` / `AI4E_VIS_WORK_ROOT`，规则见「任务目录与作业清单」。
 - 193 仍运行旧镜像与白名单，未改动。采用新镜像时：在 `runtime.private.env` 中删除 `AI4E_VIS_ACCESS_POLICY`，加入 `AI4E_VIS_RUNS_ROOT=/mnt/oss/staging/ai4e/workflow/runs/id`（沿用现有只读挂载）；撤掉 `/etc/cron.d/dojo-vis-access-policy` 与 `/config/access` 挂载。新代码不需要 `AI4E_VIS_FILE_ROOTS`，保留也不影响宿主授权。
+
+## iframe 接入（Studio 双模式）
+
+Studio 有两种接入方式，由其公开配置 `vis-config.json` 的 `mode` 选择：`embedded` 直接嵌入工作台包，`iframe` 用 iframe 打开本仓库发布的嵌入页 `<visBaseUrl>/workspace/frame.html`。VIS 自己的独立页面 `/workspace/` 不走 iframe。两种方式用同一份工作台源码（见 `frontend/README.md`「与 Studio 同步」）。
+
+iframe 地址经 Studio 的 `/vis-backend/` 转发，与 Studio 同源：登录 Cookie 与 `X-CSRF-Token` 照常可用，上文的授权、会话与 WS 规则不变。网关对工作台页面返回 `Content-Security-Policy: frame-ancestors 'self'`，只有同源页面能嵌入。嵌入页按自身地址推导服务根（`/vis-backend/workspace/frame.html` → `/vis-backend`）。
+
+分工：Studio 申请与撤销授权、显示作业导入对话框和进入时的导入提示；嵌入页只运行工作台和科学会话。
+
+### 消息协议（`frontend/src/frame/`，版本 1）
+
+1. 嵌入页每 500ms 向父窗口发 `{type:'vis:hello',protocol}`，直到收到授权。
+2. 宿主只接受同源、来自目标 iframe 的 hello；版本一致时建 `MessageChannel`，发 `{type:'vis:init',protocol,init:{contextId,visible,csrfCookie?,labels?}}` 并交出端口。此后双方只在该端口通信。版本不一致双方都显示错误，不建会话。
+3. 宿主 → 嵌入页：`vis:import{requestId,ids}` 追加作业结果；`vis:receipt{requestId}` 查询已提交导入的回执；`vis:visible{value}`。
+4. 嵌入页 → 宿主：`vis:session-ready{sessionId}`、`vis:dirty{value}`、`vis:request-import`（用户点「文件 → 导入作业」）、`vis:result{requestId,ok,value | error{message,status}}`。工作台未就绪时以 409 明确失败；网关超时等未知结果保留原状态，宿主据此转回执查询。
+5. 嵌入页重新加载会再次握手，宿主用同一授权重新交接并清除依赖旧会话的状态。
+
+无宿主调试：已登录 Studio 的浏览器直接打开 `…/workspace/frame.html?project=<项目>&task=<任务>`，嵌入页自己调用 `POST /api/access-contexts` 申请授权，不提供作业导入入口。

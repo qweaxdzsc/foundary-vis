@@ -1,0 +1,4 @@
+/* 嵌入页占满iframe；外框与标题由宿主提供。 */
+html,body,#root{height:100%;margin:0}
+body{overflow:hidden;background:var(--canvas,#f8fbff)}
+.vis-frame-message{display:grid;place-items:center;height:100%;padding:16px;box-sizing:border-box;color:#17345f;font:14px/1.6 system-ui,sans-serif;text-align:center}

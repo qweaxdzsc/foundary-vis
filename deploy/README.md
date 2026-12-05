@@ -60,6 +60,13 @@ docker compose -p dojo-vis-<本次版本> \
 
 新网关样例默认HTTP，仅为组合候选；已有后端直连TLS声明不等于网关已经采用证书。正式入口若当前为HTTPS，应在获授权更新时明确保留TLS终止、可信证书与WSS，不能退回HTTP或把内网证书候选当已生效。NAS/OSSFS2边界继续适用。
 
+## Studio 嵌入页与 193 开发路径
+
+站点构建同时产出 `frame.html`（Studio iframe 模式的嵌入页，协议见 [WEB_CONNECT](../docs/api/WEB_CONNECT.md)「iframe 接入」）。网关对 `/workspace/` 与 `/workspace-dev/` 都返回 `frame-ancestors 'self'`。
+
+- 正式发布：`scripts/release-web-193.sh`。前端与网关改动须已提交；在 193 构建 `dojo-vis-web:frame-<时间>-<提交>`，旧容器改名保留，验证 `/workspace/`、`frame.html`、`/api/health` 与嵌入限制头，失败自动回退；手动回退 `scripts/release-web-193.sh rollback <旧容器名>`。只替换网关，后端容器不动。
+- 开发迭代：`scripts/dev-push-193.sh`。本机构建后拷入运行中网关容器的 `/workspace-dev/`，约半分钟生效，不影响正式路径；容器重建后需重推。Studio 侧在浏览器执行 `localStorage.setItem('foundry.vis.frameUrl','/vis-backend/workspace-dev/frame.html')` 后刷新即用开发版，删除该项恢复正式版。
+
 ## 作业结果索引
 
 2026-12-04 起不再生成访问策略文件。VIS 按 `AI4E_VIS_RUNS_ROOT`（或 `AI4E_VIS_WORK_ROOT/runs/id`）

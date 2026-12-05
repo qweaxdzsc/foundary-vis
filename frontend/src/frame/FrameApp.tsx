@@ -1,0 +1,66 @@
+/** VIS嵌入页：由Studio交来授权直接进入工作台；作业导入、提示与授权生命周期留在宿主。 */
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {createVisClient,type VisClient} from '../api/client';
+import {VisWorkbench,type VisWorkbenchController} from '../workbench/Workbench';
+import {csrfHeader,waitForHost,type HostLink} from './page';
+import type {HostMessage} from './protocol';
+
+const CSRF_COOKIE='foundry_control_csrf_token';
+const documentCookie=()=>document.cookie;
+type Props={baseUrl:string;assetsUrl:string;
+ /** 测试注入；默认父窗口、页面地址和Cookie。 */
+ host?:Window|null;search?:string;readCookie?:()=>string};
+/** 浏览器同源Cookie随请求发出；防伪令牌每次现读，宿主登录续期后不用重建客户端。 */
+function hostClient(baseUrl:string,contextId:string|undefined,cookieName:string,readCookie:()=>string):VisClient{
+ return createVisClient({baseUrl,contextId,transport:(url,init={})=>{
+  const headers=new Headers(init.headers);
+  for(const [name,value] of Object.entries(csrfHeader(readCookie(),cookieName)))headers.set(name,value);
+  return fetch(url,{...init,credentials:'same-origin',headers});
+ }});
+}
+const failureStatus=(error:unknown)=>{const status=(error as {status?:unknown})?.status;return typeof status==='number'?status:undefined;};
+
+export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:window.parent,search=location.search,readCookie=documentCookie}:Props){
+ const [link,setLink]=useState<HostLink|null>(null),[client,setClient]=useState<VisClient|null>(null);
+ const [visible,setVisible]=useState(true),[error,setError]=useState(''),[epoch,setEpoch]=useState(0);
+ const controller=useRef<VisWorkbenchController|null>(null),linkRef=useRef<HostLink|null>(null);
+ const handle=useCallback((message:HostMessage)=>{
+  const current=linkRef.current;
+  if(!current)return;
+  if(message.type==='vis:visible'){setVisible(message.value);return;}
+  const workbench=controller.current;
+  // 工作台未就绪时明确失败(409)，宿主据此判定未提交，不进入回执查询。
+  if(!workbench){current.send({type:'vis:result',requestId:message.requestId,ok:false,error:{message:'VIS 工作台尚未就绪',status:409}});return;}
+  const task=message.type==='vis:import'?workbench.appendJobResults(message.ids,message.requestId):workbench.jobImportReceipt(message.requestId);
+  task.then(value=>current.send({type:'vis:result',requestId:message.requestId,ok:true,value}),
+   (failure:unknown)=>current.send({type:'vis:result',requestId:message.requestId,ok:false,error:{message:failure instanceof Error?failure.message:String(failure),status:failureStatus(failure)}}));
+ },[]);
+ useEffect(()=>{
+  if(host)return waitForHost({host,onMessage:handle,onProtocolError:protocol=>setError(`Studio 消息协议版本 ${protocol} 与 VIS 嵌入页不一致，请刷新 Studio`),
+   onLink:value=>{
+    linkRef.current?.close();linkRef.current=value;controller.current=null;
+    setLink(value);setVisible(value.init.visible);setError('');
+    setClient(hostClient(baseUrl,value.init.contextId,value.init.csrfCookie??CSRF_COOKIE,readCookie));
+    setEpoch(previous=>previous+1);
+   }});
+  // 无宿主调试：已登录Studio的浏览器直接打开本页，按网址中的项目任务向VIS申请授权。
+  const params=new URLSearchParams(search),project=params.get('project'),task=params.get('task');
+  if(!project||!task){setError('本页面供 Studio 嵌入使用；单独调试请在网址中提供 project 与 task');return;}
+  let current=true;
+  const standalone=hostClient(baseUrl,undefined,params.get('csrf')??CSRF_COOKIE,readCookie);
+  standalone.post<{context_id:string}>('/api/access-contexts',{project_id:project,task_id:task})
+   .then(value=>{if(!current)return;standalone.setContextId(value.context_id);setClient(standalone);})
+   .catch((failure:Error)=>{if(current)setError(`申请 VIS 授权失败：${failure.message}`);});
+  return ()=>{current=false;};
+ },[host,search,baseUrl,readCookie,handle]);
+ useEffect(()=>()=>linkRef.current?.close(),[]);
+ const labels=useMemo(()=>link?.init.labels??{},[link]);
+ const controllerReady=useCallback((value:VisWorkbenchController|null)=>{controller.current=value;},[]);
+ const sessionReady=useCallback((sessionId:string)=>linkRef.current?.send({type:'vis:session-ready',sessionId}),[]);
+ const dirtyChange=useCallback((value:boolean)=>linkRef.current?.send({type:'vis:dirty',value}),[]);
+ if(error)return <main className="vis-frame-message" role="alert">{error}</main>;
+ if(!client)return <main className="vis-frame-message" aria-busy="true">正在连接 VIS…</main>;
+ return <VisWorkbench key={epoch} client={client} session={{ownership:'owned'}} embedded visible={visible} fileBrowserAssetsUrl={assetsUrl}
+  onJobImport={link?()=>linkRef.current?.send({type:'vis:request-import'}):undefined} jobImportLabel={labels.jobImport}
+  onControllerReady={controllerReady} onSessionReady={sessionReady} onDirtyChange={dirtyChange}/>;
+}

@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+/** Studio宿主 ↔ VIS嵌入页：握手、来源校验、导入结果与无宿主调试。只替换工作台与网络边界。 */
+import {act} from 'react';
+import {createRoot,type Root} from 'react-dom/client';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+const mocked=vi.hoisted(()=>({props:null as any}));
+vi.mock('../src/workbench/Workbench',()=>({VisWorkbench:(props:any)=>{mocked.props=props;return <div aria-label="工作台替身"/>;}}));
+import {visBaseUrl} from '../src/api/baseUrl';
+import {FrameApp} from '../src/frame/FrameApp';
+import {connectFrame,FrameError} from '../src/frame/host';
+import {csrfHeader,waitForHost} from '../src/frame/page';
+import {FRAME_PROTOCOL,type HostMessage,type MessageTarget} from '../src/frame/protocol';
+
+const ORIGIN='https://studio.test';
+const flush=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
+/** 模拟两扇窗口：postMessage 在对方的事件目标上派发带来源的 message 事件。 */
+function windows(origin=ORIGIN){
+ const hostSelf=new EventTarget() as unknown as MessageTarget,pageSelf=new EventTarget() as unknown as MessageTarget;
+ const deliver=(target:MessageTarget,data:unknown,source:unknown,ports:MessagePort[]=[],from=origin)=>(target as unknown as EventTarget).dispatchEvent(Object.assign(new Event('message'),{data,origin:from,source,ports}));
+ const hostWindow:any={postMessage:(data:unknown)=>deliver(hostSelf,data,frameWindow)};
+ const frameWindow:any={postMessage:(data:unknown,_origin:string,ports:MessagePort[]=[])=>deliver(pageSelf,data,hostWindow,ports)};
+ return {hostSelf,pageSelf,hostWindow,frameWindow,deliver};
+}
+const cleanups:(()=>void)[]=[];
+afterEach(()=>{while(cleanups.length)cleanups.pop()!();});
+
+describe('服务根推导',()=>{
+ it.each([
+  ['https://studio.test/vis-backend/workspace/frame.html','/vis-backend'],
+  ['https://studio.test/vis-backend/workspace-dev/frame.html?project=p','/vis-backend'],
+  ['http://10.0.1.193:24569/workspace/','',],
+  ['http://127.0.0.1:28092/frame.html',''],
+ ])('%s → %s',(href,expected)=>{expect(visBaseUrl(href)).toBe(expected);});
+});
+
+describe('防伪令牌',()=>{
+ it('只取指定Cookie并解码，拒绝换行',()=>{
+  expect(csrfHeader('a=1; foundry_control_csrf_token=t%2B1; b=2','foundry_control_csrf_token')).toEqual({'X-CSRF-Token':'t+1'});
+  expect(csrfHeader('x_foundry_control_csrf_token=t','foundry_control_csrf_token')).toEqual({});
+  expect(csrfHeader('foundry_control_csrf_token=a%0Ab','foundry_control_csrf_token')).toEqual({});
+ });
+});
+
+describe('宿主与嵌入页握手',()=>{
+ function connect(origin=ORIGIN,timeoutMs=200){
+  const w=windows(origin),received:HostMessage[]=[],hostMessages:any[]=[];
+  let link:any;
+  const host=connectFrame({contentWindow:w.frameWindow},{contextId:'ctx-1',visible:true,labels:{jobImport:'导入作业'}},{onMessage:message=>hostMessages.push(message),self:w.hostSelf,origin:ORIGIN,timeoutMs});
+  const stop=waitForHost({host:w.hostWindow,self:w.pageSelf,origin,intervalMs:20,onProtocolError:()=>{},onMessage:message=>received.push(message),onLink:value=>{link=value;}});
+  cleanups.push(()=>{host.dispose();stop();});
+  return {w,host,received,hostMessages,link:()=>link};
+ }
+ it('交出授权后导入请求往返，失败保留HTTP状态',async()=>{
+  const c=connect();
+  await c.host.ready;
+  expect(c.link().init).toMatchObject({contextId:'ctx-1',visible:true,labels:{jobImport:'导入作业'}});
+  const ok=c.host.appendJobResults(['jr_1','jr_2'],'req-1');
+  await vi.waitFor(()=>expect(c.received).toEqual([{type:'vis:import',requestId:'req-1',ids:['jr_1','jr_2']}]));
+  c.link().send({type:'vis:result',requestId:'req-1',ok:true,value:{receipt:'r'}});
+  await expect(ok).resolves.toEqual({receipt:'r'});
+  const failed=c.host.jobImportReceipt('req-2');
+  await vi.waitFor(()=>expect(c.received.at(-1)).toEqual({type:'vis:receipt',requestId:'req-2'}));
+  c.link().send({type:'vis:result',requestId:'req-2',ok:false,error:{message:'网关超时',status:504}});
+  await expect(failed).rejects.toMatchObject({name:'FrameError',message:'网关超时',status:504});
+  c.link().send({type:'vis:dirty',value:true});
+  c.link().send({type:'vis:request-import'});
+  await vi.waitFor(()=>expect(c.hostMessages).toEqual([{type:'vis:dirty',value:true},{type:'vis:request-import'}]));
+ });
+ it('异源嵌入页的握手被丢弃，超时后拒绝',async()=>{
+  const c=connect('https://evil.test',80);
+  await expect(c.host.ready).rejects.toMatchObject({code:'timeout'});
+  expect(c.link()).toBeUndefined();
+ });
+ it('协议版本不一致明确拒绝',async()=>{
+  const w=windows();
+  const host=connectFrame({contentWindow:w.frameWindow},{contextId:'c',visible:true},{onMessage:()=>{},self:w.hostSelf,origin:ORIGIN});
+  cleanups.push(()=>host.dispose());
+  w.deliver(w.hostSelf,{type:'vis:hello',protocol:FRAME_PROTOCOL+1},w.frameWindow);
+  await expect(host.ready).rejects.toMatchObject({code:'protocol'});
+ });
+ it('嵌入页重新加载后重新交出授权并通知宿主',async()=>{
+  const w=windows(),reload=vi.fn(),links:any[]=[];
+  const host=connectFrame({contentWindow:w.frameWindow},{contextId:'c',visible:true},{onMessage:()=>{},onReload:reload,self:w.hostSelf,origin:ORIGIN});
+  const first=waitForHost({host:w.hostWindow,self:w.pageSelf,origin:ORIGIN,onProtocolError:()=>{},onMessage:()=>{},onLink:value=>links.push(value)});
+  await host.ready;
+  host.setVisible(false);
+  first();
+  const second=waitForHost({host:w.hostWindow,self:w.pageSelf,origin:ORIGIN,onProtocolError:()=>{},onMessage:()=>{},onLink:value=>links.push(value)});
+  cleanups.push(()=>{host.dispose();second();});
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(links.map(link=>link.init.visible)).toEqual([true,false]);
+ });
+ it('未连接时请求明确失败为未提交',async()=>{
+  const w=windows();
+  const host=connectFrame({contentWindow:w.frameWindow},{contextId:'c',visible:true},{onMessage:()=>{},self:w.hostSelf,origin:ORIGIN});
+  cleanups.push(()=>host.dispose());
+  await expect(host.appendJobResults(['a'],'r')).rejects.toBeInstanceOf(FrameError);
+  await expect(host.appendJobResults(['a'],'r')).rejects.toMatchObject({status:409});
+ });
+});
+
+describe('嵌入页',()=>{
+ let root:Root,node:HTMLDivElement;
+ beforeEach(()=>{mocked.props=null;node=document.createElement('div');document.body.appendChild(node);root=createRoot(node);});
+ afterEach(()=>{act(()=>root.unmount());node.remove();vi.unstubAllGlobals();});
+ it('宿主交来授权：工作台用该授权，导入经端口往返',async()=>{
+  const fakeHost:any={postMessage:vi.fn()};
+  act(()=>root.render(<FrameApp baseUrl="/vis-backend" assetsUrl="https://studio.test/vendor/" host={fakeHost} readCookie={()=>''}/>));
+  expect(fakeHost.postMessage).toHaveBeenCalledWith({type:'vis:hello',protocol:FRAME_PROTOCOL},location.origin);
+  const channel=new MessageChannel(),fromFrame:any[]=[];
+  channel.port1.onmessage=event=>fromFrame.push(event.data);
+  cleanups.push(()=>channel.port1.close());
+  await act(async()=>{window.dispatchEvent(Object.assign(new Event('message'),{data:{type:'vis:init',protocol:FRAME_PROTOCOL,init:{contextId:'ctx-9',visible:false,labels:{jobImport:'从作业导入'}}},origin:location.origin,source:fakeHost,ports:[channel.port2]}));});
+  expect(mocked.props.client.contextId).toBe('ctx-9');
+  expect(mocked.props).toMatchObject({visible:false,embedded:true,jobImportLabel:'从作业导入',fileBrowserAssetsUrl:'https://studio.test/vendor/'});
+  mocked.props.onJobImport();
+  mocked.props.onDirtyChange(true);
+  // 工作台未就绪：明确失败为未提交。
+  channel.port1.postMessage({type:'vis:import',requestId:'r0',ids:['a']});
+  await vi.waitFor(()=>expect(fromFrame).toContainEqual({type:'vis:result',requestId:'r0',ok:false,error:{message:'VIS 工作台尚未就绪',status:409}}));
+  const appendJobResults=vi.fn().mockResolvedValue({ok:1}),jobImportReceipt=vi.fn().mockRejectedValue(Object.assign(new Error('超时'),{status:504}));
+  mocked.props.onControllerReady({appendJobResults,jobImportReceipt});
+  channel.port1.postMessage({type:'vis:import',requestId:'r1',ids:['a','b']});
+  channel.port1.postMessage({type:'vis:receipt',requestId:'r2'});
+  await vi.waitFor(()=>expect(fromFrame).toEqual(expect.arrayContaining([
+   {type:'vis:request-import'},{type:'vis:dirty',value:true},
+   {type:'vis:result',requestId:'r1',ok:true,value:{ok:1}},
+   {type:'vis:result',requestId:'r2',ok:false,error:{message:'超时',status:504}},
+  ])));
+  expect(appendJobResults).toHaveBeenCalledWith(['a','b'],'r1');
+  channel.port1.postMessage({type:'vis:visible',value:true});
+  await vi.waitFor(()=>expect(mocked.props.visible).toBe(true));
+ });
+ it('无宿主且带项目任务：带防伪令牌自行申请授权',async()=>{
+  const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify({context_id:'ctx-dev'}),{status:201,headers:{'content-type':'application/json'}}));
+  vi.stubGlobal('fetch',fetchMock);
+  act(()=>root.render(<FrameApp baseUrl="/vis-backend" assetsUrl="/v/" host={null} search="?project=p1&task=t1" readCookie={()=>'foundry_control_csrf_token=tok'}/>));
+  await flush();
+  const [url,init]=fetchMock.mock.calls[0];
+  expect(url).toBe('/vis-backend/api/access-contexts');
+  expect(JSON.parse(init.body)).toEqual({project_id:'p1',task_id:'t1'});
+  expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('tok');
+  expect(mocked.props.client.contextId).toBe('ctx-dev');
+  expect(mocked.props.onJobImport).toBeUndefined();
+ });
+ it('无宿主也无项目任务：只提示用途，不申请授权',async()=>{
+  const fetchMock=vi.fn();vi.stubGlobal('fetch',fetchMock);
+  act(()=>root.render(<FrameApp baseUrl="" assetsUrl="/v/" host={null} search=""/>));
+  await flush();
+  expect(node.textContent).toContain('供 Studio 嵌入');
+  expect(fetchMock).not.toHaveBeenCalled();
+ });
+});
