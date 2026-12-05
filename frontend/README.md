@@ -33,3 +33,7 @@ React、React DOM、Ant Design 和 lucide-react 为宿主共享 peer 依赖；vt
 后端 `contracts/openapi.json` 是业务类型来源。执行 `pnpm --dir frontend generate` 更新生成文件，不手改 `src/api/generated/openapi.ts`。`contracts:check` 只比较，不写入。
 
 前端测试分别验证请求编码、目录授权与分页、会话租约、操纵器资源释放、渲染连接取消、真实字节类型转换、布局、时间索引和媒体流释放。替身生命周期测试不能证明真实 GPU、渲染画面、Linux 阴影或生产宿主接入；实际界面验收在根 `tests/browser/`，结果与当前运行版本分别记录。
+
+## 与 Studio 同步
+
+`frontend/src`、`frontend/tests`、`frontend/public` 与 `contracts/openapi.json` 与 Studio 的 `packages/visualization` 逐字节相同。两边都可以改，开发期以本仓库为主；同步与差异检查用 Studio 仓库的 `scripts/sync-visualization.mjs`，规则见该包 `SOURCES.md`。

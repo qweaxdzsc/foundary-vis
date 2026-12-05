@@ -1,5 +1,5 @@
 /** VIS公开入口；宿主不拥有第二份VTK场景。 */
-export {VisWorkbench,type VisWorkbenchProps} from './workbench/Workbench';
+export {VisWorkbench,type VisWorkbenchProps,type VisWorkbenchController} from './workbench/Workbench';
 export {Launcher} from './workbench/Launcher';
 export {RenderViewport,LocalView,RemoteView,type RenderViewportProps} from './render/RenderViewport';
 export {createVisClient,VisError,type VisClient,type ClientOptions,type Transport} from './api/client';

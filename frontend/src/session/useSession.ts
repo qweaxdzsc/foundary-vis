@@ -3,19 +3,19 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import type {VisClient} from '../api/client';
 import type {Command,Data,SessionState,Spec,ViewMode} from '../api/types';
 import {acceptState} from './state';
-export interface SessionOptions {id?:string;ownership:'owned'|'borrowed'}
+export interface SessionOptions {id?:string;ownership:'owned'|'borrowed';enabled?:boolean}
 /** 统一异步动作与快照回读，不对副作用请求做隐式重试。 */
 export function useVisSession(client:VisClient,options:SessionOptions,initialMode:ViewMode,initialSpec?:Spec){
- const [id,setId]=useState('');const [state,setState]=useState<SessionState|null>(null);const [status,setStatus]=useState('initializing');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
+ const [retry,setRetry]=useState(0);const [id,setId]=useState('');const [state,setState]=useState<SessionState|null>(null);const [status,setStatus]=useState('initializing');const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const generation=useRef(0),currentId=useRef(''),currentState=useRef<SessionState|null>(null),pending=useRef(0),queue=useRef<Promise<unknown>>(Promise.resolve());
  /** 身份和代同时匹配才可提交任何响应。 */
  const isCurrent=useCallback((version:number,sid:string)=>generation.current===version&&currentId.current===sid,[]);
  const apply=useCallback((next:SessionState,version:number,sid:string)=>{if(isCurrent(version,sid)){const accepted=acceptState(currentState.current,next);currentState.current=accepted;setState(accepted);}},[isCurrent]);
  const refresh=useCallback(async(sid=currentId.current,version=generation.current)=>{const next=await client.state(sid);apply(next,version,sid);return next;},[client,apply]);
  /** 初始化独立拥有租约；卸载只释放本代创建的会话。 */
- useEffect(()=>{const version=++generation.current;let disposed=false,ownedId='',released=false;const release=()=>{if(ownedId&&!released){released=true;void client.close(ownedId).catch(()=>{});}};const pagehide=()=>{if(options.ownership==='owned')release();};window.addEventListener('pagehide',pagehide);currentId.current='';currentState.current=null;pending.current=0;queue.current=Promise.resolve();setId('');setState(null);setBusy(false);setStatus('initializing');setError('');
- (async()=>{try{await client.initialize();if(disposed)return;let sid=options.id;if(!sid){if(options.ownership==='borrowed')throw new Error('借用会话必须提供会话身份');const created=await client.createSession(initialMode,initialSpec);sid=created.session_id;ownedId=sid;if(disposed){await client.close(sid).catch(()=>{});return;}}if(disposed||version!==generation.current)return;currentId.current=sid;setId(sid);await refresh(sid,version);if(isCurrent(version,sid)){setStatus('ready');}}catch(exc){if(!disposed&&version===generation.current){setError((exc as Error).message);setStatus('failed');}}})();
- return()=>{disposed=true;window.removeEventListener('pagehide',pagehide);if(generation.current===version){generation.current++;currentId.current='';}release();};},[client,options.id,options.ownership,initialMode,initialSpec,refresh,isCurrent]);
+ useEffect(()=>{const version=++generation.current;let disposed=false,ownedId='',released=false;const release=()=>{if(ownedId&&!released){released=true;void client.close(ownedId).catch(()=>{});}};const pagehide=()=>{if(options.ownership==='owned')release();};window.addEventListener('pagehide',pagehide);currentId.current='';currentState.current=null;pending.current=0;queue.current=Promise.resolve();setId('');setState(null);setBusy(false);setStatus(options.enabled===false?'idle':'initializing');setError('');
+ if(options.enabled!==false)void (async()=>{try{await client.initialize();if(disposed)return;let sid=options.id;if(!sid){if(options.ownership==='borrowed')throw new Error('借用会话必须提供会话身份');const created=await client.createSession(initialMode,initialSpec);sid=created.session_id;ownedId=sid;if(disposed){await client.close(sid).catch(()=>{});return;}}if(disposed||version!==generation.current)return;currentId.current=sid;setId(sid);await refresh(sid,version);if(isCurrent(version,sid)){setStatus('ready');}}catch(exc){if(!disposed&&version===generation.current){setError((exc as Error).message);setStatus('failed');}}})();
+ return()=>{disposed=true;window.removeEventListener('pagehide',pagehide);if(generation.current===version){generation.current++;currentId.current='';}release();};},[client,options.id,options.ownership,options.enabled,initialMode,initialSpec,refresh,isCurrent,retry]);
  /** 事件只使快照失效；初连和重连都回读权威状态，重连不新建租约或重放命令。 */
  useEffect(()=>{
   if(!id||status!=='ready')return;
@@ -50,6 +50,20 @@ export function useVisSession(client:VisClient,options:SessionOptions,initialMod
  /** 同会话命令按意图顺序发出，提交时使用最新修订而非渲染闭包中的旧修订。 */
  const command=useCallback((body:Data,revision=true,onReceipt?:(value:SessionState,previous:SessionState|null)=>void)=>{const version=generation.current,sid=currentId.current;const quiet=['preview_update','preview_clear','plane_drag'].includes(body.operation);const execute=async()=>{if(!sid||!isCurrent(version,sid))throw new Error('会话已变更，旧操作已取消');if(!quiet)setError('');await client.settleRendering();if(revision)await refresh(sid,version);if(!isCurrent(version,sid))throw new Error('会话已变更，旧操作已取消');const previous=currentState.current?structuredClone(currentState.current):null;const value=await client.command(sid,body as Command,revision?currentState.current?.scene_revision:undefined);if(value.snapshot)apply(value,version,sid);if(isCurrent(version,sid))onReceipt?.(value,previous);return value.result;};// 正式动作从入队起即计入busy，避免前序命令出队时才禁用按钮而吞掉已按下的点击。
  const previousQueue=queue.current;const queued=()=>previousQueue.then(execute,execute);const result=quiet?queued():run(queued,false);queue.current=result.catch(()=>{});return result;},[client,run,apply,isCurrent,refresh]);
+ /** 宿主变更与科学命令共用同一队列；排队后会话失效则不发送。 */
+ const enqueue=useCallback(<T,>(action:(sid:string)=>Promise<T>)=>{const version=generation.current,sid=currentId.current;const previous=queue.current;const execute=()=>{if(!sid||!isCurrent(version,sid))throw new Error('会话已变更，旧操作已取消');return action(sid);};const result=run(()=>previous.then(execute,execute));queue.current=result.catch(()=>{});return result;},[isCurrent,run]);
  const applySpec=useCallback((spec:Spec)=>command({operation:'apply',spec}),[command]);
- return {id,state,status,error,setError,busy,run,refresh,command,applySpec,whenIdle:()=>queue.current};
+ /** 显式重连保留已有会话；尚未取得身份时才重试初始化。 */
+ const reconnect=useCallback(async()=>{
+  const sid=currentId.current,version=generation.current;
+  if(!sid){setRetry(value=>value+1);return;}
+  setError('');
+  try{
+   await refresh(sid,version);
+   if(isCurrent(version,sid))setStatus('ready');
+  }catch(error){
+   if(isCurrent(version,sid)){setError((error as Error).message);setStatus('lost');}
+  }
+ },[refresh,isCurrent]);
+ return {id,state,status,error,setError,busy,run,refresh,command,applySpec,enqueue,reconnect,whenIdle:()=>queue.current};
 }

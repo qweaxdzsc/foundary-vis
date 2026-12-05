@@ -15,6 +15,31 @@ function clientStub(){return {initialize:vi.fn(async()=>{}),createSession:vi.fn(
 beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;Socket.all=[];vi.stubGlobal('WebSocket',Socket);host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();vi.useRealTimers();});
 describe('会话生命周期',()=>{
+ it('宿主授权未完成时不发起bootstrap或会话请求，启用后再初始化',async()=>{
+  const client=clientStub();
+  await act(async()=>root.render(<Observer client={client} session={{ownership:'owned',...{enabled:false}}}/>));
+  expect(client.initialize).not.toHaveBeenCalled();
+  expect(client.createSession).not.toHaveBeenCalled();
+  expect(Socket.all).toHaveLength(0);
+  await act(async()=>root.render(<Observer client={client} session={{ownership:'owned',...{enabled:true}}}/>));
+  expect(client.initialize).toHaveBeenCalledOnce();
+  expect(current.status).toBe('ready');
+ });
+ it('初始化失败可显式重试，已有失联会话重连保留原身份和快照',async()=>{
+  const client=clientStub();
+  vi.mocked(client.initialize).mockRejectedValueOnce(new Error('backend unavailable'));
+  await act(async()=>root.render(<Observer client={client} session={{ownership:'owned'}}/>));
+  expect(current.status).toBe('failed');
+  await act(async()=>current.reconnect());
+  expect(current.status).toBe('ready');
+  expect(client.createSession).toHaveBeenCalledOnce();
+  const original=current.id;
+  await act(async()=>current.reconnect());
+  expect(current.id).toBe(original);
+  expect(current.state?.snapshot).toEqual(snapshot(original).snapshot);
+  expect(client.createSession).toHaveBeenCalledOnce();
+  expect(client.close).not.toHaveBeenCalled();
+ });
  it('切换会话后旧state响应不覆盖新state，owned旧租约仅释放一次',async()=>{const old=deferred<any>(),client=clientStub();vi.mocked(client.state).mockImplementation(async id=>id==='owned-1'?old.promise:snapshot(id) as any);await act(async()=>root.render(<Observer client={client} session={{ownership:'owned'}}/>));expect(current!.id).toBe('owned-1');await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'borrowed-2'}}/>));expect(current!.id).toBe('borrowed-2');expect(current!.status).toBe('ready');await act(async()=>old.resolve(snapshot('late-old',99)));expect((current!.state!.snapshot as any).marker).toBe('borrowed-2');expect(client.close).toHaveBeenCalledExactlyOnceWith('owned-1');await act(async()=>root.unmount());expect(client.close).toHaveBeenCalledTimes(1);});
  it('旧state失败不会将新会话标failed或显示404',async()=>{const old=deferred<any>(),client=clientStub();vi.mocked(client.state).mockImplementation(async id=>id==='old'?old.promise:snapshot(id) as any);await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'old'}}/>));await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'new'}}/>));await act(async()=>old.reject(new Error('404 old session')));expect(current!.status).toBe('ready');expect(current!.error).toBe('');expect((current!.state!.snapshot as any).marker).toBe('new');});
  it('连续命令串行且采用前一响应的新revision',async()=>{const client=clientStub(),first=deferred<any>();vi.mocked(client.state).mockResolvedValueOnce(snapshot('s',6) as any).mockResolvedValueOnce(snapshot('s',6) as any).mockResolvedValueOnce(snapshot('s',7) as any);vi.mocked(client.command).mockImplementationOnce(()=>first.promise).mockResolvedValueOnce({...snapshot('s',8),result:'two'} as any);await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'s'}}/>));let a!:Promise<any>,b!:Promise<any>;await act(async()=>{a=current!.command({operation:'time',value:1});b=current!.command({operation:'time',value:2});});expect(client.command).toHaveBeenCalledTimes(1);await act(async()=>{first.resolve({...snapshot('s',7),result:'one'});await Promise.all([a,b]);});expect(vi.mocked(client.command).mock.calls.map(c=>c[2])).toEqual([6,7]);expect(current!.state!.scene_revision).toBe(8);expect(current!.busy).toBe(false);});
@@ -36,5 +61,8 @@ describe('会话生命周期',()=>{
  it('lost取消待重连和在途事件快照，心跳不因重连增加',async()=>{vi.useFakeTimers();const pending=deferred<any>(),client=clientStub();vi.mocked(client.heartbeat).mockRejectedValue(new Error('lease lost'));await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'s'}}/>));let signal:AbortSignal|undefined;vi.mocked(client.state).mockImplementationOnce(async(_sid,s)=>{signal=s;return pending.promise;});const socket=Socket.all[0];await act(async()=>socket.onopen?.());await act(async()=>vi.advanceTimersByTimeAsync(29900));await act(async()=>socket.onclose?.());await act(async()=>vi.advanceTimersByTimeAsync(100));expect(current.status).toBe('lost');expect(signal?.aborted).toBe(true);await act(async()=>pending.resolve(snapshot('late',99)));await act(async()=>vi.advanceTimersByTimeAsync(60000));expect(Socket.all).toHaveLength(1);expect(current.state!.scene_revision).toBe(1);expect(client.heartbeat).toHaveBeenCalledTimes(1);});
 
  it('重连open取消旧连接未完成GET，直接读取新权威状态，旧回执迟到不能覆盖',async()=>{vi.useFakeTimers();const pending=deferred<any>(),client=clientStub();await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'s'}}/>));let signal:AbortSignal|undefined;vi.mocked(client.state).mockImplementationOnce(async(_sid,s)=>{signal=s;return pending.promise;}).mockResolvedValueOnce(snapshot('new-connection',3) as any);await act(async()=>Socket.all[0].onopen?.());await act(async()=>Socket.all[0].onclose?.());await act(async()=>vi.advanceTimersByTimeAsync(500));await act(async()=>Socket.all[1].onopen?.());expect(signal?.aborted).toBe(true);expect(current.state!.scene_revision).toBe(3);await act(async()=>pending.resolve(snapshot('old-connection',99)));expect((current.state!.snapshot as any).marker).toBe('new-connection');});
+
+ it('宿主追加与科学命令串行，追加回读后下一命令采用新revision',async()=>{const client=clientStub(),pending=deferred<any>(),append=vi.fn(()=>pending.promise);let revision=1;vi.mocked(client.state).mockImplementation(async()=>snapshot('s',revision) as any);await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'s'}}/>));let a!:Promise<any>,b!:Promise<any>;await act(async()=>{a=current.enqueue(append);b=current.command({operation:'time',value:1});});expect(append).toHaveBeenCalledExactlyOnceWith('s');expect(client.command).not.toHaveBeenCalled();revision=2;await act(async()=>{pending.resolve({status:'succeeded'});await Promise.all([a,b]);});expect(vi.mocked(client.command).mock.calls[0][2]).toBe(2);expect(current.busy).toBe(false);});
+ it('会话切换时排队的宿主追加拒绝，不能使用新身份发送旧请求',async()=>{const client=clientStub(),pending=deferred<any>(),append=vi.fn(async()=>({status:'succeeded'}));vi.mocked(client.command).mockImplementationOnce(()=>pending.promise);await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'old'}}/>));let a!:Promise<any>,b!:Promise<any>;await act(async()=>{a=current.command({operation:'time',value:1});b=current.enqueue(append);void b.catch(()=>{});});await act(async()=>root.render(<Observer client={client} session={{ownership:'borrowed',id:'new'}}/>));await act(async()=>{pending.resolve(snapshot('old'));await a;await expect(b).rejects.toThrow('会话已变更');});expect(append).not.toHaveBeenCalled();expect(current.id).toBe('new');});
 
 });
