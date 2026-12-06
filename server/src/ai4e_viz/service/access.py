@@ -132,6 +132,7 @@ class AccessMiddleware:
             if not identity:
                 raise AccessDenied(401, 'vis_context_required')
             value = await authorize_context(identity, auth)
+            runtime.access.remember_verified_auth(identity, auth)
             context = runtime.context(identity)
             if scope['type'] == 'http':
                 context['scope']['writable'] = value['scope']['writable']
@@ -154,14 +155,22 @@ class AccessMiddleware:
             """即使连接没有业务消息，也不能无限持有已撤销权限。"""
             while True:
                 await asyncio.sleep(max(.02, float(os.getenv('AI4E_VIS_AUTH_RECHECK_SECONDS', '10'))))
+                current = runtime.access.latest_auth(identity) or auth
                 try:
-                    await authorize_context(identity, auth)
+                    await authorize_context(identity, current)
                 except AccessDenied as exc:
                     # 此监督只属于已握手成功的本人连接。登录或项目权限失效后回收worker，
                     # 不让登出后被拒绝的HTTP清理请求把科学进程一直留到空闲TTL。
+                    # 403(撤权/撤销)立即回收；401(access_token可能刚到期)立即关WS，配置宽限秒数时允许前端refresh-token续期。
                     # 上游暂时不可用仍关闭连接，但不永久撤销有效授权。
-                    if exc.status in (401, 403):
+                    if exc.status == 403:
                         runtime.access.revoke_trusted(identity)
+                    elif exc.status == 401:
+                        grace = max(0.0, float(os.getenv('AI4E_VIS_AUTH_REVOKE_GRACE_SECONDS', '0')))
+                        if grace <= 0:
+                            runtime.access.revoke_trusted(identity)
+                        else:
+                            runtime.access.schedule_revoke_check(identity, current, grace)
                     with suppress(RuntimeError):
                         await send({'type':'websocket.close', 'code':1008})
                     return

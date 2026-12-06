@@ -1,4 +1,6 @@
 """宿主访问应用门面：验证已有账户授权，只维护VIS上下文与存储作用域。"""
+import asyncio
+from contextvars import ContextVar
 import hashlib
 import json
 import logging
@@ -12,6 +14,28 @@ from .repository import get_access_context, save_access_context, source_context_
 
 logger = logging.getLogger(__name__)
 TASK_SEGMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
+_VERIFY_CACHE: dict[tuple[str, str, str, str, str], tuple[float, dict]] = {}
+_VERIFY_CACHE_MAX = 1024
+_BYPASS_VERIFY_CACHE: ContextVar[bool] = ContextVar('vis_bypass_verify_cache', default=False)
+
+
+def clear_verify_cache():
+    """清空Control短期鉴权缓存（主要用于测试隔离）。"""
+    _VERIFY_CACHE.clear()
+
+
+def _verify_cache_ttl():
+    """可选的短期正向鉴权缓存秒数；默认0关闭，生产可设3~5秒大幅降低Control回源压力。"""
+    try:
+        return max(0.0, float(os.getenv('AI4E_VIS_AUTH_CACHE_SECONDS', '0')))
+    except ValueError:
+        return 0.0
+
+
+def _evict_auth_cache(base, cookie_hash, csrf_hash):
+    """鉴权失败时立即驱逐同一凭据的所有缓存项。"""
+    for key in [k for k in _VERIFY_CACHE if k[0] == base and k[1] == cookie_hash and k[2] == csrf_hash]:
+        _VERIFY_CACHE.pop(key, None)
 
 
 class AccessDenied(Exception):
@@ -36,6 +60,17 @@ async def verify_control(headers, project_id, task_id):
     forwarded = {key: headers[key] for key in ('cookie', 'x-csrf-token') if headers.get(key)}
     if not forwarded.get('cookie') or not forwarded.get('x-csrf-token'):
         raise AccessDenied(401, 'vis_login_required')
+    ttl = _verify_cache_ttl()
+    cookie_hash = hashlib.sha256(forwarded['cookie'].encode()).hexdigest()
+    csrf_hash = hashlib.sha256(forwarded['x-csrf-token'].encode()).hexdigest()
+    cache_key = (base, cookie_hash, csrf_hash, project_id, task_id)
+    now = time.monotonic()
+    if not _BYPASS_VERIFY_CACHE.get() and ttl > 0:
+        cached = _VERIFY_CACHE.get(cache_key)
+        if cached and cached[0] > now:
+            return dict(cached[1])
+        if cached:
+            _VERIFY_CACHE.pop(cache_key, None)
     async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
         async def read(path):
             """身份失败与服务失败分别处理，绝不回落为默认用户。"""
@@ -54,13 +89,33 @@ async def verify_control(headers, project_id, task_id):
             if not isinstance(value, dict):
                 raise AccessDenied(503, 'vis_control_invalid_response')
             return value
-        profile = await read('/account/profile')
-        project = await read('/foundry/projects/'+quote(project_id, safe=''))
-        task = await read('/foundry/projects/'+quote(project_id, safe='')+'/tasks/'+quote(task_id, safe=''))
+        results = await asyncio.gather(
+            read('/account/profile'),
+            read('/foundry/projects/'+quote(project_id, safe='')),
+            read('/foundry/projects/'+quote(project_id, safe='')+'/tasks/'+quote(task_id, safe='')),
+            return_exceptions=True,
+        )
+    errors = [item for item in results if isinstance(item, BaseException)]
+    if errors:
+        auth_errors = [err for err in errors if isinstance(err, AccessDenied)]
+        chosen = next((err for err in auth_errors if err.status == 401), auth_errors[0] if auth_errors else errors[0])
+        if isinstance(chosen, AccessDenied) and chosen.status in (401, 403):
+            _evict_auth_cache(base, cookie_hash, csrf_hash)
+        raise chosen
+    profile, project, task = results
     if not isinstance(profile.get('id'), str) or not profile['id'] or project.get('id') != project_id or task.get('project_id') != project_id or task.get('task_id') != task_id:
         raise AccessDenied(403, 'vis_control_scope_mismatch')
     writable = task.get('capabilities', {}).get('edit', {}).get('allowed') is True
-    return {'user_id': profile['id'], 'writable': writable}
+    verified = {'user_id': profile['id'], 'writable': writable}
+    if ttl > 0:
+        if len(_VERIFY_CACHE) >= _VERIFY_CACHE_MAX:
+            expired = [k for k, (exp, _) in _VERIFY_CACHE.items() if exp <= now]
+            for k in expired:
+                _VERIFY_CACHE.pop(k, None)
+            if len(_VERIFY_CACHE) >= _VERIFY_CACHE_MAX:
+                _VERIFY_CACHE.pop(next(iter(_VERIFY_CACHE)), None)
+        _VERIFY_CACHE[cache_key] = (time.monotonic() + ttl, dict(verified))
+    return verified
 
 
 def active_access_context(context_id):
@@ -123,22 +178,73 @@ async def authorize_context(context_id, headers):
 class AccessContexts:
     """用现有Runtime登记来源，服务器决定目录和输出路径。"""
     def __init__(self, runtime):
-        """装配上下文登记，不持有用户凭据。"""
+        """装配上下文登记，不持有持久用户凭据。"""
         self.runtime = runtime
+        # 仅在内存中记录最近一次通过Control鉴权的请求头，供同会话WS重检在token续期后平滑过渡；撤销即清空。
+        self._latest_auth: dict[str, dict[str, str]] = {}
+        self._pending_revokes: dict[str, asyncio.Task] = {}
+
+    def remember_verified_auth(self, context_id, headers):
+        """记录本上下文最新已通过鉴权的Cookie/CSRF，并取消待执行的401宽限撤销。"""
+        if not context_id or not headers:
+            return
+        self._latest_auth[context_id] = {k: headers[k] for k in ('cookie', 'x-csrf-token') if headers.get(k)}
+        pending = self._pending_revokes.pop(context_id, None)
+        if pending and not pending.done():
+            pending.cancel()
+
+    def latest_auth(self, context_id):
+        """读取当前上下文最新已验证的请求头，供长连接重检避开握手旧Cookie。"""
+        value = self._latest_auth.get(context_id)
+        return dict(value) if value else None
+
+    def schedule_revoke_check(self, context_id, failed_auth, grace_seconds):
+        """WS重检401时先断流并留出短暂宽限窗口，允许前端通过refresh-token续期而不误杀VTK进程。"""
+        existing = self._pending_revokes.get(context_id)
+        if existing and not existing.done():
+            return
+
+        async def delayed():
+            try:
+                await asyncio.sleep(grace_seconds)
+                try:
+                    active_access_context(context_id)
+                except AccessDenied:
+                    return
+                candidate = self.latest_auth(context_id) or failed_auth
+                token = _BYPASS_VERIFY_CACHE.set(True)
+                try:
+                    await authorize_context(context_id, candidate)
+                except AccessDenied as exc:
+                    if exc.status in (401, 403):
+                        self.revoke_trusted(context_id)
+                finally:
+                    _BYPASS_VERIFY_CACHE.reset(token)
+            finally:
+                if self._pending_revokes.get(context_id) is asyncio.current_task():
+                    self._pending_revokes.pop(context_id, None)
+
+        self._pending_revokes[context_id] = asyncio.create_task(delayed())
 
     async def grant(self, body, headers):
         """首次生成身份；显式切任务只扩充当前用户已验证的来源范围，保留场景。"""
         if not access_enabled():
             raise AccessDenied(503, 'vis_control_not_configured')
-        identity = await verify_control(headers, body.project_id, body.task_id)
-        previous = await authorize_context(body.context_id, headers) if body.context_id else None
-        if previous and previous['user_id'] != identity['user_id']:
-            raise AccessDenied(403, 'vis_context_user_mismatch')
-        recovered = await self._recover_bindings(body, identity, headers) if not previous else None
+        token = _BYPASS_VERIFY_CACHE.set(True)
+        try:
+            identity = await verify_control(headers, body.project_id, body.task_id)
+            previous = await authorize_context(body.context_id, headers) if body.context_id else None
+            if previous and previous['user_id'] != identity['user_id']:
+                raise AccessDenied(403, 'vis_context_user_mismatch')
+            recovered = await self._recover_bindings(body, identity, headers) if not previous else None
+        finally:
+            _BYPASS_VERIFY_CACHE.reset(token)
         with self.runtime.sessions.lock:
             if previous:
                 active_access_context(body.context_id)
-            return self._grant_verified(body, identity, previous, recovered)
+            granted = self._grant_verified(body, identity, previous, recovered)
+        self.remember_verified_auth(granted['context_id'], headers)
+        return granted
 
     async def _recover_bindings(self, body, identity, headers):
         """新context恢复可信来源映射，场景仍为空；每个原任务和原路径重新授权。"""
@@ -212,11 +318,24 @@ class AccessContexts:
 
     async def revoke(self, context_id, headers):
         """当前拥有者主动释放授权，并回收其所有科学worker。"""
-        value = await authorize_context(context_id, headers)
+        token = _BYPASS_VERIFY_CACHE.set(True)
+        try:
+            await authorize_context(context_id, headers)
+        finally:
+            _BYPASS_VERIFY_CACHE.reset(token)
         self.revoke_trusted(context_id)
 
     def revoke_trusted(self, context_id):
         """可信控制通道回收指定授权；可处理已到期或已失去项目权限的记录。"""
+        self._latest_auth.pop(context_id, None)
+        pending = self._pending_revokes.pop(context_id, None)
+        if pending and not pending.done():
+            try:
+                current = asyncio.current_task()
+            except RuntimeError:
+                current = None
+            if pending is not current:
+                pending.cancel()
         value = get_access_context(context_id)
         if value:
             value['revoked'] = True

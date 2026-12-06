@@ -195,4 +195,48 @@ describe('嵌入页',()=>{
   expect(node.textContent).toContain('供 Studio 嵌入');
   expect(fetchMock).not.toHaveBeenCalled();
  });
+ it('401与CSRF过期403自动单飞refresh-token并带新CSRF重试，真403与续期失败不循环',async()=>{
+  let cookie='foundry_control_csrf_token=csrf-old';
+  let refreshCount=0;
+  const seen:Array<{url:string;csrf:string|null}>=[];
+  const fetchMock=vi.fn(async(url:string,init?:RequestInit)=>{
+   const csrf=new Headers(init?.headers).get('X-CSRF-Token');
+   seen.push({url,csrf});
+   if(url==='/api/v1/refresh-token'){
+    refreshCount++;
+    await new Promise(resolve=>setTimeout(resolve,10));
+    if(refreshCount===1){cookie='foundry_control_csrf_token=csrf-new';return new Response(JSON.stringify({result:'success'}),{status:200,headers:{'content-type':'application/json'}});}
+    if(refreshCount===2){cookie='foundry_control_csrf_token=csrf-v3';return new Response(JSON.stringify({result:'success'}),{status:200,headers:{'content-type':'application/json'}});}
+    return new Response(JSON.stringify({result:'fail'}),{status:401,headers:{'content-type':'application/json'}});
+   }
+   if(url.includes('/api/capabilities')&&csrf==='csrf-old')return new Response(JSON.stringify({detail:'vis_control_access_denied'}),{status:401,headers:{'content-type':'application/json'}});
+   if(url.includes('/api/examples')&&!csrf)return new Response(JSON.stringify({detail:'vis_csrf_required'}),{status:403,headers:{'content-type':'application/json'}});
+   if(url.includes('/api/artifacts'))return new Response(JSON.stringify({detail:'vis_control_access_denied'}),{status:403,headers:{'content-type':'application/json'}});
+   if(url.includes('/api/visualizations'))return new Response(JSON.stringify({detail:'vis_control_access_denied'}),{status:401,headers:{'content-type':'application/json'}});
+   return new Response(JSON.stringify({ok:true,items:[]}),{status:200,headers:{'content-type':'application/json'}});
+  });
+  vi.stubGlobal('fetch',fetchMock);
+  const fakeHost:any={postMessage:vi.fn()},channel=new MessageChannel();
+  cleanups.push(()=>channel.port1.close());
+  act(()=>root.render(<FrameApp baseUrl="/vis-backend" assetsUrl="/v/" host={fakeHost} readCookie={()=>cookie}/>));
+  await act(async()=>{window.dispatchEvent(Object.assign(new Event('message'),{data:{type:'vis:init',protocol:FRAME_PROTOCOL,init:{contextId:'ctx-1',visible:true}},origin:location.origin,source:fakeHost,ports:[channel.port2]}));});
+  const vis=mocked.props.client;
+  // 1) 两个并发401合并成一次refresh-token，并带新CSRF重试成功
+  const [a,b]=await Promise.all([vis.capabilities(),vis.capabilities()]);
+  expect(a).toEqual({ok:true,items:[]});
+  expect(b).toEqual({ok:true,items:[]});
+  expect(refreshCount).toBe(1);
+  // 2) CSRF Cookie到期消失(403)时自动续期并带新CSRF重试成功
+  cookie='';
+  await expect(vis.examples()).resolves.toEqual({ok:true,items:[]});
+  expect(refreshCount).toBe(2);
+  // 3) CSRF存在时的真403权限拒绝不触发refresh-token
+  await expect(vis.artifacts()).rejects.toMatchObject({status:403});
+  expect(refreshCount).toBe(2);
+  // 4) refresh-token本身401失败时直接返回原401，不死循环
+  await expect(vis.assets()).rejects.toMatchObject({status:401});
+  expect(refreshCount).toBe(3);
+  expect(seen.some(item=>item.url.includes('/api/capabilities')&&item.csrf==='csrf-new')).toBe(true);
+  expect(seen.some(item=>item.url.includes('/api/examples')&&item.csrf==='csrf-v3')).toBe(true);
+ });
 });

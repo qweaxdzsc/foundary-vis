@@ -473,3 +473,104 @@ async def test_task_switch_cannot_reuse_previous_write_permission(connected, mon
     assert all(row['task_id']=='t' and row['writable'] is True for row in seen)
     assert runtime.context(cid)['scope']['task_id']=='other'
     assert runtime.context(cid)['scope']['writable'] is False
+
+
+@pytest.mark.anyio
+async def test_verify_control_short_ttl_cache_and_eviction(monkeypatch):
+    """开启短期缓存时复用同一凭据正向结果；明确鉴权失败或关闭缓存时不误命中旧值。"""
+    import httpx
+    from ai4e_viz.modules.dataAssets import access
+    access.clear_verify_cache()
+    monkeypatch.setenv('AI4E_VIS_CONTROL_URL', 'https://control.example/api/v1')
+    monkeypatch.setenv('AI4E_VIS_AUTH_CACHE_SECONDS', '5')
+    calls = []
+    state = {'status': 200}
+
+    def respond(request):
+        calls.append(request.url.path)
+        if state['status'] != 200:
+            return httpx.Response(state['status'], json={'code': 'unauthorized'})
+        if request.url.path.endswith('/account/profile'):
+            return httpx.Response(200, json={'id': 'alice'})
+        if request.url.path.endswith('/tasks/t'):
+            return httpx.Response(200, json={'project_id': 'p', 'task_id': 't', 'capabilities': {'edit': {'allowed': True}}})
+        return httpx.Response(200, json={'id': 'p'})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(access.httpx, 'AsyncClient', lambda **kwargs: original(**kwargs, transport=httpx.MockTransport(respond)))
+    try:
+        headers = {'cookie': 'login=alice-cache', 'x-csrf-token': 'csrf-1'}
+        assert await access.verify_control(headers, 'p', 't') == {'user_id': 'alice', 'writable': True}
+        assert len(calls) == 3
+        # 命中短期正向缓存，不再回源Control
+        assert await access.verify_control(headers, 'p', 't') == {'user_id': 'alice', 'writable': True}
+        assert len(calls) == 3
+        # 绕过缓存（如grant/宽限复检）且Control返回401时立即驱逐缓存
+        state['status'] = 401
+        token = access._BYPASS_VERIFY_CACHE.set(True)
+        try:
+            with pytest.raises(access.AccessDenied) as denied:
+                await access.verify_control(headers, 'p', 't')
+            assert denied.value.status == 401
+        finally:
+            access._BYPASS_VERIFY_CACHE.reset(token)
+        # 缓存已被驱逐，后续普通请求也立刻回源并拿到401
+        with pytest.raises(access.AccessDenied) as after:
+            await access.verify_control(headers, 'p', 't')
+        assert after.value.status == 401
+    finally:
+        access.clear_verify_cache()
+
+
+def test_ws_recheck_uses_refreshed_auth_and_grace_window(connected, monkeypatch):
+    """token续期后WS重检改用最新已验证Cookie；401宽限期内续期保活，超时或403撤权才回收。"""
+    from ai4e_viz.modules.dataAssets import access
+    from ai4e_viz.modules.dataAssets.repository import get_access_context
+    client, runtime = connected
+    monkeypatch.setenv('AI4E_VIS_AUTH_RECHECK_SECONDS', '.05')
+    monkeypatch.setenv('AI4E_VIS_AUTH_REVOKE_GRACE_SECONDS', '.25')
+    state = {'valid': {'tok-1'}, 'forbidden': False}
+
+    async def rotating_identity(headers, project_id, task_id):
+        if state['forbidden']:
+            raise access.AccessDenied(403, 'vis_control_access_denied')
+        cookie = headers.get('cookie', '')
+        if any(tok in cookie for tok in state['valid']):
+            return {'user_id': 'alice', 'writable': True}
+        raise access.AccessDenied(401, 'vis_control_access_denied')
+
+    monkeypatch.setattr(access, 'verify_control', rotating_identity)
+    client.headers['cookie'] = 'login=tok-1; foundry_control_csrf_token=csrf'
+    cid = grant(client).json()['context_id']
+    monkeypatch.setattr(runtime.sessions, 'get', lambda *_: {})
+    monkeypatch.setattr(runtime.sessions, 'command', lambda *_: {'event_seq': 0, 'scene_revision': 0, 'presentation_revision': 0})
+
+    # 1) 旧Cookie tok-1到期前，HTTP带续期后的tok-2访问成功 → 已打开的WS重检改用tok-2，不被踢也不撤权
+    with client.websocket_connect('/api/phys/sessions/fake/events?context_id=' + cid, headers={'origin': 'https://studio.example'}) as ws:
+        assert ws.receive_json()['type'] == 'state_changed'
+        state['valid'] = {'tok-2'}
+        client.headers['cookie'] = 'login=tok-2; foundry_control_csrf_token=csrf'
+        assert client.get('/api/contexts/' + cid).status_code == 200
+        time.sleep(0.12)
+        assert get_access_context(cid)['revoked'] is False
+
+    # 2) WS重检先撞到401 → WS立即断开(1008)，但宽限期内HTTP带tok-3续期成功 → 上下文保留不撤销
+    with client.websocket_connect('/api/phys/sessions/fake/events?context_id=' + cid, headers={'origin': 'https://studio.example'}) as ws:
+        assert ws.receive_json()['type'] == 'state_changed'
+        state['valid'] = {'tok-3'}
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+        assert get_access_context(cid)['revoked'] is False
+        client.headers['cookie'] = 'login=tok-3; foundry_control_csrf_token=csrf'
+        assert client.get('/api/contexts/' + cid).status_code == 200
+    time.sleep(0.30)
+    assert get_access_context(cid)['revoked'] is False
+
+    # 3) 403权限被收回时不等宽限期，立即撤销上下文
+    with client.websocket_connect('/api/phys/sessions/fake/events?context_id=' + cid, headers={'origin': 'https://studio.example'}) as ws:
+        assert ws.receive_json()['type'] == 'state_changed'
+        state['forbidden'] = True
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert get_access_context(cid)['revoked'] is True
+

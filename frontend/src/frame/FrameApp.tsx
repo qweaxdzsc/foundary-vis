@@ -7,21 +7,63 @@ import type {HostMessage,VisTheme} from './protocol';
 import {useSystemTheme} from '../workbench/theme';
 
 const CSRF_COOKIE='foundry_control_csrf_token';
+const REFRESH_URL='/api/v1/refresh-token';
+const AUTH_LOCK='foundry.control-auth';
 const documentCookie=()=>document.cookie;
 type Props={baseUrl:string;assetsUrl:string;
  /** 测试注入；默认父窗口、页面地址和Cookie。 */
- host?:Window|null;search?:string;readCookie?:()=>string};
-/** 浏览器同源Cookie随请求发出；防伪令牌每次现读，宿主登录续期后不用重建客户端。 */
-function hostClient(baseUrl:string,contextId:string|undefined,cookieName:string,readCookie:()=>string):VisClient{
- return createVisClient({baseUrl,contextId,transport:(url,init={})=>{
-  const headers=new Headers(init.headers);
-  for(const [name,value] of Object.entries(csrfHeader(readCookie(),cookieName)))headers.set(name,value);
-  return fetch(url,{...init,credentials:'same-origin',headers});
+ host?:Window|null;search?:string;readCookie?:()=>string;refreshUrl?:string};
+async function withAuthLock<T>(action:()=>Promise<T>):Promise<T>{
+ if(typeof navigator!=='undefined'&&navigator.locks)return await navigator.locks.request(AUTH_LOCK,async()=>action());
+ return action();
+}
+function isReplayableBody(body:BodyInit|null|undefined):boolean{
+ return !(typeof ReadableStream!=='undefined'&&body instanceof ReadableStream);
+}
+/** 浏览器同源Cookie随请求发出；防伪令牌每次现读，遇401或CSRF过期403时单飞调用Control续期并重试一次。 */
+function hostClient(baseUrl:string,contextId:string|undefined,cookieName:string,readCookie:()=>string,refreshUrl=REFRESH_URL):VisClient{
+ let epoch=0,lastRefresh=false,refreshing:Promise<boolean>|undefined;
+ const readCsrf=()=>csrfHeader(readCookie(),cookieName);
+ const refreshSession=(observedEpoch:number,sentCsrf:string):Promise<boolean>=>{
+  if(observedEpoch!==epoch)return Promise.resolve(lastRefresh);
+  if(refreshing)return refreshing;
+  const pending=withAuthLock(async()=>{
+   if(observedEpoch!==epoch)return lastRefresh;
+   // 等待锁期间宿主或同源标签页可能已完成续期，CSRF变化时无需重复刷refresh-token。
+   const currentCsrf=readCsrf()['X-CSRF-Token']??'';
+   if(currentCsrf&&currentCsrf!==sentCsrf){lastRefresh=true;epoch++;return true;}
+   let ok=false;
+   try{
+    const headers=new Headers({'Content-Type':'application/json',...readCsrf()});
+    const response=await fetch(refreshUrl,{method:'POST',credentials:'same-origin',headers,body:'{}'});
+    if(response.ok){const payload=await response.json().catch(()=>null);ok=payload?.result==='success';}
+   }catch{ok=false;}
+   lastRefresh=ok;epoch++;
+   return ok;
+  }).finally(()=>{if(refreshing===pending)refreshing=undefined;});
+  refreshing=pending;
+  return pending;
+ };
+ return createVisClient({baseUrl,contextId,transport:async(url,init={})=>{
+  const send=()=>{
+   const headers=new Headers(init.headers);
+   const csrf=readCsrf();
+   for(const [name,value] of Object.entries(csrf))headers.set(name,value);
+   return {sentCsrf:csrf['X-CSRF-Token']??'',request:fetch(url,{...init,credentials:'same-origin',headers})};
+  };
+  const observedEpoch=epoch;
+  const first=send();
+  const response=await first.request;
+  const expiredCsrf=response.status===403&&!first.sentCsrf;
+  if((response.status!==401&&!expiredCsrf)||!isReplayableBody(init.body)||init.signal?.aborted)return response;
+  const restored=await refreshSession(observedEpoch,first.sentCsrf);
+  if(!restored||init.signal?.aborted)return response;
+  return send().request;
  }});
 }
 const failureStatus=(error:unknown)=>{const status=(error as {status?:unknown})?.status;return typeof status==='number'?status:undefined;};
 
-export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:window.parent,search=location.search,readCookie=documentCookie}:Props){
+export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:window.parent,search=location.search,readCookie=documentCookie,refreshUrl=REFRESH_URL}:Props){
  const [link,setLink]=useState<HostLink|null>(null),[client,setClient]=useState<VisClient|null>(null);
  const [visible,setVisible]=useState(true),[hostTheme,setHostTheme]=useState<VisTheme>(),[importCount,setImportCount]=useState<number>(),[error,setError]=useState(''),[epoch,setEpoch]=useState(0);
  const controller=useRef<VisWorkbenchController|null>(null),linkRef=useRef<HostLink|null>(null);
@@ -43,19 +85,19 @@ export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:win
    onLink:value=>{
     linkRef.current?.close();linkRef.current=value;controller.current=null;
     setLink(value);setVisible(value.init.visible);setHostTheme(value.init.theme??'light');setImportCount(value.init.importCount);setError('');
-    setClient(hostClient(baseUrl,value.init.contextId,value.init.csrfCookie??CSRF_COOKIE,readCookie));
+    setClient(hostClient(baseUrl,value.init.contextId,value.init.csrfCookie??CSRF_COOKIE,readCookie,refreshUrl));
     setEpoch(previous=>previous+1);
    }});
   // 无宿主调试：已登录Studio的浏览器直接打开本页，按网址中的项目任务向VIS申请授权。
   const params=new URLSearchParams(search),project=params.get('project'),task=params.get('task');
   if(!project||!task){setError('本页面供 Studio 嵌入使用；单独调试请在网址中提供 project 与 task');return;}
   let current=true;
-  const standalone=hostClient(baseUrl,undefined,params.get('csrf')??CSRF_COOKIE,readCookie);
+  const standalone=hostClient(baseUrl,undefined,params.get('csrf')??CSRF_COOKIE,readCookie,refreshUrl);
   standalone.post<{context_id:string}>('/api/access-contexts',{project_id:project,task_id:task})
    .then(value=>{if(!current)return;standalone.setContextId(value.context_id);setClient(standalone);})
    .catch((failure:Error)=>{if(current)setError(`申请 VIS 授权失败：${failure.message}`);});
   return ()=>{current=false;};
- },[host,search,baseUrl,readCookie,handle]);
+ },[host,search,baseUrl,readCookie,refreshUrl,handle]);
  useEffect(()=>()=>linkRef.current?.close(),[]);
  // 有宿主时以宿主为准（旧宿主不发则亮色）；无宿主调试跟随系统。整页底色也随之切换。
  const system=useSystemTheme(),theme:VisTheme=host?hostTheme??'light':system;
