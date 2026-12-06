@@ -1,11 +1,11 @@
-"""服务器数据文件的表格/文本预览：CSV、TXT、NPY、NPZ、PT 按页读取，不把整份数据送进浏览器。"""
+"""服务器数据文件的表格/文本预览：CSV、TXT、JSON、NPY、NPZ、PT 按页读取，不把整份数据送进浏览器。"""
 
 import csv
 import io
 import math
 from pathlib import Path
 
-DATA_SUFFIXES = {'.csv', '.tsv', '.txt', '.dat', '.npy', '.npz', '.pt', '.pth'}
+DATA_SUFFIXES = {'.csv', '.tsv', '.txt', '.dat', '.json', '.npy', '.npz', '.pt', '.pth'}
 TEXT_LIMIT = 256 * 1024
 MAX_ROWS = 10_000
 
@@ -148,5 +148,9 @@ def preview_data_file(path: Path, member='', offset=0, limit=200):
         if parsed and not truncated:
             header, rows = parsed
             return {**base, 'kind': 'table', 'columns': header, 'rows': rows[offset:offset + limit], 'total_rows': len(rows), 'text': text, 'truncated': False}
+        return {**base, 'kind': 'text', 'text': text, 'truncated': truncated, 'columns': [], 'rows': [], 'total_rows': 0}
+    if suffix == '.json':
+        # 配置类 JSON 按文本查看；不在服务端解析，避免把大文件整体载入内存。
+        text, truncated = _text_head(path)
         return {**base, 'kind': 'text', 'text': text, 'truncated': truncated, 'columns': [], 'rows': [], 'total_rows': 0}
     raise ValueError('不支持的数据文件格式')

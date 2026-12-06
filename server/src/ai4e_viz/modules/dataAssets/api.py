@@ -30,14 +30,34 @@ def browse_files(request:Request, context_id:Annotated[str, Query(description='�
 
 
 @router.get('/api/server-files/preview', summary='预览服务器数据文件', response_description='返回一页表格（列名、行、总行数）与文本前256KiB；NPZ/PT列出数组成员。只读，不进入三维场景。')
-def preview_file(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], root_id:Annotated[str, Query(description='授权目录根标识。')], path:Annotated[str, Query(description='授权根内的相对文件路径，后缀为csv/tsv/txt/dat/npy/npz/pt/pth。')], member:Annotated[str, Query(description='NPZ或PT字典内的数组名；留空取第一个。')]='', offset:Annotated[int, Query(description='表格起始行。')]=0, limit:Annotated[int, Query(description='本页行数，1到10000。')]=200):
+def preview_file(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], root_id:Annotated[str, Query(description='授权目录根标识；_examples 为随包只读的内置案例根，只能打开案例清单里的文件。')], path:Annotated[str, Query(description='授权根内的相对文件路径，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。')], member:Annotated[str, Query(description='NPZ或PT字典内的数组名；留空取第一个。')]='', offset:Annotated[int, Query(description='表格起始行。')]=0, limit:Annotated[int, Query(description='本页行数，1到10000。')]=200):
     """按授权根读取数据文件的一页；越权、格式不支持或参数无效由全局处理转成错误响应。"""
     from .dataPreview import DATA_SUFFIXES, preview_data_file
     _, file = server_path(request.app.state.runtime.context(context_id), root_id, path, suffixes=DATA_SUFFIXES)
     return preview_data_file(file, member, offset, limit)
 
 
-@router.get('/api/examples', summary='列出内置案例', response_description='返回可显式导入的案例标识和名称；不会自动加载案例。')
+TENSOR_SUFFIXES = {'.npy', '.npz', '.pt', '.pth'}
+
+
+def _dims(text: str, name: str):
+    """逗号分隔的整数列表；空串为空列表。"""
+    try:
+        return [int(part) for part in text.split(',') if part.strip()]
+    except ValueError as exc:
+        raise ValueError(f'{name} 必须是逗号分隔的整数') from exc
+
+
+@router.get('/api/server-files/tensor', summary='按维度映射切片多维数组', response_description='返回当前切片（按步长降采样的二维值，NaN/Inf 为 null）、切片与全局统计、全局直方图，以及可选的小多图。只读。')
+def tensor_file(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。')], root_id:Annotated[str, Query(description='授权目录根标识；_examples 为随包只读的内置案例根。')], path:Annotated[str, Query(description='授权根内的相对文件路径，后缀为npy/npz/pt/pth。')], member:Annotated[str, Query(description='NPZ或PT字典内的数组名；留空取第一个。')]='', x:Annotated[int|None, Query(description='作横轴的维度；留空取最后一维。')]=None, y:Annotated[int|None, Query(description='作纵轴的维度；-1 表示只取一维曲线；留空取倒数第二维。')]=None, index:Annotated[str, Query(description='逗号分隔的每一维固定下标，X/Y/小多图维被忽略。')]='', facet:Annotated[int|None, Query(description='展开成小多图的维度，最多 16 幅。')]=None):
+    """读取授权根内数组文件，按维度映射返回切片。"""
+    from .dataPreview import _read_arrays
+    from .tensorSlice import tensor_slice
+    _, file = server_path(request.app.state.runtime.context(context_id), root_id, path, suffixes=TENSOR_SUFFIXES)
+    return tensor_slice(_read_arrays(file), member, x, y, _dims(index, 'index'), facet)
+
+
+@router.get('/api/examples', summary='列出内置案例', response_description='按大类（三维网格、张量、二维表格、折线图、文本）返回案例标识、名称、类别、打开方式view、后缀与字节数；数据类案例另给root_id与path，用数据视图接口读取。不会自动加载案例。')
 def examples(request:Request, context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')]):
     """提供独立案例清单，不混入上传或服务器来源。"""
     request.app.state.runtime.context(context_id)

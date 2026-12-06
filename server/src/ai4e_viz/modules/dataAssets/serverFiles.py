@@ -17,6 +17,19 @@ EXAMPLES = {
     'blunt-fin-flow': ('三维翼片外流场（Blunt Fin）', EXAMPLE_DIR / 'blunt_fin_external_flow.vtk'),
     'turbine-blade': ('涡轮叶片', EXAMPLE_DIR / 'turbine_blade_mesh.vtu'),
 }
+# 小案例按大类组织在 cases/ 下，由 scripts/make-examples.py 生成清单；数据类案例经只读的内置根读取。
+CASE_DIR = EXAMPLE_DIR / 'cases'
+EXAMPLE_ROOT_ID = '_examples'   # 以下划线开头，部署配置的目录身份不可能与之重名
+CATEGORIES = {'mesh': '三维网格', 'tensor': '张量', 'table': '二维表格', 'chart': '折线图', 'text': '文本'}
+
+
+def _cases():
+    """读取小案例清单；清单缺失时只有两个大网格案例。"""
+    index = CASE_DIR / 'index.json'
+    return json.loads(index.read_text(encoding='utf-8')) if index.exists() else []
+
+
+CASES = {item['id']: item for item in _cases()}
 PAGE_SIZE = 100
 
 
@@ -63,7 +76,13 @@ def file_roots(context):
 
 def server_path(context, root_id, relative='', *, directory=False, suffixes=MESH_SUFFIXES):
     """约束相对路径及符号链接，根目录只可用于列表而不可当作文件打开。"""
-    root = context.get('file_roots', {}).get(root_id)
+    if root_id == EXAMPLE_ROOT_ID:
+        # 内置案例根随包只读，所有用户可用；只允许打开清单登记过的案例文件，不允许浏览目录。
+        if directory or relative not in {item['path'] for item in CASES.values()}:
+            raise ValueError('未知案例')
+        root = {'path': str(CASE_DIR)}
+    else:
+        root = context.get('file_roots', {}).get(root_id)
     if root is None:
         raise ValueError('未授权的文件目录')
     base = Path(root['path'])
@@ -152,14 +171,42 @@ def server_file_binding(context, root_id, relative, block=None):
     return source_binding(path, path.name, block)
 
 
+def _case_size(item):
+    """案例主文件加附属文件（VTM 子块、PVD 时间步）的总字节数。"""
+    files = [CASE_DIR / item['path']]
+    for extra in item.get('extras', []):
+        target = CASE_DIR / extra
+        files += [p for p in target.rglob('*') if p.is_file()] if target.is_dir() else [target]
+    return sum(f.stat().st_size for f in files)
+
+
 def list_examples():
-    """案例单独列出，绝不作为新工作区的默认来源。"""
-    return [{'id': key, 'name': value[0]} for key, value in EXAMPLES.items()]
+    """案例单独列出，绝不作为新工作区的默认来源。按大类返回：网格案例进三维视口，其余在数据视图打开。"""
+    items = [{'id': key, 'name': name, 'category': 'mesh', 'category_label': CATEGORIES['mesh'], 'view': 'mesh',
+              'format': path.suffix[1:], 'size': path.stat().st_size} for key, (name, path) in EXAMPLES.items()]
+    for item in CASES.values():
+        entry = {'id': item['id'], 'name': item['name'], 'category': item['category'], 'category_label': CATEGORIES[item['category']],
+                 'view': item['view'], 'format': Path(item['path']).suffix[1:], 'size': _case_size(item)}
+        if item['view'] != 'mesh':
+            # 数据视图按「根身份 + 相对路径」读取，与服务器文件同一套接口。
+            entry.update(root_id=EXAMPLE_ROOT_ID, path=item['path'])
+        items.append(entry)
+    order = list(CATEGORIES)
+    return sorted(items, key=lambda value: order.index(value['category']))
 
 
 def example_binding(identity):
-    """只允许选择随包案例身份，不接收案例文件路径。"""
-    if identity not in EXAMPLES:
+    """只允许选择随包案例身份，不接收案例文件路径；只有网格案例能进三维场景。"""
+    if identity in EXAMPLES:
+        name, path = EXAMPLES[identity]
+        return source_binding(path, name)
+    item = CASES.get(identity)
+    if item is None:
         raise ValueError('未知案例')
-    name, path = EXAMPLES[identity]
-    return source_binding(path, name)
+    if item['view'] != 'mesh':
+        raise ValueError('该案例是数据文件，请在数据视图中打开')
+    if not item.get('blocks'):
+        return source_binding(CASE_DIR / item['path'], item['name'])
+    # 多块案例：同一文件按清单逐块成为独立来源，共用一个文件绑定。
+    parts = [source_binding(CASE_DIR / item['path'], f"{item['name']} · {block['name']}", block['block']) for block in item['blocks']]
+    return {'sources': [part['sources'][0] for part in parts], 'bindings': parts[0]['bindings']}

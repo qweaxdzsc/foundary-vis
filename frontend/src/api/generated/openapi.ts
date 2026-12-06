@@ -540,6 +540,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/server-files/tensor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按维度映射切片多维数组
+         * @description 读取授权根内数组文件，按维度映射返回切片。
+         */
+        get: operations["tensor_file_api_server_files_tensor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visualizations": {
         parameters: {
             query?: never;
@@ -3717,6 +3737,52 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 返回一页表格（列名、行、总行数）与文本前256KiB；NPZ/PT列出数组成员。只读，不进入三维场景。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tensor_file_api_server_files_tensor_get: {
+        parameters: {
+            query: {
+                /** @description 可信上下文标识。 */
+                context_id: string;
+                /** @description 授权目录根标识。 */
+                root_id: string;
+                /** @description 授权根内的相对文件路径，后缀为npy/npz/pt/pth。 */
+                path: string;
+                /** @description NPZ或PT字典内的数组名；留空取第一个。 */
+                member?: string;
+                /** @description 作横轴的维度；留空取最后一维。 */
+                x?: number | null;
+                /** @description 作纵轴的维度；-1 表示只取一维曲线；留空取倒数第二维。 */
+                y?: number | null;
+                /** @description 逗号分隔的每一维固定下标，X/Y/小多图维被忽略。 */
+                index?: string;
+                /** @description 展开成小多图的维度，最多 16 幅。 */
+                facet?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回当前切片（按步长降采样的二维值，NaN/Inf 为 null）、切片与全局统计、全局直方图，以及可选的小多图。只读。 */
             200: {
                 headers: {
                     [name: string]: unknown;

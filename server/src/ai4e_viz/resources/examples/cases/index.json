@@ -1,0 +1,224 @@
+[
+ {
+  "id": "mesh-vtk-beam",
+  "name": "悬臂梁位移与应力（VTK 旧格式 · 六面体）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/cantilever_beam.vtk",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtu-block",
+  "name": "侧边受热方块四面体网格（VTU）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/heated_block_tets.vtu",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtp-sphere",
+  "name": "圆球表面压力系数（VTP）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/sphere_pressure.vtp",
+  "extras": []
+ },
+ {
+  "id": "mesh-vti-plume",
+  "name": "三维热羽流体数据（VTI）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/thermal_plume.vti",
+  "extras": []
+ },
+ {
+  "id": "mesh-vts-annulus",
+  "name": "环形通道曲线网格速度场（VTS）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/annulus_channel.vts",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtr-boundary",
+  "name": "边界层加密直线网格温度（VTR）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/boundary_layer.vtr",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtkhdf-plate",
+  "name": "带孔平板应力（VTKHDF）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/plate_with_hole.vtkhdf",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtkh5-fin",
+  "name": "翅片表面换热系数（VTKH5）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/cooling_fin.vtkh5",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtm-assembly",
+  "name": "多块装配：外壳与内芯（VTM）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/assembly.vtm",
+  "extras": [
+   "mesh/assembly"
+  ],
+  "blocks": [
+   {
+    "block": 0,
+    "name": "外壳"
+   },
+   {
+    "block": 1,
+    "name": "内芯"
+   }
+  ]
+ },
+ {
+  "id": "mesh-pvd-wave",
+  "name": "平板表面波高 5 个时间步（PVD）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/surface_wave.pvd",
+  "extras": [
+   "mesh/surface_wave"
+  ]
+ },
+ {
+  "id": "tensor-npy-temperature",
+  "name": "板面温度场 [36,64]（NPY · 2 维）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/plate_temperature_2d.npy",
+  "extras": []
+ },
+ {
+  "id": "tensor-npy-wake",
+  "name": "圆柱绕流 [时间,通道,Y,X] 含缺测（NPY · 4 维）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/cylinder_wake_4d.npy",
+  "extras": []
+ },
+ {
+  "id": "tensor-npy-ensemble",
+  "name": "集合预报 [成员,时间,层,Y,X]（NPY · 5 维）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/ensemble_forecast_5d.npy",
+  "extras": []
+ },
+ {
+  "id": "tensor-npz-flow",
+  "name": "流场多成员 u/v/p/坐标/残差（NPZ）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/flow_fields.npz",
+  "extras": []
+ },
+ {
+  "id": "tensor-pt-features",
+  "name": "卷积特征图 [4,16,24]（PT · 单张量）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/feature_maps.pt",
+  "extras": []
+ },
+ {
+  "id": "tensor-pth-weights",
+  "name": "模型权重字典 7 个张量（PTH）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/model_state_dict.pth",
+  "extras": []
+ },
+ {
+  "id": "table-csv-cases",
+  "name": "翼型工况与气动系数（CSV）",
+  "category": "table",
+  "view": "table",
+  "path": "table/airfoil_cases.csv",
+  "extras": []
+ },
+ {
+  "id": "table-tsv-materials",
+  "name": "材料属性表（TSV）",
+  "category": "table",
+  "view": "table",
+  "path": "table/materials.tsv",
+  "extras": []
+ },
+ {
+  "id": "table-txt-mesh",
+  "name": "网格无关性验证（TXT · 数字列）",
+  "category": "table",
+  "view": "table",
+  "path": "table/mesh_independence.txt",
+  "extras": []
+ },
+ {
+  "id": "table-dat-probes",
+  "name": "测点坐标与时均值（DAT）",
+  "category": "table",
+  "view": "table",
+  "path": "table/probe_points.dat",
+  "extras": []
+ },
+ {
+  "id": "chart-csv-training",
+  "name": "训练日志：损失与学习率（CSV）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/training_log.csv",
+  "extras": []
+ },
+ {
+  "id": "chart-tsv-lift",
+  "name": "升力系数随攻角变化（TSV）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/lift_polar.tsv",
+  "extras": []
+ },
+ {
+  "id": "chart-txt-probe",
+  "name": "测点压力时间历程（TXT）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/probe_pressure.txt",
+  "extras": []
+ },
+ {
+  "id": "chart-dat-residual",
+  "name": "求解器残差收敛（DAT）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/residual_history.dat",
+  "extras": []
+ },
+ {
+  "id": "text-txt-log",
+  "name": "求解器运行日志（TXT）",
+  "category": "text",
+  "view": "text",
+  "path": "text/solver_run.log.txt",
+  "extras": []
+ },
+ {
+  "id": "text-json-config",
+  "name": "作业配置（JSON）",
+  "category": "text",
+  "view": "text",
+  "path": "text/job_config.json",
+  "extras": []
+ }
+]

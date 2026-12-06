@@ -323,10 +323,11 @@ def test_examples_are_explicit_and_unknown_context_is_rejected(workspace):
     assert client.get('/api/examples',params={'context_id':'wrong'}).status_code==422
     assert client.get('/api/server-files',params={'context_id':'wrong'}).status_code==422
     examples=client.get('/api/examples',params={'context_id':context}).json()['items']
-    assert examples==[
-        {'id':'blunt-fin-flow','name':'三维翼片外流场（Blunt Fin）'},
-        {'id':'turbine-blade','name':'涡轮叶片'},
+    assert [(e['id'],e['name'],e['category']) for e in examples[:2]]==[
+        ('blunt-fin-flow','三维翼片外流场（Blunt Fin）','mesh'),
+        ('turbine-blade','涡轮叶片','mesh'),
     ]
+    assert {e['category'] for e in examples}=={'mesh','tensor','table','chart','text'}
     session=client.post('/api/phys/sessions',json={'context_id':context}).json()
     assert session['snapshot']['spec']['sources']==[]
     base='/api/phys/sessions/'+session['session_id']

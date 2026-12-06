@@ -21,6 +21,9 @@ export type RenderConnection=components['schemas']['RenderConnection'];
 export interface DirectoryPage {username:string|null;roots:{text:string;value:string}[];root_id:string;directory:string;items:{name:string;path:string;directory:boolean;kind?:'data'}[];offset:number;more:boolean}
 /** 数据文件一页：表格列与行、总行数、文本前段；NPZ/PT 带数组成员。 */
 export interface DataPreview {name:string;format:string;kind:'table'|'text';columns:string[];rows:(number|string|null)[][];total_rows:number;offset:number;text:string;truncated?:boolean;members?:{name:string;shape:number[];dtype:string}[];member?:string;shape?:number[];dtype?:string;note?:string}
+/** 张量切片：values 为 [Y 行][X 列] 降采样值（null 为缺测），stride 为 [X 步长, Y 步长]。 */
+export interface TensorStats {min:number|null;max:number|null;mean:number|null;std:number|null;missing:number;count:number}
+export interface TensorSlice {member:string;members:{name:string;shape:number[];dtype:string}[];shape:number[];dtype:string;x:number|null;y:number|null;facet:number|null;index:number[];values:(number|null)[][];stride:[number,number];slice_stats:TensorStats;global:TensorStats&{histogram:{edges:number[];counts:number[]};sampled:boolean};facets:{index:number;values:(number|null)[][];stride:[number,number];stats:TensorStats}[];note:string}
 export interface Asset {visualization_id:string;name:string;revision:number;content_hash:string;kind:string;spec?:Spec}
 export type ExportJob=components['schemas']['ExportJob'];
 export type PublicAsset=components['schemas']['PublicAsset'];

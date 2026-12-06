@@ -1,5 +1,7 @@
 /** 统一HTTP客户端；控制令牌永不进入浏览器，命令超时不盲目重放。 */
-import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, Asset, ExportJob, Spec,PublicAssetList,UploadedAssetList} from './types';
+import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, TensorSlice, Asset, ExportJob, Spec,PublicAssetList,UploadedAssetList} from './types';
+/** 内置案例：网格案例进三维场景（openExample），数据类案例带 root_id/path，用数据视图接口读取。 */
+export interface ExampleItem {id:string;name:string;category:'mesh'|'tensor'|'table'|'chart'|'text';category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text';format:string;size:number;root_id?:string;path?:string}
 export type Transport = (url:string, init?:RequestInit)=>Promise<Response>;
 export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport}
 /** 保留服务端状态与错误身份，界面可区分冲突、无权限和计算错误。 */
@@ -30,11 +32,12 @@ export function createVisClient(options:ClientOptions){
   files:(rootId='',directory='',offset=0,signal?:AbortSignal)=>request<DirectoryPage>(`/api/server-files?${new URLSearchParams({context_id:contextId,root_id:rootId,directory,offset:String(offset)})}`,{signal}),
   locateFile:(location:string,signal?:AbortSignal)=>request<{root_id:string;directory:string;selection:{root_id:string;path:string}|null}>(`/api/server-files/locate?${new URLSearchParams({context_id:contextId,location})}`,{signal}),
   filePreview:(item:{root_id:string;path:string;member?:string;offset?:number;limit?:number},signal?:AbortSignal)=>request<DataPreview>(`/api/server-files/preview?${new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',offset:String(item.offset||0),limit:String(item.limit||200)})}`,{signal}),
+  tensorSlice:(item:{root_id:string;path:string;member?:string;x?:number;y?:number;index?:number[];facet?:number|null},signal?:AbortSignal)=>{const query=new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',index:(item.index||[]).join(',')});if(item.x!==undefined)query.set('x',String(item.x));if(item.y!==undefined)query.set('y',String(item.y));if(item.facet!==undefined&&item.facet!==null)query.set('facet',String(item.facet));return request<TensorSlice>(`/api/server-files/tensor?${query}`,{signal});},
   openServerFile:(id:string,item:{root_id:string;path:string;block?:number})=>post<Snapshot>(sessionPath(id,'/files'),{context_id:contextId,...item}),
   upload:(files:File[],signal?:AbortSignal)=>{const body=new FormData();files.forEach(file=>body.append('files',file));return request<UploadedAssetList>('/api/artifacts',{method:'POST',body,signal});},
   artifacts:()=>request<PublicAssetList>('/api/artifacts'),
   appendAsset:(id:string,asset_id:string,member?:string)=>post<Snapshot>(sessionPath(id,'/sources'),{context_id:contextId,asset_id,...(member?{member}:{})}),
-  examples:()=>request<{items:{id:string;name:string}[]}>(`/api/examples?context_id=${encodeURIComponent(contextId)}`),
+  examples:()=>request<{items:ExampleItem[]}>(`/api/examples?context_id=${encodeURIComponent(contextId)}`),
   openExample:(id:string,example_id:string)=>post<Snapshot>(sessionPath(id,'/examples'),{context_id:contextId,example_id}),
   assets:()=>request<{items:Asset[]}>(`/api/visualizations?context_id=${encodeURIComponent(contextId)}`),
   asset:(id:string,revision?:number)=>request<Asset>(`/api/visualizations/${encodeURIComponent(id)}?context_id=${encodeURIComponent(contextId)}${revision===undefined?'':`&revision=${revision}`}`),
