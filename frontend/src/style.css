@@ -160,7 +160,16 @@
 .vis-tree-node>button:first-child:hover{color:var(--vis-ink)}
 .vis-tree-label{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere;font-size:12.5px;color:inherit}
 .vis-workbench button.vis-tree-delete{display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:3px;border:0;background:transparent;color:var(--vis-faint);flex-shrink:0;opacity:0}
-.vis-tree-node:hover>.vis-tree-delete,.vis-source>summary:hover>.vis-tree-delete,.vis-tree-delete:focus-visible{opacity:1}
+.vis-tree-node:hover>.vis-tree-delete,.vis-source>summary:hover>.vis-tree-delete,.vis-data-asset:hover>.vis-tree-delete,.vis-tree-delete:focus-visible{opacity:1}
+.vis-data-asset{display:flex;align-items:center;gap:2px;min-height:36px;margin:2px 0;padding-right:2px;border-radius:5px}
+.vis-data-asset:hover{background:var(--vis-hover)}
+.vis-data-asset.selected{background:var(--vis-selected);color:var(--vis-on-selected)}
+.vis-workbench button.vis-data-asset-select{display:flex;align-items:center;gap:7px;flex:1;min-width:0;border:0;background:transparent!important;padding:4px 4px 4px 16px;text-align:left;color:inherit}
+.vis-data-asset-select>svg{color:var(--vis-faint);flex-shrink:0}
+.vis-data-asset.selected .vis-data-asset-select>svg{color:var(--vis-accent)}
+.vis-data-asset-select>span{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.25;overflow-wrap:anywhere}
+.vis-data-asset-select>span>b{font-weight:600;font-size:13px;color:inherit}
+.vis-data-asset-select>span>small{font-weight:400;font-size:11px;color:var(--vis-faint);font-family:var(--vis-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vis-workbench button.vis-tree-delete:hover{color:var(--vis-danger);background:var(--vis-danger-soft)}
 .vis-action-list{padding:8px;gap:2px}
 .vis-action-list>button{display:flex;align-items:center;gap:9px;border:0;background:transparent;padding:8px 10px;text-align:left}
