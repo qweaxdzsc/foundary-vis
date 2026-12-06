@@ -86,7 +86,7 @@ export function AllFeatures({groups,pins=[],onPin,onResetPins,customized=false}:
  const current=runnable[Math.min(cursor,runnable.length-1)];
  const run=(item:FeatureItem)=>{setOpen(false);item.run();};
  return <div className="vis-all-features" ref={box}>
-  <button type="button" className="vis-all-features-trigger" aria-expanded={open} aria-haspopup="dialog" title={`全部功能（${isMac?'⌘':'Ctrl+'}K）`} onClick={()=>{setOpen(value=>!value);setFilter('');setCursor(0);}}><LayoutGrid size={14} strokeWidth={1.7} aria-hidden="true"/><span>全部功能</span></button>
+  <button type="button" className="vis-all-features-trigger" aria-expanded={open} aria-haspopup="dialog" title={`全部功能（${isMac?'⌘':'Ctrl+'}K）`} onClick={()=>{setOpen(value=>!value);setFilter('');setCursor(0);}}><LayoutGrid size={15} strokeWidth={1.7} aria-hidden="true"/>全部功能<kbd className="vis-kbd">{isMac?'⌘':'Ctrl '}K</kbd><ChevronDown size={12} aria-hidden="true"/></button>
   {open&&<div className="vis-all-features-panel" role="dialog" aria-label="全部功能列表">
    <label className="vis-all-features-search"><Search size={14} aria-hidden="true"/><input ref={input} aria-label="搜索功能" placeholder="搜索功能…" value={filter} aria-activedescendant={current?`vis-feature-${current.label}`:undefined}
     onChange={event=>{setFilter(event.target.value);setCursor(0);}}

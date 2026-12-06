@@ -279,10 +279,11 @@ describe('宿主来源授权撤回',()=>{
   expect(host.querySelector('.vis-viewbar')).toBeNull();
   expect(host.querySelector('.vis-view-menu')).toBeNull();
   expect(host.querySelector('.vis-panel-toggles')).toBeNull();
-  // 顶栏左侧菜单组保留 4 项（文件、对象、导出、全部功能），右侧为视图控制（新建视图、布局、相机联动）。
-  const menuChildren=[...host.querySelector('.vis-topbar-menus')!.children].map(el=>el.className);
-  expect(menuChildren).toHaveLength(4);
-  expect(menuChildren[3]).toBe('vis-all-features');
+  // 顶栏左侧菜单组保留文件/对象/导出，全部功能紧跟分析工具（线段提取）右侧，最右侧为视图控制。
+  const topbarChildren=[...host.querySelector('.vis-topbar')!.children].map(el=>el.className);
+  expect(host.querySelector('.vis-topbar-menus')!.children).toHaveLength(3);
+  expect(topbarChildren.indexOf('vis-all-features')).toBeGreaterThan(topbarChildren.indexOf('vis-analysis-tools'));
+  expect(topbarChildren.indexOf('vis-all-features')).toBeLessThan(topbarChildren.indexOf('vis-topbar-views'));
   expect(host.querySelector('.vis-topbar-views .vis-new-view')).not.toBeNull();
   expect(host.querySelector('.vis-topbar-views .vis-layout-buttons')).not.toBeNull();
   expect(host.querySelector('.vis-topbar-views .vis-switch')).not.toBeNull();
