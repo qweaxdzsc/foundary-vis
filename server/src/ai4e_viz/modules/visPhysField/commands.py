@@ -226,6 +226,12 @@ def execute(scene, command):
         )
         if layer is None:
             layer = {"id": uuid4().hex, "input": identity, "view": view, "visible": True}
+            # 同一对象在其他窗口已有显示设置时照搬过来，新窗口只区分显隐，不退回默认颜色。
+            source = next((l for l in spec["layers"] if l["input"] == identity), None)
+            if source is not None:
+                for key in ("field", "color", "style", "helpers"):
+                    if key in source:
+                        layer[key] = deepcopy(source[key])
             spec["layers"].append(layer)
         for key in ("field", "color", "style", "visible", "helpers"):
             if key in command:

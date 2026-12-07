@@ -648,3 +648,25 @@ def test_geometry_signature_covers_implicit_structured_topology():
     assert geometry_signature(structured(3)) == geometry_signature(structured(3))
     assert geometry_signature(structured(3)) != geometry_signature(structured(4))
     assert geometry_signature(rectilinear([0, 1, 2])) != geometry_signature(rectilinear([0, 1, 5]))
+
+
+def test_new_view_layer_inherits_display_from_other_view(scene):
+    """对象在第二个窗口首次显示时沿用已有窗口的显示设置，之后两个窗口各改各的。"""
+    scene.command({"operation": "view_create", "view": 0})
+    create(scene, "slice", "slice", {"origin": [2, 0, 0], "normal": [1, 0, 0]})
+    assert [l["view"] for l in scene.spec["layers"] if l["input"] == "slice"] == [0]
+    black = {"color": [0, 0, 0], "opacity": 0.5}
+    scene.command({"operation": "display", "id": "slice", "view": 0, "style": black})
+    scene.command({"operation": "display", "id": "slice", "view": 1, "visible": True})
+
+    def layer(view):
+        return next(l for l in scene.spec["layers"] if l["input"] == "slice" and l["view"] == view)
+
+    assert layer(1)["visible"] is True and layer(1)["id"] != layer(0)["id"]
+    assert layer(1)["style"] == black
+    prop = scene.actors[layer(1)["id"]].GetProperty()
+    assert prop.GetColor() == (0, 0, 0) and prop.GetOpacity() == 0.5
+    scene.command(
+        {"operation": "display", "id": "slice", "view": 1, "style": {"color": [1, 0, 0]}}
+    )
+    assert layer(0)["style"] == black and layer(1)["style"] == {"color": [1, 0, 0]}
