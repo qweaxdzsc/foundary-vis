@@ -317,11 +317,11 @@ describe('宿主来源授权撤回',()=>{
   await click('显示 a.csv');await click('显示 b.csv');
   expect(toast()).toBe('表格视图一次只显示一个文件，已把「a.csv」换成「b.csv」');
   expect(host.querySelectorAll('[aria-label="数据视图 b.csv"]')).toHaveLength(2);
-  // 左侧单行只显示文件名和紧凑类型，打开视图详情归右侧属性面板（b.csv 同时在原表、折线叠加、新表 3 个视图中显示）
+  // 左侧单行只显示文件名和紧凑类型，右侧属性精简显示来源与路径（b.csv 同时在原表、折线叠加、新表 3 个视图中显示）
   expect(host.querySelector('.vis-tree-scroll .vis-data-asset .vis-asset-type')?.textContent).toBe('表格');
   await act(async()=>(host.querySelectorAll('.vis-tree-scroll .vis-data-asset .vis-data-asset-select')[1] as HTMLElement).click());
-  expect(host.querySelector('.vis-asset-info')?.textContent).toContain('显示视图');
-  expect(host.querySelectorAll('.vis-meta-view-chip')).toHaveLength(3);
+  expect(host.querySelector('.vis-asset-info')?.textContent).toContain('b.csv');
+  expect(host.querySelectorAll('.vis-asset-info .vis-meta-row')).toHaveLength(2);
   // 最后一个三维视图也能关
   expect(button('关闭窗口0').disabled).toBe(false);
   await click('关闭窗口0');await click('关闭窗口1');
@@ -358,19 +358,17 @@ describe('宿主来源授权撤回',()=>{
   expect(rows.map(r=>r.querySelector('.vis-asset-type')?.textContent)).toEqual(['表格','文本']);
   expect(rows[0].textContent).not.toContain('run_spn525eeaz');
   expect(rows[0].textContent).not.toContain('outputs/Postprocess');
-  expect(host.querySelector('.vis-eye-target')?.textContent).toBe('小眼睛作用于：job_config.json');
-  // 点击左侧资产，右侧属性面板专门展示版本、作业、计算节点与来源路径
+  expect(host.querySelector('.vis-eye-target')?.textContent).toBe('当前显示作用于：job_config.json');
+  // 点击左侧资产，右侧属性面板精简展示版本、作业与路径（不重复堆砌）
   await act(async()=>(rows[0].querySelector('.vis-data-asset-select') as HTMLElement).click());
   const info=host.querySelector('.vis-asset-info')?.textContent||'';
-  expect(info).toContain('forces.csv');
   expect(info).toContain('v1');
   expect(info).toContain('run_spn525eeaz');
-  expect(info).toContain('Postprocess (尝试 001)');
   expect(info).toContain('v1-r2/run_spn525eeaz/outputs/Postprocess/attempts/001/logs/forces.csv');
   // 搜索框仍支持按作业 ID 过滤
   await edit('搜索对象树','run_spn525eeaz');
   expect(host.querySelectorAll('.vis-tree-scroll .vis-data-asset')).toHaveLength(2);
-  // 三维来源同样在左侧单行展示简短文件名 + 三维类型，并在右侧「来源」页签展示版本与作业
+  // 三维来源同样在左侧单行展示简短文件名 + 三维类型，并在右侧「来源」页签精简展示版本、作业与路径
   mocked.workspace.state.snapshot.spec.sources[0]={id:'source',name:'v2 / run_cae999 / flow.vti',origin:{kind:'job',version_id:'v2',job_id:'run_cae999',file_name:'flow.vti',relative_path:'v2-r1/run_cae999/outputs/Solve/attempts/001/flow.vti'},ref:{asset_id:'asset'}} as any;
   await edit('搜索对象树','');
   await act(async()=>mocked.force());
@@ -380,10 +378,9 @@ describe('宿主来源授权撤回',()=>{
   expect(sourceSummary.textContent).not.toContain('run_cae999');
   await act(async()=>sourceSummary.click());
   const sourceInfo=host.querySelector('.vis-asset-info')?.textContent||'';
-  expect(sourceInfo).toContain('flow.vti');
   expect(sourceInfo).toContain('v2');
   expect(sourceInfo).toContain('run_cae999');
-  expect(sourceInfo).toContain('Solve (尝试 001)');
+  expect(sourceInfo).toContain('v2-r1/run_cae999/outputs/Solve/attempts/001/flow.vti');
  });
  it('服务器对话框里选中数据文件时打开数据视图，不进三维场景',async()=>{client.filePreview=vi.fn(async()=>({name:'m.csv',format:'csv',offset:0,kind:'table',columns:['t','p'],rows:[[0,1]],total_rows:1,text:''}));await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'runs',path:'data/m.csv'}));await click('打开数据视图');expect(client.openServerFile).not.toHaveBeenCalled();expect(host.querySelector('[aria-label="数据视图 m.csv"]')).not.toBeNull();expect(host.querySelector('[aria-label="m.csv 表格"]')?.textContent).toContain('p');await click('关闭数据视图 m.csv');expect(host.querySelector('[aria-label="数据视图 m.csv"]')).toBeNull();});
  it('时间轴收起后留在底部可重新展开；左侧与视口栏去重；全部功能在文件菜单右侧且视图控制在顶栏右侧',async()=>{
