@@ -8,7 +8,7 @@ export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Tran
 export class VisError extends Error {constructor(message:string,public status:number,public code?:string,public requestId?:string){super(message);this.name='VisError';}}
 /** 登录与授权类错误代码换成用户能看懂的中文；原代码仍保留在 VisError.code 供排查。 */
 const AUTH_MESSAGES:Record<string,string|((status:number)=>string)>={
- vis_control_access_denied:status=>status===401?'你的账号已在其他地方登录，请刷新后重新登录':'你没有这个项目或任务的访问权限',
+ vis_control_access_denied:status=>status===401?'你的账号已在其他地方登录或登录已过期，请刷新后重新登录':'你没有这个项目或任务的访问权限',
  vis_login_required:'登录已失效，请刷新后重新登录',
  vis_csrf_required:'登录已失效，请刷新后重新登录',
  vis_context_expired_or_revoked:'可视化授权已过期，请刷新页面',
