@@ -342,3 +342,63 @@ def test_upload_pvd_folder_and_vtkhdf_temporal_validation(tmp_path, monkeypatch)
     finally:
         runtime.shutdown()
         app.state.runtime = previous
+
+
+def test_importing_shorter_transient_case_after_later_frame_or_delete_aligns_time(tmp_path):
+    """在较长瞬态案例停留在末尾帧（如 t=0.7）时再导入较短案例（0.0~0.5），或删空后重导，不应出现假缺帧。"""
+    import pytest
+
+    runtime, previous = Runtime(), app.state.runtime
+    app.state.runtime = runtime
+    try:
+        cid = runtime.register({
+            'username': 'tester',
+            'file_roots': {},
+            'sources': [],
+            'bindings': [],
+            'scope': {'project_id': 'p', 'task_id': 't', 'scope_id': 'p:t', 'root': str(tmp_path / 'saved'), 'writable': False},
+        })['context_id']
+        with TestClient(app) as client:
+            sid = client.post('/api/phys/sessions', json={'context_id': cid, 'renderer': 'local'}).json()['session_id']
+            base = f'/api/phys/sessions/{sid}'
+
+            # 1. 导入 8 帧圆柱绕流（0.0 ~ 0.7）并切到末尾帧 t=0.7
+            r1 = client.post(f'{base}/examples', json={'context_id': cid, 'example_id': 'transient-pvd-wake'})
+            assert r1.status_code == 200, r1.text
+            t_end = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'time', 'value': 0.7}})
+            assert t_end.status_code == 200, t_end.text
+            assert t_end.json()['spec']['time']['value'] == pytest.approx(0.7)
+
+            # 2. 此时导入 6 帧三维热传导（0.0 ~ 0.5）：自动对齐到共同有效时刻 t=0.5，两个来源均无缺帧且完整读出物理量
+            r2 = client.post(f'{base}/examples', json={'context_id': cid, 'example_id': 'transient-pvd-heat'})
+            assert r2.status_code == 200, r2.text
+            snap2 = r2.json()
+            assert snap2['missing'] == []
+            assert snap2['spec']['time']['value'] == pytest.approx(0.5)
+            heat_src = next(s for s in snap2['spec']['sources'] if '热传导' in s['name'])
+            assert any(f['name'] == 'temperature' for f in snap2['datasets'][heat_src['id']]['fields'])
+
+            # 3. 显式切到 t=0.7：较短的热传导案例仍如实报告缺帧，不做伪插值
+            t_miss = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'time', 'value': 0.7}})
+            assert t_miss.status_code == 200, t_miss.text
+            assert heat_src['id'] in t_miss.json()['missing']
+
+            # 4. 删掉所有来源后，残留的 t=0.7 被清空；再重新导入 6 帧热传导应从 t=0.0 正常加载且无缺帧
+            for s in list(snap2['spec']['sources']):
+                rm = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'source_remove', 'id': s['id'], 'cascade': True}})
+                assert rm.status_code == 200, rm.text
+            empty_snap = client.get(base, params={'context_id': cid}).json()['snapshot']
+            assert empty_snap['times'] == []
+            assert empty_snap['spec']['time'].get('value') is None
+
+            r3 = client.post(f'{base}/examples', json={'context_id': cid, 'example_id': 'transient-pvd-heat'})
+            assert r3.status_code == 200, r3.text
+            snap3 = r3.json()
+            assert snap3['missing'] == []
+            assert snap3['spec']['time']['value'] == pytest.approx(0.0)
+            assert any(f['name'] == 'temperature' for f in snap3['datasets'][snap3['spec']['sources'][0]['id']]['fields'])
+
+            client.delete(base, params={'context_id': cid})
+    finally:
+        runtime.shutdown()
+        app.state.runtime = previous

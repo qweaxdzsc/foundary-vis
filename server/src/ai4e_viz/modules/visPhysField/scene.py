@@ -116,7 +116,9 @@ class Scene:
                 for t in source_times(resolve_external(source, self.bindings, verify_all_dependencies=False))
             ]
         )
-        if declared_times and spec["time"].get("value") is None:
+        if not declared_times:
+            spec["time"].pop("value", None)
+        elif spec["time"].get("value") is None:
             spec["time"]["value"] = declared_times[0]
         for source in spec["sources"]:
             try:
@@ -423,6 +425,29 @@ class Scene:
             self.geometries.clear()
         if not spec["sources"]:
             self.times = []
+            spec.setdefault("time", {}).pop("value", None)
+        elif any(source["id"] in affected for source in self.spec["sources"]):
+            from ai4e_viz.modules.dataAssets import resolve_external
+            from ai4e_viz.modules.visDatasets import source_times
+
+            remaining: list[float] = []
+            for source in spec["sources"]:
+                for value in source_times(resolve_external(source, self.bindings, verify_all_dependencies=False)):
+                    remaining.append(value)
+            merged: list[float] = []
+            for value in sorted(remaining):
+                if merged and math.isclose(value, merged[-1], rel_tol=1e-6, abs_tol=1e-9):
+                    continue
+                merged.append(value)
+            self.times = merged
+            current_time = spec.setdefault("time", {}).get("value")
+            if not self.times:
+                spec["time"].pop("value", None)
+            elif current_time is not None and not any(
+                math.isclose(float(current_time), t, rel_tol=1e-6, abs_tol=1e-9) for t in self.times
+            ):
+                spec["time"]["value"] = min(self.times, key=lambda t: abs(t - float(current_time)))
+                return self.apply(spec)
         self.spec = spec
         from .rendering import arrange_legends
 
@@ -857,12 +882,50 @@ class Scene:
         if operation == "append_sources":
             before = self.bindings
             spec = self.snapshot()["spec"]
-            # 空工作区的占位相机不代表文件视角，首次打开后应适合真实网格。
-            if not spec['sources']:
+            had_sources = bool(spec["sources"])
+            # 空工作区的占位相机与旧时间步不代表新文件视角，首次打开后应重置到新网格及其首帧。
+            if not had_sources:
                 for view in spec['views']:
                     view.pop('camera', None)
+                spec.setdefault("time", {}).pop("value", None)
             self.bindings = before + command["bindings"]
             try:
+                # 已有瞬态来源且当前时刻超出新导入瞬态案例时间范围时，优先对齐到共同有效时刻，避免新导入对象立刻报缺帧。
+                current_time = spec.setdefault("time", {}).get("value")
+                if had_sources and current_time is not None:
+                    from ai4e_viz.modules.dataAssets import resolve_external
+                    from ai4e_viz.modules.visDatasets import source_times
+
+                    existing_times = [
+                        t
+                        for existing in spec["sources"]
+                        for t in source_times(resolve_external(existing, self.bindings, verify_all_dependencies=False))
+                    ]
+                    new_temporal = [
+                        ts
+                        for source in command["sources"]
+                        if (ts := source_times(resolve_external(source, self.bindings, verify_all_dependencies=False)))
+                    ]
+                    if new_temporal and any(
+                        not any(math.isclose(float(current_time), t, rel_tol=1e-6, abs_tol=1e-9) for t in ts)
+                        for ts in new_temporal
+                    ):
+                        # 取所有新导入瞬态来源的共同可用时刻（优先与既有来源交集），再选离当前时刻最近的一帧。
+                        common_new = [
+                            t
+                            for t in new_temporal[0]
+                            if all(
+                                any(math.isclose(t, other, rel_tol=1e-6, abs_tol=1e-9) for other in ts)
+                                for ts in new_temporal[1:]
+                            )
+                        ] or new_temporal[0]
+                        shared = [
+                            t
+                            for t in common_new
+                            if any(math.isclose(t, other, rel_tol=1e-6, abs_tol=1e-9) for other in existing_times)
+                        ]
+                        candidates = shared or common_new
+                        spec["time"]["value"] = min(candidates, key=lambda t: abs(t - float(current_time)))
                 # 网格进第一个三维视图；视图都关掉了就新建一个，资产不会因此丢失。
                 target = next((v["id"] for v in spec["views"] if v.get("type", "render") == "render"), None)
                 if target is None:

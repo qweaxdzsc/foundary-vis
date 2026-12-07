@@ -327,7 +327,7 @@ def test_examples_are_explicit_and_unknown_context_is_rejected(workspace):
         ('blunt-fin-flow','三维翼片外流场（Blunt Fin）','mesh'),
         ('turbine-blade','涡轮叶片','mesh'),
     ]
-    assert {e['category'] for e in examples}=={'mesh','tensor','table','chart','text'}
+    assert {e['category'] for e in examples}=={'mesh','transient','tensor','table','chart','text'}
     session=client.post('/api/phys/sessions',json={'context_id':context}).json()
     assert session['snapshot']['spec']['sources']==[]
     base='/api/phys/sessions/'+session['session_id']
