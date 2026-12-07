@@ -187,6 +187,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出支持的文件格式
+         * @description 格式配置不含路径或权限，只读公开。
+         */
+        get: operations["formats_api_formats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -216,9 +236,29 @@ export interface paths {
         };
         /**
          * 列出授权任务的作业产物
-         * @description 列出当前任务的作业产物：宿主模式现场读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。
+         * @description 列出当前任务的作业产物：宿主模式现场按需读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。
          */
         get: operations["list_job_results_api_job_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/job-results/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出授权任务的作业产物轻量摘要
+         * @description 按版本与作业返回支持文件总数及格式大类计数，供红点计数与首屏懒加载使用。
+         */
+        get: operations["list_job_results_summary_api_job_results_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2678,6 +2718,12 @@ export interface components {
          */
         ViewCreateCommand: {
             /**
+             * Blank
+             * @description 为真时新建空白视图，不复制已有显示；没有任何视图时总是空白。
+             * @default false
+             */
+            blank: boolean;
+            /**
              * Direction
              * @description 相机标准方向、窗口分割方向或播放方向，取值见当前操作枚举。
              */
@@ -2696,7 +2742,7 @@ export interface components {
              * View
              * @description 业务视图编号；显隐及视图设置只作用于指定窗口。
              */
-            view: number;
+            view?: number | null;
             /**
              * View Type
              * @description 新窗口类型：render三维渲染，line_chart折线图。
@@ -3069,7 +3115,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 返回可显式导入的案例标识和名称；不会自动加载案例。 */
+            /** @description 按大类（三维网格、张量、二维表格、折线图、文本）返回案例标识、名称、类别、打开方式view、后缀与字节数；数据类案例另给root_id与path，用数据视图接口读取。不会自动加载案例。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3085,6 +3131,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    formats_api_formats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按 resources/formats.json 返回大类：标识、名称、图标、打开视图 view、界面说明 opens 与后缀。作业扫描、文件浏览、案例清单和宿主作业导入弹窗共用这一份。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -3110,6 +3176,41 @@ export interface operations {
         };
     };
     list_job_results_api_job_results_get: {
+        parameters: {
+            query: {
+                context_id: string;
+                /** @description 按版本过滤（可重复传多个）；留空返回全部版本 */
+                version_id?: string[] | null;
+                /** @description 按作业过滤（可重复传多个）；留空返回全部作业 */
+                job_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_job_results_summary_api_job_results_summary_get: {
         parameters: {
             query: {
                 context_id: string;
@@ -3719,9 +3820,9 @@ export interface operations {
             query: {
                 /** @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。 */
                 context_id: string;
-                /** @description 授权目录根标识。 */
+                /** @description 授权目录根标识；_examples 为随包只读的内置案例根，只能打开案例清单里的文件。 */
                 root_id: string;
-                /** @description 授权根内的相对文件路径，后缀为csv/tsv/txt/dat/npy/npz/pt/pth。 */
+                /** @description 授权根内的相对文件路径，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。 */
                 path: string;
                 /** @description NPZ或PT字典内的数组名；留空取第一个。 */
                 member?: string;
@@ -3761,7 +3862,7 @@ export interface operations {
             query: {
                 /** @description 可信上下文标识。 */
                 context_id: string;
-                /** @description 授权目录根标识。 */
+                /** @description 授权目录根标识；_examples 为随包只读的内置案例根。 */
                 root_id: string;
                 /** @description 授权根内的相对文件路径，后缀为npy/npz/pt/pth。 */
                 path: string;

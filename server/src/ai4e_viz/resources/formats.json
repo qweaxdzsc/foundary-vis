@@ -1,0 +1,45 @@
+{
+  "_说明": "VIS 支持的文件格式唯一来源。作业扫描、服务器文件浏览、案例清单和 Studio 作业导入弹窗都读这份配置。categories 的顺序就是界面顺序；一个后缀可属于多个大类，默认打开方式取它最先出现的大类。view 是打开时用的视图：mesh 三维视口、tensor 张量视图、table 表格视图、chart 折线视图、text 文本视图。每个“大类+后缀”都必须有对应案例（resources/examples），由 server/tests/test_formats.py 检查。",
+  "categories": [
+    {
+      "id": "mesh",
+      "label": "三维网格",
+      "icon": "box",
+      "view": "mesh",
+      "opens": "三维视口",
+      "suffixes": [".vtk", ".vtu", ".vtp", ".vti", ".vts", ".vtr", ".vtkhdf", ".vtkh5", ".vtm", ".pvd"]
+    },
+    {
+      "id": "tensor",
+      "label": "张量",
+      "icon": "boxes",
+      "view": "tensor",
+      "opens": "张量视图",
+      "suffixes": [".npy", ".npz", ".pt", ".pth"]
+    },
+    {
+      "id": "table",
+      "label": "二维表格",
+      "icon": "table",
+      "view": "table",
+      "opens": "表格视图",
+      "suffixes": [".csv", ".tsv", ".txt", ".dat"]
+    },
+    {
+      "id": "chart",
+      "label": "折线图",
+      "icon": "chart-line",
+      "view": "chart",
+      "opens": "折线视图",
+      "suffixes": [".csv", ".tsv", ".txt", ".dat"]
+    },
+    {
+      "id": "text",
+      "label": "文本",
+      "icon": "file-text",
+      "view": "text",
+      "opens": "文本视图",
+      "suffixes": [".txt", ".json"]
+    }
+  ]
+}

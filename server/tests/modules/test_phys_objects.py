@@ -670,3 +670,29 @@ def test_new_view_layer_inherits_display_from_other_view(scene):
         {"operation": "display", "id": "slice", "view": 1, "style": {"color": [1, 0, 0]}}
     )
     assert layer(0)["style"] == black and layer(1)["style"] == {"color": [1, 0, 0]}
+
+
+def test_views_can_all_close_and_blank_views_start_empty(scene):
+    """视图与资产分离：关掉全部视图不丢来源；空白视图不复制显示；无视图时导入网格自动建三维视图。"""
+    binding = scene.bindings[0]
+    source = deepcopy(scene.spec["sources"][0])
+    scene.command({"operation": "view_create", "view": 0, "blank": True, "direction": "horizontal"})
+    blank = scene.spec["views"][-1]["id"]
+    assert not [layer for layer in scene.spec["layers"] if layer["view"] == blank]
+    scene.command({"operation": "display", "id": "base-s", "view": blank, "visible": True})
+    assert any(layer["view"] == blank and layer["visible"] for layer in scene.spec["layers"])
+    for view in [v["id"] for v in scene.spec["views"]]:
+        scene.command({"operation": "view_close", "view": view})
+    assert scene.spec["views"] == [] and scene.spec["layout"] is None and scene.renderers == []
+    assert [s["id"] for s in scene.spec["sources"]] == ["s"]
+    with pytest.raises(ValueError, match="no_view"):
+        scene.command({"operation": "camera", "view": 0})
+    scene.command({"operation": "view_create", "view_type": "render"})
+    assert [v["id"] for v in scene.spec["views"]] == [0] and scene.spec["layout"] == {"view": 0}
+    assert not [layer for layer in scene.spec["layers"] if layer["view"] == 0]
+    scene.command({"operation": "view_close", "view": 0})
+    scene.command({"operation": "source_remove", "id": "s", "cascade": True})
+    scene.command({"operation": "append_sources", "sources": [source], "bindings": []})
+    assert [v["type"] for v in scene.spec["views"]] == ["render"]
+    assert any(layer["input"] == "base-s" and layer["visible"] for layer in scene.spec["layers"])
+    assert len(scene.renderers) == 1 and binding["path"]

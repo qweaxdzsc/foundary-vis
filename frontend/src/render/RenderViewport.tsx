@@ -14,7 +14,7 @@ import type {CaptureSource} from './capture';
 import {worldRay,hitPlaneHandle} from './interaction';
 import {remoteGesture} from './gestures';
 import {arrayBufferBytes,reconcileFullState,restoreMarkerCameras,followMarkerCameras,bindMarkerLabels} from './synchronization';
-import {openRenderConnection} from './connection';
+import {openRenderConnection,renderErrorText} from './connection';
 import {CameraLinks,latestCameraDelivery,cameraSignature} from './cameraLink';
 export interface RenderViewportProps {client:VisClient;sessionId:string;cameraLinks?:CameraLinks;view:View;mode:ViewMode;revision:number;presentationRevision?:number;interactionMode?:string;onCamera:(camera:Camera)=>void;onPick?:(value:Data)=>void;onReady?:()=>void;onError?:(message:string)=>void;planeWidget?:Data;planeDragOwner?:string;onPlaneDrag?:(handle:string,start:number[][],end:number[][])=>Promise<void>;onPlaneHover?:(handle:string|null)=>void;onDraggingChange?:(value:boolean)=>void;onCaptureSource?:(value:CaptureSource|null)=>void}
 /** vtk.js相机声明与服务端生成模型一致，两种渲染模式共用。 */
@@ -45,7 +45,7 @@ export function RenderViewport(props:RenderViewportProps){
   invalidateCameraGesture();
   /** 已卸载时新完成的异步装配立即释放，绝不落入无主资源。 */
   function own(release:()=>void){let released=false;const once=()=>{if(!released){released=true;release();}};if(disposed)once();else releases.push(once);return once;}
-  function report(exception:unknown){if(!disposed){const message=exception instanceof Error?exception.message:String((exception as any)?.message||exception);setError(message);setStatus('failed');latest.current.onError?.(message);}}
+  function report(exception:unknown){if(!disposed){const message=renderErrorText(exception);setError(message);setStatus('failed');latest.current.onError?.(message);}}
   function markReady(){if(!disposed){setStatus('ready');if(!ready){ready=true;latest.current.onReady?.();}}}
   /** 工具栏/其他窗口的新意图在请求完成前即使尚未回写props，也先使旧相机回读失效。 */
   const outsideIntent=(event:Event)=>{if(event.target instanceof Node&&!node.current?.parentElement?.contains(event.target))invalidateCameraGesture();};

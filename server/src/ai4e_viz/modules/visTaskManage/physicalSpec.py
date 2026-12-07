@@ -28,7 +28,9 @@ def balanced_layout(ids):
 
 
 def layout_rectangles(layout, bounds=(0.0, 0.0, 1.0, 1.0)):
-    """布局从上到下/从左到右分割，返回 VTK 左下坐标矩形。"""
+    """布局从上到下/从左到右分割，返回 VTK 左下坐标矩形；没有视图时布局为空。"""
+    if not layout:
+        return {}
     if "view" in layout:
         return {layout["view"]: bounds}
     direction, ratio = layout.get("direction"), layout.get("ratio", 0.5)
@@ -97,7 +99,8 @@ def normalize_physical_spec(value):
     if version not in (1, 2):
         raise ValueError("unsupported_visualization_schema")
     views = spec.setdefault("views", [{"id": 0}])
-    if not 1 <= len(views) <= 4 or len({v["id"] for v in views}) != len(views):
+    # 视图可以全部关闭：资产仍留在 sources 里，用户随时新建视图再显示。
+    if not 0 <= len(views) <= 4 or len({v["id"] for v in views}) != len(views):
         raise ValueError("invalid_view_count_or_identity")
     for v in views:
         if v.get('renderer', spec.get('renderer', 'local')) not in ('local', 'remote'):
@@ -136,7 +139,8 @@ def normalize_physical_spec(value):
         spec["schema_version"] = 2
         spec["layout"] = balanced_layout([v["id"] for v in views])
         for layer in spec.get("layers", []):
-            layer.setdefault("view", views[0]["id"])
+            if views:
+                layer.setdefault("view", views[0]["id"])
         spec.setdefault("link_groups", [])
         spec.setdefault("time", {})
         pipeline = spec.setdefault("pipeline", [])
@@ -159,7 +163,9 @@ def normalize_physical_spec(value):
                     layer["input"] = identity
         spec.setdefault("probes", [])
     ids = [v["id"] for v in views]
-    if set(layout_rectangles(spec["layout"])) != set(ids):
+    if not ids:
+        spec["layout"] = None
+    if set(layout_rectangles(spec.get("layout"))) != set(ids):
         raise ValueError("layout_views_mismatch")
     available = {s["id"] for s in spec["sources"]}
     for node in spec.get("pipeline", []):

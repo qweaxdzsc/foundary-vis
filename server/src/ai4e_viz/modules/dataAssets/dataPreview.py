@@ -5,7 +5,7 @@ import io
 import math
 from pathlib import Path
 
-DATA_SUFFIXES = {'.csv', '.tsv', '.txt', '.dat', '.json', '.npy', '.npz', '.pt', '.pth'}
+from .formats import DATA_SUFFIXES  # 后缀由 resources/formats.json 决定
 TEXT_LIMIT = 256 * 1024
 MAX_ROWS = 10_000
 

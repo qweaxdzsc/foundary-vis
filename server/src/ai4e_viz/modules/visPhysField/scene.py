@@ -8,7 +8,7 @@ import vtk
 
 from ai4e_viz.modules.visDatasets import describe_physical, load_physical
 from ai4e_viz.modules.visEngine import apply_paraview_light_kit, entity, sync_shadow_camera_aspect
-from ai4e_viz.modules.visTaskManage import layout_rectangles, normalize_physical_spec, validate_file_spec
+from ai4e_viz.modules.visTaskManage import balanced_layout, layout_rectangles, normalize_physical_spec, validate_file_spec
 
 
 def default_spec(sources: list[dict]) -> dict:
@@ -89,11 +89,11 @@ class Scene:
         self.reconcile_lic_renderers(spec)
         if self.spec and self.spec.get("renderer", "local") != spec.get("renderer", "local"):
             raise ValueError("renderer_change_requires_new_session")
-        views = spec.get("views") or [{"id": 0}]
+        views = spec["views"] if "views" in spec else [{"id": 0}]
         spec["views"] = views
         spec.setdefault("time", {})
         view_indices = {v["id"]: i for i, v in enumerate(views)}
-        rectangles = layout_rectangles(spec["layout"])
+        rectangles = layout_rectangles(spec.get("layout"))
         if spec.get("renderer", "local") not in ("local", "remote"):
             raise ValueError("invalid_renderer")
         datasets, times, missing = {}, set(), []
@@ -195,7 +195,7 @@ class Scene:
                 continue
             if layer["input"] not in datasets:
                 raise ValueError("layer_input_missing")
-            view_id = layer.get("view", views[0]["id"])
+            view_id = layer.get("view", views[0]["id"] if views else None)
             if view_id not in view_indices:
                 raise ValueError("layer_view_missing")
             view = view_indices[view_id]
@@ -854,6 +854,16 @@ class Scene:
                     view.pop('camera', None)
             self.bindings = before + command["bindings"]
             try:
+                # 网格进第一个三维视图；视图都关掉了就新建一个，资产不会因此丢失。
+                target = next((v["id"] for v in spec["views"] if v.get("type", "render") == "render"), None)
+                if target is None:
+                    if len(spec["views"]) >= 4:
+                        raise ValueError("maximum_four_views")
+                    target = max((v["id"] for v in spec["views"]), default=-1) + 1
+                    spec["views"].append({"id": target, "name": f"RenderView{target + 1}", "type": "render"})
+                    spec["layout"] = balanced_layout([v["id"] for v in spec["views"]]) if spec.get("layout") else {"view": target}
+                    for probe in spec.get("probes", []):
+                        probe.setdefault("views", {})[str(target)] = {"visible": False}
                 for source in command["sources"]:
                     spec["sources"].append(source)
                     base = "base-" + source["id"]
@@ -870,7 +880,7 @@ class Scene:
                         {
                             "id": "layer-" + source["id"],
                             "input": base,
-                            "view": spec["views"][0]["id"],
+                            "view": target,
                             "visible": True,
                         }
                     )
@@ -941,6 +951,8 @@ class Scene:
             spec["time"]["value"] = float(command["value"])
             return self.apply(spec)
         if operation == "camera":
+            if not self.spec["views"]:
+                raise ValueError("no_view")
             renderer = self.renderers[
                 next(
                     i

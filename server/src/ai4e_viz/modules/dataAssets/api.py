@@ -37,7 +37,7 @@ def preview_file(request:Request, context_id:Annotated[str, Query(description='�
     return preview_data_file(file, member, offset, limit)
 
 
-TENSOR_SUFFIXES = {'.npy', '.npz', '.pt', '.pth'}
+from .formats import TENSOR_SUFFIXES  # noqa: E402
 
 
 def _dims(text: str, name: str):
@@ -55,6 +55,13 @@ def tensor_file(request:Request, context_id:Annotated[str, Query(description='�
     from .tensorSlice import tensor_slice
     _, file = server_path(request.app.state.runtime.context(context_id), root_id, path, suffixes=TENSOR_SUFFIXES)
     return tensor_slice(_read_arrays(file), member, x, y, _dims(index, 'index'), facet)
+
+
+@router.get('/api/formats', summary='列出支持的文件格式', response_description='按 resources/formats.json 返回大类：标识、名称、图标、打开视图 view、界面说明 opens 与后缀。作业扫描、文件浏览、案例清单和宿主作业导入弹窗共用这一份。')
+def formats():
+    """格式配置不含路径或权限，只读公开。"""
+    from .formats import public_formats
+    return public_formats()
 
 
 @router.get('/api/examples', summary='列出内置案例', response_description='按大类（三维网格、张量、二维表格、折线图、文本）返回案例标识、名称、类别、打开方式view、后缀与字节数；数据类案例另给root_id与path，用数据视图接口读取。不会自动加载案例。')

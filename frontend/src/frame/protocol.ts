@@ -20,6 +20,7 @@ export type FrameMessage=
  |{type:'vis:session-ready';sessionId:string}
  |{type:'vis:dirty';value:boolean}
  |{type:'vis:request-import'}
+ |{type:'vis:asset-count';count:number;limit:number}
  |{type:'vis:result';requestId:string;ok:true;value:unknown}
  |{type:'vis:result';requestId:string;ok:false;error:{message:string;status?:number}};
 /** 只认同源、来自预期窗口的消息；其他来源一律丢弃。 */
@@ -43,6 +44,7 @@ export function isFrameMessage(value:unknown):value is FrameMessage{
   case 'vis:session-ready':return typeof value.sessionId==='string';
   case 'vis:dirty':return typeof value.value==='boolean';
   case 'vis:request-import':return true;
+  case 'vis:asset-count':return typeof value.count==='number'&&Number.isInteger(value.count)&&value.count>=0&&typeof value.limit==='number'&&Number.isInteger(value.limit)&&value.limit>0;
   case 'vis:result':return typeof value.requestId==='string'&&(value.ok===true||(value.ok===false&&isObject(value.error)&&typeof value.error.message==='string'));
   default:return false;
  }

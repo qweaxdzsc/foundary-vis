@@ -1,6 +1,8 @@
 /** 统一HTTP客户端；控制令牌永不进入浏览器，命令超时不盲目重放。 */
 import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, TensorSlice, Asset, ExportJob, Spec,PublicAssetList,UploadedAssetList} from './types';
 /** 内置案例：网格案例进三维场景（openExample），数据类案例带 root_id/path，用数据视图接口读取。 */
+/** resources/formats.json 的一个大类：界面顺序、名称、图标、打开视图与后缀都以它为准。 */
+export interface FormatCategory {id:string;label:string;icon:string;view:'mesh'|'tensor'|'table'|'chart'|'text';opens:string;suffixes:string[]}
 export interface ExampleItem {id:string;name:string;category:'mesh'|'tensor'|'table'|'chart'|'text';category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text';format:string;size:number;root_id?:string;path?:string}
 export type Transport = (url:string, init?:RequestInit)=>Promise<Response>;
 export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport}
@@ -50,6 +52,7 @@ export function createVisClient(options:ClientOptions){
   artifacts:()=>request<PublicAssetList>('/api/artifacts'),
   appendAsset:(id:string,asset_id:string,member?:string)=>post<Snapshot>(sessionPath(id,'/sources'),{context_id:contextId,asset_id,...(member?{member}:{})}),
   examples:()=>request<{items:ExampleItem[]}>(`/api/examples?context_id=${encodeURIComponent(contextId)}`),
+  formats:()=>request<{categories:FormatCategory[];limits?:{max_session_assets:number;auto_open_windows:number}}>('/api/formats'),
   openExample:(id:string,example_id:string)=>post<Snapshot>(sessionPath(id,'/examples'),{context_id:contextId,example_id}),
   assets:()=>request<{items:Asset[]}>(`/api/visualizations?context_id=${encodeURIComponent(contextId)}`),
   asset:(id:string,revision?:number)=>request<Asset>(`/api/visualizations/${encodeURIComponent(id)}?context_id=${encodeURIComponent(contextId)}${revision===undefined?'':`&revision=${revision}`}`),

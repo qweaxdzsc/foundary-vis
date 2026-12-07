@@ -128,18 +128,22 @@ def test_task_directory_scan_turns_finished_job_into_importable_results(tmp_path
             assert result.status_code == 200, result.text
             assert len(result.json()['snapshot']['spec']['sources']) == 1
             assert result.json()['snapshot']['spec']['sources'][0]['name'] == 'v1 / job-1 / fields.vti'
+            assert result.json()['snapshot']['spec']['sources'][0]['origin'] == {
+                'kind': 'job', 'version_id': 'v1', 'job_id': 'job-1',
+                'file_name': 'fields.vti', 'relative_path': row['relative_path'],
+            }
     finally:
         runtime.shutdown()
         app.state.runtime = previous
 
 
-def test_structured_grid_job_imports_without_selection_limit(tmp_path, monkeypatch):
-    """Compute 常见的旧格式结构网格可导入；一次选择超过 100 个产物也不被拒绝。"""
+def test_structured_grid_job_imports_respect_configurable_session_limit(tmp_path, monkeypatch):
+    """Compute 常见的旧格式结构网格可导入；默认受单会话 20 个资产上限保护，提高配置后允许导入。"""
     from ai4e_viz.modules.dataAssets.access import task_policy
 
     runs = tmp_path / 'runs'
     attempt = runs / 'p/t/v2-r1/job-1/outputs/Execute_CAE/attempts/001/cae'
-    for case in range(101):
+    for case in range(25):
         folder = attempt / f'case-{case:03d}'
         folder.mkdir(parents=True)
         grid = vtk.vtkStructuredGrid()
@@ -157,6 +161,7 @@ def test_structured_grid_job_imports_without_selection_limit(tmp_path, monkeypat
     (runs / 'p/t/v2-r1/job-1/run_report.json').write_text('{"ok":true}')
     monkeypatch.setenv('AI4E_VIS_RUNS_ROOT', str(runs))
     monkeypatch.delenv('AI4E_VIS_WORK_ROOT', raising=False)
+    monkeypatch.delenv('AI4E_VIZ_MAX_SESSION_ASSETS', raising=False)
 
     policy = task_policy({'project_id':'p','task_id':'t'})
     runtime = Runtime()
@@ -167,13 +172,67 @@ def test_structured_grid_job_imports_without_selection_limit(tmp_path, monkeypat
             'file_roots':policy['file_roots'], 'job_root':policy['job_root'], 'job_results':[],
             'scope':{'project_id':'p','task_id':'t','scope_id':'p:t','root':str(tmp_path/'saved'),'writable':True}})['context_id']
         with TestClient(app) as client:
+            assert client.get('/api/formats').json()['limits'] == {'max_session_assets': 20, 'auto_open_windows': 4}
             listed = client.get('/api/job-results', params={'context_id':cid}).json()['items']
-            assert len(listed) == 101
+            assert len(listed) == 25
             sid = client.post('/api/phys/sessions', json={'context_id':cid,'renderer':'local'}).json()['session_id']
+            # 默认上限 20：超过 20 个拒绝
+            rejected = client.post(f'/api/phys/sessions/{sid}/job-imports', json={
+                'context_id':cid,'request_id':'too-many','artifact_ids':[row['artifact_id'] for row in listed[:21]]})
+            assert rejected.status_code == 422
+            assert '20' in rejected.json()['detail']
+            # 调高环境变量上限后允许顺序导入
+            monkeypatch.setenv('AI4E_VIZ_MAX_SESSION_ASSETS', '30')
             result = client.post(f'/api/phys/sessions/{sid}/job-imports', json={
                 'context_id':cid,'request_id':'all','artifact_ids':[row['artifact_id'] for row in listed]})
             assert result.status_code == 200, result.text
-            assert len(result.json()['snapshot']['spec']['sources']) == 101
+            assert len(result.json()['snapshot']['spec']['sources']) == 25
+    finally:
+        runtime.shutdown()
+        app.state.runtime = previous
+
+
+def test_job_results_summary_and_lazy_version_filter(tmp_path, monkeypatch):
+    """按版本过滤仅扫描目标版本目录不触碰无关版本；摘要接口返回版本与作业级计数。"""
+    from ai4e_viz.modules.dataAssets import jobResults
+    from ai4e_viz.modules.dataAssets.access import task_policy
+
+    runs = tmp_path / 'runs'
+    v1_out = runs / 'p/t/v1-r1/job-a/outputs/Post/attempts/1'
+    v2_out = runs / 'p/t/v2-r1/job-b/outputs/Solve/attempts/1'
+    v1_out.mkdir(parents=True)
+    v2_out.mkdir(parents=True)
+    (v1_out / 'monitor.csv').write_text('t,v\n0,1\n')
+    (v1_out / 'notes.txt').write_text('ok\n')
+    (v1_out / 'ignored.ckpt').write_text('skip')
+    (v2_out / 'mesh.vtk').write_text('# vtk')
+    (runs / 'p/t/v1-r1/job-a/run_report.json').write_text('{"ok":true}')
+    (runs / 'p/t/v2-r1/job-b/run_report.json').write_text('{"ok":true}')
+    monkeypatch.setenv('AI4E_VIS_RUNS_ROOT', str(runs))
+    monkeypatch.delenv('AI4E_VIS_WORK_ROOT', raising=False)
+
+    policy = task_policy({'project_id':'p','task_id':'t'})
+    runtime = Runtime()
+    previous = app.state.runtime
+    app.state.runtime = runtime
+    try:
+        cid = runtime.register({'username':'tester','sources':[], 'bindings':[],
+            'file_roots':policy['file_roots'], 'job_root':policy['job_root'], 'job_results':[],
+            'scope':{'project_id':'p','task_id':'t','scope_id':'p:t','root':str(tmp_path/'saved'),'writable':True}})['context_id']
+        scanned = []
+        original = jobResults._job_files
+        monkeypatch.setattr(jobResults, '_job_files', lambda path: scanned.append(Path(path).name) or original(path))
+        with TestClient(app) as client:
+            # 仅请求 v1：不应扫描 v2 下的 job-b
+            v1_items = client.get('/api/job-results', params=[('context_id', cid), ('version_id', 'v1')]).json()['items']
+            assert {r['name'] for r in v1_items} == {'monitor.csv', 'notes.txt'}
+            assert scanned == ['job-a']
+            # 请求轻量摘要：返回两版本计数且不带文件明细列表
+            summary = client.get('/api/job-results/summary', params={'context_id': cid}).json()
+            assert summary['total_files'] == 3
+            assert [(v['version_id'], v['file_count']) for v in summary['versions']] == [('v1', 2), ('v2', 1)]
+            assert summary['versions'][0]['jobs'][0]['category_counts']['table'] == 2
+            assert summary['versions'][1]['jobs'][0]['category_counts'] == {'mesh': 1}
     finally:
         runtime.shutdown()
         app.state.runtime = previous

@@ -106,9 +106,10 @@ export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:win
  const controllerReady=useCallback((value:VisWorkbenchController|null)=>{controller.current=value;},[]);
  const sessionReady=useCallback((sessionId:string)=>linkRef.current?.send({type:'vis:session-ready',sessionId}),[]);
  const dirtyChange=useCallback((value:boolean)=>linkRef.current?.send({type:'vis:dirty',value}),[]);
+ const assetCountChange=useCallback((count:number,limit:number)=>linkRef.current?.send({type:'vis:asset-count',count,limit}),[]);
  if(error)return <main className="vis-frame-message" role="alert">{error}</main>;
  if(!client)return <main className="vis-frame-message" aria-busy="true">正在连接 VIS…</main>;
  return <VisWorkbench key={epoch} client={client} session={{ownership:'owned'}} embedded visible={visible} theme={theme} fileBrowserAssetsUrl={assetsUrl}
   onJobImport={link?()=>linkRef.current?.send({type:'vis:request-import'}):undefined} jobImportLabel={labels.jobImport} jobImportCount={importCount}
-  onControllerReady={controllerReady} onSessionReady={sessionReady} onDirtyChange={dirtyChange}/>;
+  onControllerReady={controllerReady} onSessionReady={sessionReady} onDirtyChange={dirtyChange} onAssetCountChange={assetCountChange}/>;
 }

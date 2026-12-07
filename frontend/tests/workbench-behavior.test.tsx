@@ -21,7 +21,7 @@ async function check(name:string,value:boolean){await act(async()=>{const input=
 /** 通过原生控件事件编辑，真实React处理状态而非直接修改内部草稿。 */
 async function edit(name:string,value:string){await act(async()=>{const input=control(name);Object.getOwnPropertyDescriptor(input.tagName==='SELECT'?HTMLSelectElement.prototype:input.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new Event(input.tagName==='SELECT'?'change':'input',{bubbles:true}));});}
 async function menu(name:string){await click(name);}
-beforeEach(async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;mocked.selection=[];mocked.viewportProps={};intents=[];host=document.createElement('div');document.body.append(host);root=createRoot(host);client={capabilities:vi.fn(async()=>({})),query:vi.fn(async(_id:string,q:any)=>({range:q.field?.name==='pressure'?[20,144]:[0,12]})),assets:vi.fn(async()=>({items:[]})),examples:vi.fn(async()=>({items:[]})),artifacts:vi.fn(async()=>({items:[]})),openServerFile:vi.fn(async()=>({})),upload:vi.fn(async()=>({items:[{artifact_id:'mesh-uploaded',artifact:{id:'mesh-uploaded',name:'真实上传.vtk',files:[]}}]})),appendAsset:vi.fn(async()=>({})),command:vi.fn(async()=>({})),save:vi.fn()};mocked.workspace={id:'s',state:snapshot(),status:'ready',busy:false,error:'',setError:(message:string)=>{mocked.workspace.error=message;mocked.force();},refresh:vi.fn(async()=>mocked.workspace.state),whenIdle:async()=>{},run:async(action:()=>Promise<any>)=>action(),command:vi.fn(async(body:any,_revision?:boolean,onReceipt?:(receipt:any,previous:any)=>void)=>{const previous=structuredClone(mocked.workspace.state);intents.push(structuredClone(body));const spec=mocked.workspace.state.snapshot.spec;if(body.operation==='object_create'){spec.pipeline.push({id:body.id,input:body.input,type:body.type,name:body.name,parameters:structuredClone(body.parameters)});}if(body.operation==='object_update'){const node=spec.pipeline.find((item:any)=>item.id===body.id);if(node)node.parameters=body.parameters;}const display=body.operation==='display'?body:body.display;if(display){const layer=spec.layers.find((item:any)=>item.input===body.id&&item.view===body.view);if(layer)for(const key of ['field','color','style','helpers'])if(key in display)layer[key]=structuredClone(display[key]);}mocked.workspace.state={...mocked.workspace.state,scene_revision:mocked.workspace.state.scene_revision+(['preview_update','preview_clear','visibility','presentation_update'].includes(body.operation)?0:1)};if(display?.style?.mode==='surface_lic')spec.views.find((view:any)=>view.id===body.view).renderer='remote';mocked.force();onReceipt?.(mocked.workspace.state,previous);return body.operation==='preview_update'?{}:null;})};await act(async()=>root.render(<VisWorkbench client={client}/>));});
+beforeEach(async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;mocked.selection=[];mocked.viewportProps={};intents=[];host=document.createElement('div');document.body.append(host);root=createRoot(host);client={capabilities:vi.fn(async()=>({})),query:vi.fn(async(_id:string,q:any)=>({range:q.field?.name==='pressure'?[20,144]:[0,12]})),assets:vi.fn(async()=>({items:[]})),examples:vi.fn(async()=>({items:[]})),formats:vi.fn(async()=>({categories:[{"id":"mesh","label":"三维网格","icon":"box","view":"mesh","opens":"三维视口","suffixes":[".vtk",".vtu",".vtp",".vti",".vts",".vtr",".vtkhdf",".vtkh5",".vtm",".pvd"]},{"id":"tensor","label":"张量","icon":"boxes","view":"tensor","opens":"张量视图","suffixes":[".npy",".npz",".pt",".pth"]},{"id":"table","label":"二维表格","icon":"table","view":"table","opens":"表格视图","suffixes":[".csv",".tsv",".txt",".dat"]},{"id":"chart","label":"折线图","icon":"chart-line","view":"chart","opens":"折线视图","suffixes":[".csv",".tsv",".txt",".dat"]},{"id":"text","label":"文本","icon":"file-text","view":"text","opens":"文本视图","suffixes":[".txt",".json"]}]})),artifacts:vi.fn(async()=>({items:[]})),openServerFile:vi.fn(async()=>({})),upload:vi.fn(async()=>({items:[{artifact_id:'mesh-uploaded',artifact:{id:'mesh-uploaded',name:'真实上传.vtk',files:[]}}]})),appendAsset:vi.fn(async()=>({})),command:vi.fn(async()=>({})),save:vi.fn()};mocked.workspace={id:'s',state:snapshot(),status:'ready',busy:false,error:'',setError:(message:string)=>{mocked.workspace.error=message;mocked.force();},refresh:vi.fn(async()=>mocked.workspace.state),whenIdle:async()=>{},run:async(action:()=>Promise<any>)=>action(),command:vi.fn(async(body:any,_revision?:boolean,onReceipt?:(receipt:any,previous:any)=>void)=>{const previous=structuredClone(mocked.workspace.state);intents.push(structuredClone(body));const spec=mocked.workspace.state.snapshot.spec;if(body.operation==='object_create'){spec.pipeline.push({id:body.id,input:body.input,type:body.type,name:body.name,parameters:structuredClone(body.parameters)});}if(body.operation==='object_update'){const node=spec.pipeline.find((item:any)=>item.id===body.id);if(node)node.parameters=body.parameters;}const display=body.operation==='display'?body:body.display;if(display){const layer=spec.layers.find((item:any)=>item.input===body.id&&item.view===body.view);if(layer)for(const key of ['field','color','style','helpers'])if(key in display)layer[key]=structuredClone(display[key]);}mocked.workspace.state={...mocked.workspace.state,scene_revision:mocked.workspace.state.scene_revision+(['preview_update','preview_clear','visibility','presentation_update'].includes(body.operation)?0:1)};if(display?.style?.mode==='surface_lic')spec.views.find((view:any)=>view.id===body.view).renderer='remote';mocked.force();onReceipt?.(mocked.workspace.state,previous);return body.operation==='preview_update'?{}:null;})};await act(async()=>root.render(<VisWorkbench client={client}/>));});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
 describe('旧工作台行为对等',()=>{
  it('案例按大类分组，数据类案例在对应数据视图打开且同步到左侧可视化资产，网格案例进三维场景',async()=>{const items=[{id:'mesh-a',name:'网格甲',category:'mesh',category_label:'三维网格',view:'mesh',format:'vtu',size:3682},{id:'table-a',name:'工况表',category:'table',category_label:'二维表格',view:'table',format:'csv',size:1921,root_id:'_examples',path:'table/cases.csv'},{id:'text-a',name:'作业配置',category:'text',category_label:'文本',view:'text',format:'json',size:1072,root_id:'_examples',path:'text/job.json'}];
@@ -34,19 +34,22 @@ describe('旧工作台行为对等',()=>{
   await act(async()=>(host.querySelector('.vis-example') as HTMLElement).click());await click('打开');
   expect(client.openExample).not.toHaveBeenCalled();expect(client.filePreview).toHaveBeenCalledWith(expect.objectContaining({root_id:'_examples',path:'text/job.json'}),expect.anything());
   expect(host.querySelector('[aria-label="数据视图 作业配置"] .vis-window-kind')?.textContent).toBe('文本');
-  // 左侧可视化资产同步出现并高亮，从左侧移除也会同步关闭中间数据视图
+  // 左侧资产只展示单行「文件名 + 类型」；完整路径归右侧属性与悬停提示
   const dataAsset=host.querySelector('.vis-tree-scroll .vis-data-asset');
   expect(dataAsset?.classList.contains('selected')).toBe(true);
-  expect(dataAsset?.textContent).toContain('作业配置');
-  expect(dataAsset?.textContent).toContain('text/job.json');
+  expect(dataAsset?.querySelector('.vis-asset-name')?.textContent).toBe('作业配置');
+  expect(dataAsset?.querySelector('.vis-asset-type')?.textContent).toBe('文本');
+  expect(dataAsset?.textContent).not.toContain('text/job.json');
+  expect(dataAsset?.querySelector('.vis-data-asset-select')?.getAttribute('title')).toContain('text/job.json');
   await click('移除数据资产 作业配置');
   expect(host.querySelector('.vis-tree-scroll .vis-data-asset')).toBeNull();
-  expect(host.querySelector('[aria-label="数据视图 作业配置"]')).toBeNull();
-  // 再导入一次，从中间窗口关闭时左侧资产也同步减少
+  expect(host.querySelector('[aria-label="数据视图 空白文本视图"] .vis-window-blank')).not.toBeNull();
+  await click('关闭数据视图 空白文本视图');
   await menu('选择案例导入');await act(async()=>[...host.querySelectorAll('.vis-example')].find(b=>b.textContent?.includes('工况表'))!.dispatchEvent(new MouseEvent('click',{bubbles:true})));await click('打开');
   expect(host.querySelector('.vis-tree-scroll .vis-data-asset')?.textContent).toContain('工况表');
   await click('关闭数据视图 工况表');
-  expect(host.querySelector('.vis-tree-scroll .vis-data-asset')).toBeNull();
+  expect(host.querySelector('[aria-label="数据视图 工况表"]')).toBeNull();
+  expect(host.querySelector('.vis-tree-scroll .vis-data-asset')?.textContent).toContain('工况表');
   await menu('选择案例导入');await act(async()=>[...host.querySelectorAll('.vis-example')].find(b=>b.textContent?.includes('网格甲'))!.dispatchEvent(new MouseEvent('click',{bubbles:true})));await click('打开');
   expect(client.openExample).toHaveBeenCalledWith('s','mesh-a');});
  it('非法JSON保留原场景和表单，合法配置才提交',async()=>{await menu('场景JSON');const before=structuredClone(mocked.workspace.state.snapshot.spec);await edit('场景JSON编辑器','{broken');await click('应用场景JSON');expect(intents.some(value=>value.operation==='apply')).toBe(false);expect(mocked.workspace.state.snapshot.spec).toEqual(before);expect(host.querySelector('[role="dialog"]')).not.toBeNull();expect(mocked.workspace.error).toBeTruthy();});
@@ -284,6 +287,104 @@ describe('宿主来源授权撤回',()=>{
   await act(async()=>root.render(<VisWorkbench client={client} onJobImport={()=>{}} jobImportCount={3}/>));
   expect(host.querySelector('.vis-count-badge')?.textContent).toBe('3 个可导入');
  });
+ it('资产与视图分离：空白视图用小眼睛显示，不合适的类型只提示，单资产替换，折线叠加，三维视图可全部关闭',async()=>{
+  const table=(name:string)=>({name,format:'csv',offset:0,kind:'table',columns:['step','cl'],rows:[[1,0.1],[2,0.2]],total_rows:2,text:''});
+  client.filePreview=vi.fn(async(query:any)=>table(query.path));client.tensorSlice=vi.fn(()=>new Promise(()=>{}));
+  client.post=vi.fn(async()=>({data_files:[{root_id:'job',path:'a.csv',name:'a.csv',view:'table'},{root_id:'job',path:'b.csv',name:'b.csv',view:'table'},{root_id:'job',path:'f.npy',name:'f.npy',view:'tensor'}]}));
+  mocked.workspace.enqueue=(task:(sid:string)=>Promise<any>)=>task('s');
+  let controller:any=null;
+  await act(async()=>root.render(<VisWorkbench client={client} onControllerReady={value=>{controller=value;}}/>));
+  await act(async()=>{await controller.appendJobResults(['x'],'req-views');});
+  const toast=()=>host.querySelector('.vis-toast')?.textContent||'';
+  expect(host.querySelectorAll('.vis-data-window')).toHaveLength(3);
+  // 关窗口不丢资产
+  await click('关闭数据视图 a.csv');
+  expect(host.querySelector('[aria-label="数据视图 a.csv"]')).toBeNull();
+  expect([...host.querySelectorAll('.vis-tree-scroll .vis-data-asset b')].map(b=>b.textContent)).toEqual(['a.csv','b.csv','f.npy']);
+  // 新建空白折线图：张量不合适只提示；两个表格叠加
+  await click('空白折线图视图');
+  expect(host.querySelector('.vis-eye-target')?.textContent).toContain('空白折线图视图');
+  await click('显示 f.npy');
+  expect(toast()).toBe('类型不合适：「f.npy」是张量，折线图视图显示不了');
+  await click('显示 a.csv');await click('显示 b.csv');
+  expect(host.querySelector('[aria-label="数据视图 a.csv、b.csv"] [aria-label="叠加折线：a.csv、b.csv"]')).not.toBeNull();
+  expect(button('隐藏 a.csv').getAttribute('aria-pressed')).toBe('true');
+  // 三维对象不能放进数据视图
+  await click('显示 基础显示');
+  expect(toast()).toBe('类型不合适：「基础显示」是三维对象，折线图视图显示不了');
+  // 空白表格一次一个文件，再点另一个就替换
+  await click('空白表格视图');
+  await click('显示 a.csv');await click('显示 b.csv');
+  expect(toast()).toBe('表格视图一次只显示一个文件，已把「a.csv」换成「b.csv」');
+  expect(host.querySelectorAll('[aria-label="数据视图 b.csv"]')).toHaveLength(2);
+  // 左侧单行只显示文件名和紧凑类型，打开视图详情归右侧属性面板（b.csv 同时在原表、折线叠加、新表 3 个视图中显示）
+  expect(host.querySelector('.vis-tree-scroll .vis-data-asset .vis-asset-type')?.textContent).toBe('表格');
+  await act(async()=>(host.querySelectorAll('.vis-tree-scroll .vis-data-asset .vis-data-asset-select')[1] as HTMLElement).click());
+  expect(host.querySelector('.vis-asset-info')?.textContent).toContain('显示视图');
+  expect(host.querySelectorAll('.vis-meta-view-chip')).toHaveLength(3);
+  // 最后一个三维视图也能关
+  expect(button('关闭窗口0').disabled).toBe(false);
+  await click('关闭窗口0');await click('关闭窗口1');
+  expect(intents.filter(value=>value.operation==='view_close').map(value=>value.view)).toEqual([0,1]);
+ });
+ it('没有任何视图时舞台显示空状态，资产保留，小眼睛提示先新建视图',async()=>{
+  const spec=mocked.workspace.state.snapshot.spec;spec.views=[];spec.layers=[];spec.layout=null;
+  await act(async()=>root.render(<VisWorkbench client={client}/>));
+  expect(host.querySelector('.vis-stage-empty')?.textContent).toContain('没有打开的视图');
+  expect(host.querySelector('.vis-eye-target')?.textContent).toBe('当前没有视图，资产仍保留，新建视图后可显示');
+  expect(host.querySelector('.vis-source')?.textContent).toContain('来源');
+  await click('显示 基础显示');
+  expect(host.querySelector('.vis-toast')?.textContent).toBe('当前没有视图，请先在右上角新建视图');
+  await click('三维视图');
+  expect(intents.at(-1)).toEqual(expect.objectContaining({operation:'view_create',view_type:'render',blank:true}));
+  expect(intents.at(-1).view).toBeUndefined();
+ });
+ it('作业导入回执里的数据文件按配置的默认视图打开，左侧仅单行显示文件名与类型，版本作业归右侧来源属性',async()=>{
+  client.filePreview=vi.fn(async(_root:string,path:string)=>path.endsWith('.json')?{name:'job_config.json',format:'json',offset:0,kind:'text',columns:[],rows:[],total_rows:0,text:'{"a":1}'}:{name:'forces.csv',format:'csv',offset:0,kind:'table',columns:['step','cl'],rows:[[1,0.1]],total_rows:1,text:''});
+  client.post=vi.fn(async()=>({source_ids:['m1'],data_files:[
+   {root_id:'job',path:'v1-r2/run_spn525eeaz/outputs/Postprocess/attempts/001/logs/forces.csv',name:'v1 / run_spn525eeaz / forces.csv',file_name:'forces.csv',version_id:'v1',job_id:'run_spn525eeaz',view:'table'},
+   {root_id:'job',path:'v1-r2/run_spn525eeaz/outputs/Postprocess/attempts/001/config/job_config.json',name:'v1 / run_spn525eeaz / job_config.json',file_name:'job_config.json',version_id:'v1',job_id:'run_spn525eeaz',view:'text'},
+  ]}));
+  mocked.workspace.enqueue=(task:(sid:string)=>Promise<any>)=>task('s');
+  let controller:any=null;
+  await act(async()=>root.render(<VisWorkbench client={client} onControllerReady={value=>{controller=value;}}/>));
+  await act(async()=>{await controller.appendJobResults(['a','b'],'req-1');});
+  expect(client.post).toHaveBeenCalledWith('/api/phys/sessions/s/job-imports',expect.objectContaining({request_id:'req-1',artifact_ids:['a','b']}));
+  expect(host.querySelector('[aria-label="数据视图 forces.csv"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="数据视图 job_config.json"]')).not.toBeNull();
+  // 左侧列表只显示简短文件名 + 类型，不含版本/作业前缀和长路径
+  const rows=[...host.querySelectorAll('.vis-tree-scroll .vis-data-asset')];
+  expect(rows.map(r=>r.querySelector('.vis-asset-name')?.textContent)).toEqual(['forces.csv','job_config.json']);
+  expect(rows.map(r=>r.querySelector('.vis-asset-type')?.textContent)).toEqual(['表格','文本']);
+  expect(rows[0].textContent).not.toContain('run_spn525eeaz');
+  expect(rows[0].textContent).not.toContain('outputs/Postprocess');
+  expect(host.querySelector('.vis-eye-target')?.textContent).toBe('小眼睛作用于：job_config.json');
+  // 点击左侧资产，右侧属性面板专门展示版本、作业、计算节点与来源路径
+  await act(async()=>(rows[0].querySelector('.vis-data-asset-select') as HTMLElement).click());
+  const info=host.querySelector('.vis-asset-info')?.textContent||'';
+  expect(info).toContain('forces.csv');
+  expect(info).toContain('v1');
+  expect(info).toContain('run_spn525eeaz');
+  expect(info).toContain('Postprocess (尝试 001)');
+  expect(info).toContain('v1-r2/run_spn525eeaz/outputs/Postprocess/attempts/001/logs/forces.csv');
+  // 搜索框仍支持按作业 ID 过滤
+  await edit('搜索对象树','run_spn525eeaz');
+  expect(host.querySelectorAll('.vis-tree-scroll .vis-data-asset')).toHaveLength(2);
+  // 三维来源同样在左侧单行展示简短文件名 + 三维类型，并在右侧「来源」页签展示版本与作业
+  mocked.workspace.state.snapshot.spec.sources[0]={id:'source',name:'v2 / run_cae999 / flow.vti',origin:{kind:'job',version_id:'v2',job_id:'run_cae999',file_name:'flow.vti',relative_path:'v2-r1/run_cae999/outputs/Solve/attempts/001/flow.vti'},ref:{asset_id:'asset'}} as any;
+  await edit('搜索对象树','');
+  await act(async()=>mocked.force());
+  const sourceSummary=host.querySelector('.vis-source > summary') as HTMLElement;
+  expect(sourceSummary.querySelector('.vis-asset-name')?.textContent).toBe('flow.vti');
+  expect(sourceSummary.querySelector('.vis-asset-type')?.textContent).toBe('三维');
+  expect(sourceSummary.textContent).not.toContain('run_cae999');
+  await act(async()=>sourceSummary.click());
+  const sourceInfo=host.querySelector('.vis-asset-info')?.textContent||'';
+  expect(sourceInfo).toContain('flow.vti');
+  expect(sourceInfo).toContain('v2');
+  expect(sourceInfo).toContain('run_cae999');
+  expect(sourceInfo).toContain('Solve (尝试 001)');
+ });
  it('服务器对话框里选中数据文件时打开数据视图，不进三维场景',async()=>{client.filePreview=vi.fn(async()=>({name:'m.csv',format:'csv',offset:0,kind:'table',columns:['t','p'],rows:[[0,1]],total_rows:1,text:''}));await menu('打开服务器文件');const choose=mocked.selection.at(-1)!;await act(async()=>choose({root_id:'runs',path:'data/m.csv'}));await click('打开数据视图');expect(client.openServerFile).not.toHaveBeenCalled();expect(host.querySelector('[aria-label="数据视图 m.csv"]')).not.toBeNull();expect(host.querySelector('[aria-label="m.csv 表格"]')?.textContent).toContain('p');await click('关闭数据视图 m.csv');expect(host.querySelector('[aria-label="数据视图 m.csv"]')).toBeNull();});
  it('时间轴收起后留在底部可重新展开；左侧与视口栏去重；全部功能在文件菜单右侧且视图控制在顶栏右侧',async()=>{
   // 时间轴收起后仍保留在 DOM 中，可通过「展开时间轴」恢复。
@@ -319,5 +420,25 @@ describe('宿主来源授权撤回',()=>{
   expect(switcher.value).toBe('view:0');
   await act(async()=>{switcher.value='view:1';switcher.dispatchEvent(new Event('change',{bubbles:true}));});
   expect((host.querySelector('select.vis-window-switcher') as HTMLSelectElement).value).toBe('view:1');
+ });
+ it('批量导入数据文件按顺序加载且默认只打开前 4 个视图，超出单会话 20 个资产上限时拒绝',async()=>{
+  client.filePreview=vi.fn(async(_root:string,path:string)=>({name:path.split('/').pop()||'a.csv',format:'csv',offset:0,kind:'table',columns:['t','v'],rows:[[0,1]],total_rows:1,text:''}));
+  const six=Array.from({length:6},(_,i)=>({root_id:'job',path:`v1/m${i+1}.csv`,name:`v1 / j1 / m${i+1}.csv`,view:'table'}));
+  client.post=vi.fn(async()=>({source_ids:[],data_files:six}));
+  mocked.workspace.enqueue=(task:(sid:string)=>Promise<any>)=>task('s');
+  let controller:any=null;
+  const counts:[number,number][]=[];
+  await act(async()=>root.render(<VisWorkbench client={client} assetLimits={{maxSessionAssets:20,autoOpenDataWindows:4,sequentialLoadDelayMs:1}} onControllerReady={value=>{controller=value;}} onAssetCountChange={(c,l)=>{counts.push([c,l]);}}/>));
+  await act(async()=>{await controller.appendJobResults(['a1','a2','a3','a4','a5','a6'],'req-batch');});
+  // 全部 6 个进入左侧资产栏，但默认只打开前 4 个窗口并提示剩余 2 个。
+  expect(host.querySelectorAll('.vis-data-asset')).toHaveLength(6);
+  expect(host.querySelectorAll('.vis-data-window')).toHaveLength(4);
+  expect(host.querySelector('.vis-notice')?.textContent).toContain('默认打开前 4 个视图');
+  expect(host.querySelector('.vis-notice')?.textContent).toContain('其余 2 个');
+  expect(counts.at(-1)?.[1]).toBe(20);
+  // 超出单会话 20 资产上限时直接拒绝，不再向后端发请求。
+  const before=vi.mocked(client.post).mock.calls.length;
+  await expect(act(async()=>{await controller.appendJobResults(Array.from({length:16},(_,i)=>`x${i}`),'req-over');})).rejects.toThrow(/20/);
+  expect(vi.mocked(client.post).mock.calls.length).toBe(before);
  });
 });

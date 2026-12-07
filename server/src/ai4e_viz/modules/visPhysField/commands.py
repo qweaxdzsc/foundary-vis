@@ -141,7 +141,9 @@ def execute(scene, command):
                 views=deepcopy(
                     command.get(
                         "views",
-                        {str(command.get("view", spec["views"][0]["id"])): {"visible": True}},
+                        {str(target): {"visible": True}}
+                        if (target := command.get("view", spec["views"][0]["id"] if spec["views"] else None)) is not None
+                        else {},
                     )
                 ),
             )
@@ -155,19 +157,25 @@ def execute(scene, command):
             if node["type"] == "isosurface":
                 # 等值面首次显示沿用计算场着色；显式纯色/显示草稿仍优先。
                 display.setdefault("field", deepcopy(node["parameters"].get("field")))
+            # 没有任何视图时只建对象，不建显示；之后在某个视图里点小眼睛再显示。
+            layer_view = command.get("view")
+            if layer_view is None and spec["views"]:
+                layer_view = spec["views"][0]["id"]
             spec["layers"].append(
                 {
                     "id": uuid4().hex,
                     "input": identity,
-                    "view": command.get("view", spec["views"][0]["id"]),
+                    "view": layer_view,
                     "visible": True,
                     **display,
                 }
             )
             # 新分析成功后显示结果，避免内部几何被输入实体遮住；只影响当前窗口。
             # 隐藏写入候选spec，与过滤结果一起提交，失败不能先撤下原图。
-            if node["type"] in {"slice", "clip", "isosurface", "glyph", "streamline"}:
-                view = command.get("view", spec["views"][0]["id"])
+            if layer_view is None:
+                spec["layers"].pop()
+            elif node["type"] in {"slice", "clip", "isosurface", "glyph", "streamline"}:
+                view = layer_view
                 for layer in spec["layers"]:
                     if layer["input"] == node["input"] and layer["view"] == view:
                         layer["visible"] = False
@@ -240,18 +248,23 @@ def execute(scene, command):
     elif op == "view_create":
         if len(spec["views"]) >= 4:
             raise ValueError("maximum_four_views")
-        current = command["view"]
-        new_id = max(v["id"] for v in spec["views"]) + 1
+        current = command.get("view")
+        new_id = max((v["id"] for v in spec["views"]), default=-1) + 1
         view_type = command.get("view_type") or "render"
         if view_type not in ("render", "line_chart"):
             raise ValueError("invalid_view_type")
-        current_view = next(v for v in spec["views"] if v["id"] == current)
+        # 空白视图不复制任何显示，用户在左侧逐个点小眼睛放进来；所有视图都关掉后也能新建。
+        blank = bool(command.get("blank")) or not spec["views"]
+        current_view = next((v for v in spec["views"] if v["id"] == current), None)
+        if current_view is None and spec["views"]:
+            current_view = spec["views"][0]
+            current = current_view["id"]
         if view_type == "line_chart":
             view = {
                 "id": new_id,
                 "name": f"LineChartView{new_id + 1}",
                 "type": "line_chart",
-                "background": deepcopy(current_view.get("background", [1, 1, 1])),
+                "background": deepcopy((current_view or {}).get("background", [1, 1, 1])),
                 "chart": {
                     "source": command.get("source") or "",
                     "x_array": command.get("x_array") or "arc_length",
@@ -263,20 +276,27 @@ def execute(scene, command):
                 (item for item in spec["views"] if item.get("type", "render") == "render"),
                 current_view,
             )
-            view = deepcopy(render_src)
+            view = deepcopy(render_src) if render_src else {}
             view.update(id=new_id, name=f"RenderView{new_id + 1}", type="render")
             view.pop("chart", None)
-            source_view = render_src["id"]
-            for layer in list(spec["layers"]):
-                if layer["view"] == source_view:
-                    spec["layers"].append({**deepcopy(layer), "id": uuid4().hex, "view": new_id})
+            if blank:
+                view.pop("camera", None)
+            elif render_src:
+                source_view = render_src["id"]
+                for layer in list(spec["layers"]):
+                    if layer["view"] == source_view:
+                        spec["layers"].append({**deepcopy(layer), "id": uuid4().hex, "view": new_id})
         spec["views"].append(view)
         for probe in spec["probes"]:
-            probe.setdefault("views", {})[str(new_id)] = deepcopy(
-                probe.get("views", {}).get(str(current), {"visible": True})
+            probe.setdefault("views", {})[str(new_id)] = (
+                {"visible": False}
+                if blank
+                else deepcopy(probe.get("views", {}).get(str(current), {"visible": True}))
             )
         direction = command.get('direction')
-        if direction is not None:
+        if current_view is None:
+            spec["layout"] = {"view": new_id}
+        elif direction is not None:
             if direction not in ('horizontal', 'vertical'):
                 raise ValueError('invalid_layout_split')
             spec['layout'] = split_leaf(spec['layout'], current, {'direction': direction, 'ratio': .5, 'children': [{'view': current}, {'view': new_id}]})
@@ -285,8 +305,6 @@ def execute(scene, command):
         if spec.get("link_groups"):
             spec["link_groups"] = [{"views": [v["id"] for v in spec["views"]]}]
     elif op == "view_close":
-        if len(spec["views"]) == 1:
-            raise ValueError("last_view_cannot_close")
         view = command["view"]
         if view not in [v["id"] for v in spec["views"]]:
             raise ValueError("view_missing")

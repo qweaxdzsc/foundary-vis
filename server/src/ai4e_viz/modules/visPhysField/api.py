@@ -204,11 +204,23 @@ class JobImport(BaseModel):
     artifact_ids: list[str] = Field(min_length=1, description='从当前授权作业索引选中的产物身份；数量不设上限。')
 
 
+@router.get('/api/job-results/summary', summary='列出授权任务的作业产物轻量摘要', tags=['服务与授权'])
+def list_job_results_summary(request: Request, context_id: str):
+    """按版本与作业返回支持文件总数及格式大类计数，供红点计数与首屏懒加载使用。"""
+    from ai4e_viz.modules.dataAssets import job_results_summary
+    return job_results_summary(request.app.state.runtime.context(context_id))
+
+
 @router.get('/api/job-results', summary='列出授权任务的作业产物', tags=['服务与授权'])
-def list_job_results(request: Request, context_id: str):
-    """列出当前任务的作业产物：宿主模式现场读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。"""
+def list_job_results(
+    request: Request,
+    context_id: str,
+    version_id: Annotated[list[str] | None, Query(description='按版本过滤（可重复传多个）；留空返回全部版本')] = None,
+    job_id: Annotated[list[str] | None, Query(description='按作业过滤（可重复传多个）；留空返回全部作业')] = None,
+):
+    """列出当前任务的作业产物：宿主模式现场按需读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。"""
     from ai4e_viz.modules.dataAssets import job_results
-    return job_results(request.app.state.runtime.context(context_id))
+    return job_results(request.app.state.runtime.context(context_id), version_ids=version_id, job_ids=job_id)
 
 
 @router.post('/api/phys/sessions/{identity}/job-imports', summary='批量追加作业产物')

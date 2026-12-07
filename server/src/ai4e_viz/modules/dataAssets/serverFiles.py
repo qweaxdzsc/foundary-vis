@@ -9,9 +9,8 @@ from uuid import uuid4
 
 from ai4e_viz.infrastructure.storage.atomic import contained
 from .externalSources import fingerprint
-from .dataPreview import DATA_SUFFIXES
+from .formats import CATEGORIES, DATA_SUFFIXES, MESH_SUFFIXES
 
-MESH_SUFFIXES = {'.vtk', '.vtu', '.vtp', '.vti', '.vts', '.vtr', '.vtkhdf', '.vtkh5', '.vtm', '.pvd'}
 EXAMPLE_DIR = Path(__file__).resolve().parents[2] / 'resources/examples'
 EXAMPLES = {
     'blunt-fin-flow': ('三维翼片外流场（Blunt Fin）', EXAMPLE_DIR / 'blunt_fin_external_flow.vtk'),
@@ -20,7 +19,6 @@ EXAMPLES = {
 # 小案例按大类组织在 cases/ 下，由 scripts/make-examples.py 生成清单；数据类案例经只读的内置根读取。
 CASE_DIR = EXAMPLE_DIR / 'cases'
 EXAMPLE_ROOT_ID = '_examples'   # 以下划线开头，部署配置的目录身份不可能与之重名
-CATEGORIES = {'mesh': '三维网格', 'tensor': '张量', 'table': '二维表格', 'chart': '折线图', 'text': '文本'}
 
 
 def _cases():

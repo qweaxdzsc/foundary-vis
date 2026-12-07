@@ -216,6 +216,8 @@ class WorkbenchSession:
     def scene_pick(self, body):
         """按视图坐标拾取可见对象或真实点，像素与归一化输入显式区分。"""
         import vtk
+        if not self.scene.spec['views']:
+            raise ValueError('no_view')
         view = body.get('view', self.scene.spec['views'][0]['id'])
         index = next(i for i, v in enumerate(self.scene.spec['views']) if v['id'] == view)
         renderer = self.view_renderer(view) if self.view_renderer else self.scene.renderers[index]
@@ -306,7 +308,7 @@ class WorkbenchSession:
                     chart = charts[0]
                     self.scene.command({'operation': 'view_update', 'view': chart['id'], 'settings': {'chart': {'source': node['id'], **node.get('chart', {})}}})
                 elif len(self.scene.spec['views']) < 4:
-                    self.scene.command({'operation': 'view_create', 'view': self.scene.spec['views'][0]['id'], 'view_type': 'line_chart', 'source': node['id']})
+                    self.scene.command({'operation': 'view_create', 'view': self.scene.spec['views'][0]['id'] if self.scene.spec['views'] else None, 'view_type': 'line_chart', 'source': node['id']})
                 result = self.scene.snapshot()
         return result
 
@@ -315,6 +317,8 @@ class WorkbenchSession:
         import vtk
         kind = body['kind']
         params = body.get('parameters', {})
+        if not self.scene.spec['views']:
+            raise ValueError('no_view')
         view = body.get('view', self.scene.spec['views'][0]['id'])
         mesh = self.scene.datasets.get(body.get('input'))
         if mesh is None:

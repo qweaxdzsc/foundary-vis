@@ -3498,6 +3498,12 @@
         "additionalProperties": false,
         "description": "创建或分割视图（view_create）",
         "properties": {
+          "blank": {
+            "default": false,
+            "description": "为真时新建空白视图，不复制已有显示；没有任何视图时总是空白。",
+            "title": "Blank",
+            "type": "boolean"
+          },
           "direction": {
             "anyOf": [
               {
@@ -3533,9 +3539,16 @@
             "title": "Source"
           },
           "view": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "业务视图编号；显隐及视图设置只作用于指定窗口。",
-            "title": "View",
-            "type": "integer"
+            "title": "View"
           },
           "view_type": {
             "default": "render",
@@ -3576,8 +3589,7 @@
           }
         },
         "required": [
-          "operation",
-          "view"
+          "operation"
         ],
         "title": "ViewCreateCommand",
         "type": "object"
@@ -4063,6 +4075,26 @@
         ]
       }
     },
+    "/api/formats": {
+      "get": {
+        "description": "格式配置不含路径或权限，只读公开。",
+        "operationId": "formats_api_formats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "按 resources/formats.json 返回大类：标识、名称、图标、打开视图 view、界面说明 opens 与后缀。作业扫描、文件浏览、案例清单和宿主作业导入弹窗共用这一份。"
+          }
+        },
+        "summary": "列出支持的文件格式",
+        "tags": [
+          "网格与文件"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "description": "只报告独立工作台进程可用，不初始化平台示例目录。",
@@ -4085,8 +4117,92 @@
     },
     "/api/job-results": {
       "get": {
-        "description": "列出当前任务的作业产物：宿主模式现场读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。",
+        "description": "列出当前任务的作业产物：宿主模式现场按需读取Control授权任务的作业目录，否则读取可信宿主显式索引；不从前端路径推导权限。",
         "operationId": "list_job_results_api_job_results_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "按版本过滤（可重复传多个）；留空返回全部版本",
+            "in": "query",
+            "name": "version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按版本过滤（可重复传多个）；留空返回全部版本",
+              "title": "Version Id"
+            }
+          },
+          {
+            "description": "按作业过滤（可重复传多个）；留空返回全部作业",
+            "in": "query",
+            "name": "job_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按作业过滤（可重复传多个）；留空返回全部作业",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出授权任务的作业产物",
+        "tags": [
+          "物理场会话",
+          "服务与授权"
+        ]
+      }
+    },
+    "/api/job-results/summary": {
+      "get": {
+        "description": "按版本与作业返回支持文件总数及格式大类计数，供红点计数与首屏懒加载使用。",
+        "operationId": "list_job_results_summary_api_job_results_summary_get",
         "parameters": [
           {
             "in": "query",
@@ -4118,7 +4234,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "列出授权任务的作业产物",
+        "summary": "列出授权任务的作业产物轻量摘要",
         "tags": [
           "物理场会话",
           "服务与授权"

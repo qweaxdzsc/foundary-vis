@@ -4,6 +4,7 @@
 Application门面。
 """
 
+import json
 from typing import Any
 
 from .domain import FieldCommand
@@ -44,11 +45,16 @@ def append_file_source(runtime, session_id, context_id, *, root_id=None, path=No
 
 def append_sources(runtime, session_id, context_id, binding_context):
     """受控来源先加载成功，再扩展会话与保存上下文；失败不发布来源。"""
+    from ai4e_viz.modules.dataAssets import session_limits
     context = runtime.context(context_id)
     sources, bindings = binding_context["sources"], binding_context["bindings"]
     session = runtime.sessions.get(session_id, context_id)
+    max_assets = session_limits()["max_session_assets"]
     # 锁住单会话通道和上下文发布，避免并发追加覆盖彼此。
     with runtime.sessions.lock:
+        existing_count = len(context.get("sources") or [])
+        if existing_count + len(sources) > max_assets:
+            raise ValueError(f"单个会话最多只能加载 {max_assets} 个可视化资产（当前已有 {existing_count} 个）")
         snapshot = session["channel"].call(
             {"operation": "append_sources", "sources": sources, "bindings": bindings}
         )
@@ -95,11 +101,12 @@ def append_registered_source(runtime, session_id, context_id, asset_id, member="
 
 
 def import_job_results(runtime, session_id, context_id, artifact_ids, request_id):
-    """同一请求只追加一次；重放回原回执，冲突请求拒绝，不重建已有科学场景。"""
-    from ai4e_viz.modules.dataAssets import job_result_bindings
+    """同一请求只追加一次；重放回原回执，冲突请求拒绝；超单会话资产上限拒绝；多网格按顺序逐个加载。"""
+    from ai4e_viz.modules.dataAssets import job_result_bindings, session_limits
     context = runtime.context(context_id)
     session = runtime.sessions.get(session_id, context_id)
     selection = tuple(sorted(artifact_ids))
+    max_assets = session_limits()['max_session_assets']
     with runtime.sessions.lock:
         receipts = session.setdefault('job_import_receipts', {})
         if request_id in receipts:
@@ -107,13 +114,25 @@ def import_job_results(runtime, session_id, context_id, artifact_ids, request_id
             if previous['selection'] != selection:
                 raise ValueError('job_import_request_conflict')
             return previous['receipt']
+        existing_sources = len(context.get('sources') or [])
+        if existing_sources + len(artifact_ids) > max_assets:
+            raise ValueError(f'单个会话最多只能加载 {max_assets} 个可视化资产（当前已有 {existing_sources} 个三维来源，本次请求 {len(artifact_ids)} 个）')
         binding = job_result_bindings(context, artifact_ids)
-        registered = runtime.register(binding)
-        try:
-            snapshot = append_sources(runtime, session_id, context_id, runtime.context(registered['context_id']))
-        finally:
-            runtime.contexts.pop(registered['context_id'], None)
+        data_files = binding.pop('data_files')
+        snapshot = None
+        if binding['sources']:
+            # 多个三维网格按顺序逐个追加，避免单次大批量构网压垮渲染内存。
+            ref_bindings = {json.dumps(item['ref'], sort_keys=True): item for item in binding['bindings']}
+            for source in binding['sources']:
+                key = json.dumps(source['ref'], sort_keys=True)
+                one = {'sources': [source], 'bindings': [ref_bindings[key]] if key in ref_bindings else binding['bindings']}
+                registered = runtime.register(one)
+                try:
+                    snapshot = append_sources(runtime, session_id, context_id, runtime.context(registered['context_id']))
+                finally:
+                    runtime.contexts.pop(registered['context_id'], None)
+        # 数据类文件不改三维场景，回执里交给前端按顺序加载并限额开窗；只选数据文件时 snapshot 为空。
         receipt = {'request_id': request_id, 'status': 'succeeded', 'artifact_ids': artifact_ids,
-                   'source_ids': [row['id'] for row in binding['sources']], 'snapshot': snapshot}
+                   'source_ids': [row['id'] for row in binding['sources']], 'data_files': data_files, 'snapshot': snapshot}
         receipts[request_id] = {'selection': selection, 'receipt': receipt}
         return receipt

@@ -4,8 +4,8 @@ import type {Data} from '../api/types';
 const SERIES=6;
 /** 坐标刻度用4位有效数字；很大或很小的值用科学计数。 */
 export function formatNumber(value:number){if(!Number.isFinite(value))return String(value);const size=Math.abs(value);if(size!==0&&(size>=1e5||size<1e-3))return value.toExponential(3).replace('e+','e');return Number(value.toPrecision(4)).toString();}
-/** 将后端表格中有限数值映射到SVG；缺值中断曲线，不填零。悬停时给出最近一行的取值。 */
-export function ChartView({data,title='折线图'}:{data:Data;title?:string}){
+/** 将后端表格中有限数值映射到SVG；缺值中断曲线，不填零（叠加多文件时 gaps=skip 只跳过别的文件的空位）。悬停时给出最近一行的取值。 */
+export function ChartView({data,title='折线图',gaps='break'}:{data:Data;title?:string;gaps?:'break'|'skip'}){
  const headers:string[]=data.headers||[],body:(number|null)[][]=data.body||[];
  const svg=useRef<SVGSVGElement>(null),[hover,setHover]=useState<number|null>(null),[size,setSize]=useState({width:720,height:380});
  /** 按容器实际像素绘制，文字和线宽不被拉伸。 */
@@ -22,7 +22,7 @@ export function ChartView({data,title='折线图'}:{data:Data;title?:string}){
   <svg ref={svg} viewBox={`0 0 ${W} ${H}`} className="vis-chart" role="img" aria-label={title} onPointerMove={locate} onPointerLeave={()=>setHover(null)}>
    <rect width={W} height={H}/>
    {[0,1,2,3,4].map(i=><g key={i}><line x1={L+i*(W-L-R)/4} x2={L+i*(W-L-R)/4} y1={T} y2={H-B}/><line x1={L} x2={W-R} y1={T+i*(H-T-B)/4} y2={T+i*(H-T-B)/4}/><text x={L+i*(W-L-R)/4} y={H-B+18} fontSize="11" textAnchor="middle">{formatNumber(xmin+(xmax-xmin)*i/4)}</text><text x={L-8} y={T+i*(H-T-B)/4+4} fontSize="11" textAnchor="end">{formatNumber(ymax-(ymax-ymin)*i/4)}</text></g>)}
-   {headers.slice(1).map((name,j)=>{let d='';let pen=false;for(const r of body){if(!Number.isFinite(r[0])||!Number.isFinite(r[j+1])){pen=false;continue;}d+=`${pen?'L':'M'}${x(r[0] as number).toFixed(1)},${y(r[j+1] as number).toFixed(1)} `;pen=true;}return <path key={name} d={d} className="vis-chart-series" data-series={j%SERIES}/>;})}
+   {headers.slice(1).map((name,j)=>{let d='';let pen=false;for(const r of body){if(!Number.isFinite(r[0])||!Number.isFinite(r[j+1])){if(gaps!=='skip')pen=false;continue;}d+=`${pen?'L':'M'}${x(r[0] as number).toFixed(1)},${y(r[j+1] as number).toFixed(1)} `;pen=true;}return <path key={name} d={d} className="vis-chart-series" data-series={j%SERIES}/>;})}
    {row&&<g className="vis-chart-hover"><line x1={x(row[0] as number)} x2={x(row[0] as number)} y1={T} y2={H-B}/>{row.slice(1).map((v,j)=>Number.isFinite(v)?<circle key={j} cx={x(row[0] as number)} cy={y(v as number)} r="4" data-series={j%SERIES}/>:null)}</g>}
   </svg>
   {row&&<div className="vis-chart-tip" style={{left:`${Math.min(78,x(row[0] as number)/W*100)}%`}}><div>{headers[0]} = {formatNumber(row[0] as number)}</div>{headers.slice(1).map((name,j)=><div key={name} data-series={j%SERIES}><i/>{name} {row[j+1]===null||row[j+1]===undefined?'—':formatNumber(row[j+1] as number)}</div>)}</div>}
