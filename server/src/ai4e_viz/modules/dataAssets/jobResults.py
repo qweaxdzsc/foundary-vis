@@ -7,12 +7,14 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .formats import MESH_SUFFIXES, format_fields
+from .externalSources import COMPOSITE_SUFFIXES, inspect_composite_references
+from .formats import ALL_MESH_SUFFIXES, UPLOAD_ALL_SUFFIXES, format_fields
 
 # Compute 布局：<任务目录>/<版本>-r<修订>/<作业>/outputs/<节点>/attempts/<尝试>/...
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 VERSION_DIR = re.compile(r'(?P<version>.+)-r(?P<revision>[0-9A-Za-z]+)')
 PUBLIC_FIELDS = ('artifact_id', 'project_id', 'task_id', 'version_id', 'job_id', 'submitted_at', 'status', 'name', 'relative_path')
+_COMPOSITE_ORDER = {'.pvd': 0, '.vtm': 1, '.pvtu': 2, '.pvtp': 2, '.pvti': 2, '.pvtr': 2, '.pvts': 2}
 _cache, _cache_lock = {}, threading.Lock()
 
 
@@ -34,9 +36,30 @@ def _attempt_order(name):
     return tuple((0, int(part), '') if part.isdigit() else (1, 0, part) for part in re.split(r'(\d+)', name) if part)
 
 
+def _filter_composite_companions(files: list[Path]) -> tuple[list[Path], dict[Path, int]]:
+    """识别 .pvd/.vtm/.pvtu 等复合主文件及其引用的子块文件，隐藏附属文件避免重复导入。"""
+    resolved_set = {f.resolve() for f in files}
+    composites = sorted(
+        [f for f in files if f.suffix.lower() in COMPOSITE_SUFFIXES],
+        key=lambda f: (_COMPOSITE_ORDER.get(f.suffix.lower(), 9), str(f)),
+    )
+    companions: set[Path] = set()
+    companion_counts: dict[Path, int] = {}
+    for entry in composites:
+        resolved = entry.resolve()
+        if resolved in companions:
+            continue
+        present, _ = inspect_composite_references(resolved)
+        matched = [m for m in present if m in resolved_set and m != resolved]
+        if matched:
+            companion_counts[resolved] = len(matched)
+            companions.update(matched)
+    kept = [f for f in files if f.resolve() not in companions]
+    return kept, companion_counts
+
+
 def _job_files(job_dir):
-    """每个节点只取最新一次尝试下 formats.json 支持的文件；符号链接不算产物。"""
-    from .formats import ALL_SUFFIXES
+    """每个节点只取最新一次尝试下支持的文件；自动折叠复合 VTK 索引引用的附属子文件。"""
     files = []
     outputs = job_dir / 'outputs'
     for node in _dirs(outputs):
@@ -47,8 +70,26 @@ def _job_files(job_dir):
         for root, subdirs, names in os.walk(latest, followlinks=False):
             subdirs.sort()
             files.extend(Path(root) / n for n in sorted(names)
-                         if Path(n).suffix.lower() in ALL_SUFFIXES and not (Path(root) / n).is_symlink())
-    return files
+                         if Path(n).suffix.lower() in UPLOAD_ALL_SUFFIXES and not (Path(root) / n).is_symlink())
+    kept, _ = _filter_composite_companions(files)
+    return kept
+
+
+def _temporal_step_count(path: Path) -> int:
+    """轻量探测 .pvd 与 .vtkhdf/.vtkh5 的多时间步数；静态数据或读取异常返回 0。"""
+    suffix = path.suffix.lower()
+    try:
+        if suffix == '.pvd':
+            from ai4e_viz.modules.visDatasets import pvd_entries
+            steps = len({t for t, _ in pvd_entries(path)})
+            return steps if steps > 1 else 0
+        if suffix in ('.vtkhdf', '.vtkh5'):
+            from ai4e_viz.readers.mesh import vtkhdf_time_steps
+            steps = len(vtkhdf_time_steps(path))
+            return steps if steps > 1 else 0
+    except Exception:
+        return 0
+    return 0
 
 
 def _job_rows(task_dir, project, task, version_dir, job):
@@ -76,11 +117,18 @@ def _job_rows(task_dir, project, task, version_dir, job):
         if not fields:
             continue
         relative = path.relative_to(task_dir).as_posix()
-        # 产物身份与原访问策略生成脚本相同，已保存场景的来源可以恢复；格式字段随缓存一次计算。
+        extra = {}
+        if path.suffix.lower() in COMPOSITE_SUFFIXES:
+            present, _ = inspect_composite_references(path)
+            if present:
+                extra['companion_count'] = len(present)
+        time_steps = _temporal_step_count(path)
+        if time_steps > 1:
+            extra['time_steps'] = time_steps
         rows.append({'artifact_id': 'jr_' + hashlib.sha256(f'{project}/{task}/{relative}'.encode()).hexdigest()[:32],
                      'project_id': project, 'task_id': task, 'version_id': version, 'job_id': job,
                      'submitted_at': submitted, 'status': status, 'name': path.name,
-                     'root_id': 'runs', 'relative_path': relative, **fields})
+                     'root_id': 'runs', 'relative_path': relative, **fields, **extra})
     with _cache_lock:
         _cache[key] = (stamp, rows)
     return rows
@@ -127,6 +175,10 @@ def _public_row(row):
         return None
     item = {key: row[key] for key in PUBLIC_FIELDS}
     item.update(fields)
+    if row.get('companion_count'):
+        item['companion_count'] = row['companion_count']
+    if row.get('time_steps'):
+        item['time_steps'] = row['time_steps']
     return item
 
 
@@ -203,10 +255,9 @@ def job_result_bindings(context, identities):
         fields = format_fields(row['name'])
         if not fields:
             raise ValueError('unsupported_job_artifact_format')
-        if fields['suffix'] in MESH_SUFFIXES:
+        if fields['suffix'] in ALL_MESH_SUFFIXES:
             selected.append((row, server_file_binding(context, row['root_id'], row['relative_path'])))
         else:
-            # 数据类文件不进三维场景，由前端按「根身份 + 相对路径」在数据视图打开；先确认路径在授权根内。
             from .dataPreview import DATA_SUFFIXES
             from .serverFiles import server_path
             server_path(context, row['root_id'], row['relative_path'], suffixes=DATA_SUFFIXES)
@@ -217,13 +268,16 @@ def job_result_bindings(context, identities):
     sources, bindings = [], []
     for row, binding in selected:
         for source in binding['sources']:
-            source['name'] = f"{row['version_id']} / {row['job_id']} / {row['name']}"
+            block_name = (source.get('origin') or {}).get('block_name')
+            display_file = f"{row['name']} · {block_name}" if block_name else row['name']
+            source['name'] = f"{row['version_id']} / {row['job_id']} / {display_file}"
             source['origin'] = {
                 'kind': 'job',
                 'version_id': row['version_id'],
                 'job_id': row['job_id'],
-                'file_name': row['name'],
+                'file_name': display_file,
                 'relative_path': row['relative_path'],
+                **({'block_name': block_name} if block_name else {}),
             }
         sources.extend(binding['sources'])
         bindings.extend(binding['bindings'])

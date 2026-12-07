@@ -19,6 +19,18 @@ def build_field_command(action: str, payload: dict[str, Any] | None = None) -> F
     return FieldCommand(action=normalized_action, payload=dict(payload or {}))
 
 
+def _logical_source_keys(sources: list[dict] | None) -> set[tuple]:
+    """按底层文件引用去重统计逻辑资产数，同一 .vtm 展开的多个子块合并计 1 个会话配额。"""
+    keys = set()
+    for source in sources or []:
+        ref = source.get("ref") if isinstance(source, dict) else None
+        if isinstance(ref, dict) and ref.get("asset_id"):
+            keys.add((ref.get("asset_id"), ref.get("revision"), ref.get("member", "")))
+        else:
+            keys.add(("id", source.get("id")))
+    return keys
+
+
 __all__ = ["build_field_command"]
 
 
@@ -52,9 +64,10 @@ def append_sources(runtime, session_id, context_id, binding_context):
     max_assets = session_limits()["max_session_assets"]
     # 锁住单会话通道和上下文发布，避免并发追加覆盖彼此。
     with runtime.sessions.lock:
-        existing_count = len(context.get("sources") or [])
-        if existing_count + len(sources) > max_assets:
-            raise ValueError(f"单个会话最多只能加载 {max_assets} 个可视化资产（当前已有 {existing_count} 个）")
+        existing_keys = _logical_source_keys(context.get("sources"))
+        added_keys = _logical_source_keys(sources) - existing_keys
+        if len(existing_keys) + len(added_keys) > max_assets:
+            raise ValueError(f"单个会话最多只能加载 {max_assets} 个可视化资产（当前已有 {len(existing_keys)} 个）")
         snapshot = session["channel"].call(
             {"operation": "append_sources", "sources": sources, "bindings": bindings}
         )
@@ -66,18 +79,17 @@ def append_sources(runtime, session_id, context_id, binding_context):
 
 
 def append_registered_source(runtime, session_id, context_id, asset_id, member=""):
-    """独立 Vis 只接受本模块资产身份，不接受用户提交的文件路径。"""
-    from uuid import uuid4
+    """独立 Vis 只接受本模块资产身份，不接受用户提交的文件路径；支持复合 VTM 自动展开。"""
+    from pathlib import Path
+    import xml.etree.ElementTree as ET
 
-    from ai4e_viz.modules.dataAssets import get_artifact, resolve_data_asset_file, source_fingerprint
+    from ai4e_viz.modules.dataAssets import get_artifact, resolve_data_asset_file, source_binding
 
     context = runtime.context(context_id)
     if context.get("host") == "dojo":
         raise ValueError("host_source_authorization_required")
     _, file_path = resolve_data_asset_file(asset_id, owner=context.get('user_id'))
     asset = get_artifact(asset_id)
-    from pathlib import Path
-
     path = Path(file_path)
     if member:
         from ai4e_viz.infrastructure.storage.atomic import contained
@@ -85,15 +97,19 @@ def append_registered_source(runtime, session_id, context_id, asset_id, member="
         if not path.is_dir():
             raise ValueError("source_member_requires_directory")
         path = contained(path, member)
-    ref = {"asset_id": asset_id, "revision": source_fingerprint(path)}
-    if member:
-        ref["member"] = member
-    value = runtime.register(
-        {
-            "sources": [{"id": uuid4().hex, "name": asset.get("name", asset_id), "ref": ref}],
-            "bindings": [{"ref": ref, "path": str(path)}],
-        }
-    )
+    binding = source_binding(path, asset.get("name", asset_id), asset_id=asset_id, member=member)
+    for source in binding["sources"]:
+        origin = dict(source.get("origin") or {})
+        origin.setdefault("kind", "upload")
+        origin.setdefault("file_name", source.get("name") or asset.get("name", asset_id))
+        profile = asset.get("profile") or {}
+        if profile.get("oss_key"):
+            origin["relative_path"] = profile["oss_key"]
+        source["origin"] = origin
+    try:
+        value = runtime.register(binding)
+    except ET.ParseError as exc:
+        raise ValueError("复合VTK文件格式无效") from exc
     try:
         return append_sources(runtime, session_id, context_id, runtime.context(value["context_id"]))
     finally:
@@ -114,24 +130,33 @@ def import_job_results(runtime, session_id, context_id, artifact_ids, request_id
             if previous['selection'] != selection:
                 raise ValueError('job_import_request_conflict')
             return previous['receipt']
-        existing_sources = len(context.get('sources') or [])
+        existing_sources = len(_logical_source_keys(context.get('sources')))
         if existing_sources + len(artifact_ids) > max_assets:
             raise ValueError(f'单个会话最多只能加载 {max_assets} 个可视化资产（当前已有 {existing_sources} 个三维来源，本次请求 {len(artifact_ids)} 个）')
         binding = job_result_bindings(context, artifact_ids)
         data_files = binding.pop('data_files')
         snapshot = None
         if binding['sources']:
-            # 多个三维网格按顺序逐个追加，避免单次大批量构网压垮渲染内存。
+            # 同一逻辑来源（同一 ref，如一个 .vtm 的多个子块）共享一次绑定注册，避免重复计算依赖快照；不同资产按顺序逐个追加。
             ref_bindings = {json.dumps(item['ref'], sort_keys=True): item for item in binding['bindings']}
+            grouped: list[tuple[str, list[dict]]] = []
+            group_index: dict[str, int] = {}
             for source in binding['sources']:
                 key = json.dumps(source['ref'], sort_keys=True)
-                one = {'sources': [source], 'bindings': [ref_bindings[key]] if key in ref_bindings else binding['bindings']}
-                registered = runtime.register(one)
+                if key not in group_index:
+                    group_index[key] = len(grouped)
+                    grouped.append((key, []))
+                grouped[group_index[key]][1].append(source)
+            for key, group_sources in grouped:
+                batch = {
+                    'sources': group_sources,
+                    'bindings': [ref_bindings[key]] if key in ref_bindings else binding['bindings'],
+                }
+                registered = runtime.register(batch)
                 try:
                     snapshot = append_sources(runtime, session_id, context_id, runtime.context(registered['context_id']))
                 finally:
                     runtime.contexts.pop(registered['context_id'], None)
-        # 数据类文件不改三维场景，回执里交给前端按顺序加载并限额开窗；只选数据文件时 snapshot 为空。
         receipt = {'request_id': request_id, 'status': 'succeeded', 'artifact_ids': artifact_ids,
                    'source_ids': [row['id'] for row in binding['sources']], 'data_files': data_files, 'snapshot': snapshot}
         receipts[request_id] = {'selection': selection, 'receipt': receipt}

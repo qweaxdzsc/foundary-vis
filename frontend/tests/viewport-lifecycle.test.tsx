@@ -8,7 +8,7 @@ vi.mock('@kitware/vtk.js/Rendering/Profiles/All',()=>({}));
 vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow',()=>({default:{newInstance:()=>mocked.view}}));
 vi.mock('@kitware/vtk.js/Rendering/Misc/RemoteView',()=>({default:{newInstance:()=>mocked.view}}));
 vi.mock('@kitware/vtk.js/Rendering/Misc/SynchronizableRenderWindow',()=>({default:{decorate:(_rw:any,name:string)=>{mocked.names.push(name);return mocked.sync;},getSynchronizerContext:()=>mocked.context,clearSynchronizerContext:mocked.clear}}));
-vi.mock('../src/render/connection',()=>({openRenderConnection:mocked.open}));
+vi.mock('../src/render/connection',()=>({openRenderConnection:mocked.open,renderErrorText:(e:unknown)=>String(e)}));
 vi.mock('@kitware/vtk.js/Interaction/Style/InteractorStyleManipulator',()=>({default:{newInstance:()=>{const style={deleted:false,addMouseManipulator:vi.fn(),setCenterOfRotation:vi.fn(),delete:vi.fn(()=>{style.deleted=true;})};mocked.styles.push(style);return style;}}}));
 vi.mock('@kitware/vtk.js/Interaction/Manipulators/MouseCameraTrackballRotateManipulator',()=>({default:{newInstance:()=>({delete:vi.fn()})}}));
 vi.mock('@kitware/vtk.js/Interaction/Manipulators/MouseCameraTrackballPanManipulator',()=>({default:{newInstance:()=>({delete:vi.fn()})}}));

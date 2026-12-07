@@ -1,4 +1,4 @@
-"""可视化支持格式：唯一来源是 resources/formats.json，改格式只改那份配置。"""
+"""可视化支持格式：唯一来源是 resources/formats.json，并补充通用几何与并行 VTK 网格读取后缀。"""
 
 import json
 import os
@@ -10,6 +10,9 @@ VIEWS = ('mesh', 'tensor', 'table', 'chart', 'text')
 # 单个可视化会话资产与自动开窗上限；可通过环境变量覆盖，作为前后端统一配置的唯一来源。
 DEFAULT_MAX_SESSION_ASSETS = 20
 DEFAULT_AUTO_OPEN_WINDOWS = 4
+# 通用几何与并行 VTK 格式（与 VTK 读取器对齐，允许上传、服务器浏览与作业导入）。
+EXTRA_MESH_SUFFIXES = frozenset({'.stl', '.ply', '.obj', '.pvtu', '.pvtp', '.pvti', '.pvtr', '.pvts'})
+COMPOSITE_INDEX_SUFFIXES = frozenset({'.pvd', '.vtm', '.pvtu', '.pvtp', '.pvti', '.pvtr', '.pvts'})
 
 
 def _positive_env(name, default):
@@ -62,15 +65,20 @@ def _suffixes(views):
 
 
 MESH_SUFFIXES = _suffixes({'mesh'})
+ALL_MESH_SUFFIXES = MESH_SUFFIXES | EXTRA_MESH_SUFFIXES
 TENSOR_SUFFIXES = _suffixes({'tensor'})
 DATA_SUFFIXES = _suffixes(set(VIEWS) - {'mesh'})
 ALL_SUFFIXES = MESH_SUFFIXES | DATA_SUFFIXES
+UPLOAD_ALL_SUFFIXES = ALL_MESH_SUFFIXES | DATA_SUFFIXES
 
 
 def categories_of(suffix):
     """后缀所属的大类，按配置顺序；第一个就是默认打开方式。"""
     suffix = suffix.lower()
-    return [item for item in FORMATS['categories'] if suffix in item['suffixes']]
+    found = [item for item in FORMATS['categories'] if suffix in item['suffixes']]
+    if not found and suffix in EXTRA_MESH_SUFFIXES:
+        return [item for item in FORMATS['categories'] if item['view'] == 'mesh']
+    return found
 
 
 def format_fields(name):

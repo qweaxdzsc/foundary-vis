@@ -98,13 +98,28 @@
       "Body_upload_meshes_api_artifacts_post": {
         "properties": {
           "files": {
-            "description": "待上传的网格文件列表，使用multipart/form-data；上传保存为本实例资产，与原位打开服务器文件不同。",
+            "description": "待上传的文件列表（支持单文件、多文件或保留相对路径的文件夹上传）。",
             "items": {
               "contentMediaType": "application/octet-stream",
               "type": "string"
             },
             "title": "Files",
             "type": "array"
+          },
+          "relative_paths": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选相对路径清单（与 files 一一对应，用于保留文件夹结构以支持 VTM/PVD 多文件联动）。",
+            "title": "Relative Paths"
           }
         },
         "required": [
@@ -1970,6 +1985,18 @@
             "description": "上传网格的稳定资产标识。",
             "title": "Artifact Id"
           },
+          "companion_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "复合索引折叠的附属文件数量。",
+            "title": "Companion Count"
+          },
           "format": {
             "anyOf": [
               {
@@ -2015,6 +2042,18 @@
             ],
             "description": "原始文件的字节数。",
             "title": "Size Bytes"
+          },
+          "time_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "瞬态多时间步总数（仅多时间步资产返回）。",
+            "title": "Time Steps"
           },
           "updated_at": {
             "anyOf": [
@@ -3219,6 +3258,30 @@
             "description": "上传网格的稳定资产标识。",
             "title": "Artifact Id",
             "type": "string"
+          },
+          "companion_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "复合索引折叠的附属文件数量。",
+            "title": "Companion Count"
+          },
+          "time_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "瞬态多时间步总数（仅多时间步资产返回）。",
+            "title": "Time Steps"
           }
         },
         "required": [
@@ -3786,7 +3849,7 @@
     },
     "/api/artifacts": {
       "get": {
-        "description": "列出当前独立实例中上传的网格。",
+        "description": "列出当前实例/用户已上传的可视化资产。",
         "operationId": "list_meshes_api_artifacts_get",
         "responses": {
           "200": {
@@ -3800,13 +3863,13 @@
             "description": "独立站返回实例资产；启用宿主认证后仅返回当前用户的上传资产。"
           }
         },
-        "summary": "列出已上传网格",
+        "summary": "列出已上传资产",
         "tags": [
           "网格与文件"
         ]
       },
       "post": {
-        "description": "使用原工作台上传表单登记网格文件。",
+        "description": "流式接收并校验上传文件；支持独立 OSS 前缀、全格式与 VTM/PVD 复合文件。",
         "operationId": "upload_meshes_api_artifacts_post",
         "requestBody": {
           "content": {
@@ -3827,7 +3890,7 @@
                 }
               }
             },
-            "description": "返回每个上传文件的公开资产信息和稳定标识；后续通过来源追加接口加载。"
+            "description": "流式写入独立 OSS 前缀并返回公开资产信息和稳定标识；网格走三维追加，数据文件返回 _uploads 视图引用。"
           },
           "422": {
             "content": {
@@ -3840,7 +3903,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "上传网格文件",
+        "summary": "上传可视化文件",
         "tags": [
           "网格与文件"
         ]
@@ -5172,23 +5235,23 @@
             }
           },
           {
-            "description": "授权目录根标识；_examples 为随包只读的内置案例根，只能打开案例清单里的文件。",
+            "description": "授权目录根标识；_examples 为内置案例根，_uploads 为已上传数据资产根。",
             "in": "query",
             "name": "root_id",
             "required": true,
             "schema": {
-              "description": "授权目录根标识；_examples 为随包只读的内置案例根，只能打开案例清单里的文件。",
+              "description": "授权目录根标识；_examples 为内置案例根，_uploads 为已上传数据资产根。",
               "title": "Root Id",
               "type": "string"
             }
           },
           {
-            "description": "授权根内的相对文件路径，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。",
+            "description": "授权根内的相对文件路径或上传资产 ID，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。",
             "in": "query",
             "name": "path",
             "required": true,
             "schema": {
-              "description": "授权根内的相对文件路径，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。",
+              "description": "授权根内的相对文件路径或上传资产 ID，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。",
               "title": "Path",
               "type": "string"
             }
@@ -5250,7 +5313,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "预览服务器数据文件",
+        "summary": "预览服务器或已上传数据文件",
         "tags": [
           "网格与文件"
         ]
@@ -5273,23 +5336,23 @@
             }
           },
           {
-            "description": "授权目录根标识；_examples 为随包只读的内置案例根。",
+            "description": "授权目录根标识；_examples 为内置案例根，_uploads 为已上传数据资产根。",
             "in": "query",
             "name": "root_id",
             "required": true,
             "schema": {
-              "description": "授权目录根标识；_examples 为随包只读的内置案例根。",
+              "description": "授权目录根标识；_examples 为内置案例根，_uploads 为已上传数据资产根。",
               "title": "Root Id",
               "type": "string"
             }
           },
           {
-            "description": "授权根内的相对文件路径，后缀为npy/npz/pt/pth。",
+            "description": "授权根内的相对文件路径或上传资产 ID，后缀为npy/npz/pt/pth。",
             "in": "query",
             "name": "path",
             "required": true,
             "schema": {
-              "description": "授权根内的相对文件路径，后缀为npy/npz/pt/pth。",
+              "description": "授权根内的相对文件路径或上传资产 ID，后缀为npy/npz/pt/pth。",
               "title": "Path",
               "type": "string"
             }

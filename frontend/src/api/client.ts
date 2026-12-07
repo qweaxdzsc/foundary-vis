@@ -18,6 +18,9 @@ const AUTH_MESSAGES:Record<string,string|((status:number)=>string)>={
  vis_control_unavailable:'暂时连不上账号服务，请稍后重试',
  vis_control_invalid_response:'账号服务返回异常，请稍后重试',
  vis_control_not_configured:'可视化服务未配置账号校验，请联系管理员',
+ vis_write_forbidden:'当前任务为只读权限，无法上传文件或保存配置',
+ upload_not_authorized:'无权访问该已上传文件',
+ source_member_outside_root_or_missing:'复合文件缺少关联子块或引用路径越界',
 };
 export function authMessage(code:string,status:number):string|undefined{const value=AUTH_MESSAGES[code];return typeof value==='function'?value(status):value;}
 /** 建立可被宿主替换传输的客户端，所有URL均相对明确服务根。 */
@@ -48,7 +51,40 @@ export function createVisClient(options:ClientOptions){
   filePreview:(item:{root_id:string;path:string;member?:string;offset?:number;limit?:number},signal?:AbortSignal)=>request<DataPreview>(`/api/server-files/preview?${new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',offset:String(item.offset||0),limit:String(item.limit||200)})}`,{signal}),
   tensorSlice:(item:{root_id:string;path:string;member?:string;x?:number;y?:number;index?:number[];facet?:number|null},signal?:AbortSignal)=>{const query=new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',index:(item.index||[]).join(',')});if(item.x!==undefined)query.set('x',String(item.x));if(item.y!==undefined)query.set('y',String(item.y));if(item.facet!==undefined&&item.facet!==null)query.set('facet',String(item.facet));return request<TensorSlice>(`/api/server-files/tensor?${query}`,{signal});},
   openServerFile:(id:string,item:{root_id:string;path:string;block?:number})=>post<Snapshot>(sessionPath(id,'/files'),{context_id:contextId,...item}),
-  upload:(files:File[],signal?:AbortSignal)=>{const body=new FormData();files.forEach(file=>body.append('files',file));return request<UploadedAssetList>('/api/artifacts',{method:'POST',body,signal});},
+  upload:(files:File[],signal?:AbortSignal,extra?:{relativePaths?:string[];onProgress?:(percent:number)=>void})=>{
+   const body=new FormData();
+   files.forEach((file,index)=>{
+    body.append('files',file);
+    if(extra?.relativePaths?.[index])body.append('relative_paths',extra.relativePaths[index]);
+   });
+   if(extra?.onProgress&&!options.transport&&typeof XMLHttpRequest!=='undefined'){
+    return new Promise<UploadedAssetList>((resolve,reject)=>{
+     const xhr=new XMLHttpRequest();
+     xhr.open('POST',url('/api/artifacts'));
+     xhr.withCredentials=true;
+     if(contextId)xhr.setRequestHeader('X-VIS-Context',encodeURIComponent(contextId));
+     const csrfMatch=typeof document!=='undefined'?document.cookie.match(/(?:^|;\s*)foundry_control_csrf_token=([^;]+)/):null;
+     if(csrfMatch?.[1])xhr.setRequestHeader('X-CSRF-Token',decodeURIComponent(csrfMatch[1]));
+     xhr.upload.onprogress=event=>{if(event.lengthComputable&&event.total>0)extra.onProgress?.(Math.min(99,Math.round((event.loaded/event.total)*100)));};
+     const onAbort=()=>xhr.abort();
+     signal?.addEventListener('abort',onAbort,{once:true});
+     xhr.onload=()=>{
+      signal?.removeEventListener('abort',onAbort);
+      let parsed:any={};
+      try{parsed=xhr.responseText?JSON.parse(xhr.responseText):{};}catch{parsed={detail:xhr.statusText};}
+      if(xhr.status>=200&&xhr.status<300){extra.onProgress?.(100);resolve(parsed as UploadedAssetList);return;}
+      const detail=parsed.error||parsed.detail||parsed;
+      const raw=typeof detail==='string'?detail:detail.message||JSON.stringify(detail);
+      const code=typeof detail==='string'?detail:detail.code;
+      reject(new VisError(authMessage(code??'',xhr.status)??raw,xhr.status,code,detail.request_id??parsed.request_id));
+     };
+     xhr.onerror=()=>{signal?.removeEventListener('abort',onAbort);reject(new VisError('网络错误，上传失败',0));};
+     xhr.onabort=()=>{signal?.removeEventListener('abort',onAbort);reject(new DOMException('上传已取消','AbortError'));};
+     xhr.send(body);
+    });
+   }
+   return request<UploadedAssetList>('/api/artifacts',{method:'POST',body,signal});
+  },
   artifacts:()=>request<PublicAssetList>('/api/artifacts'),
   appendAsset:(id:string,asset_id:string,member?:string)=>post<Snapshot>(sessionPath(id,'/sources'),{context_id:contextId,asset_id,...(member?{member}:{})}),
   examples:()=>request<{items:ExampleItem[]}>(`/api/examples?context_id=${encodeURIComponent(contextId)}`),

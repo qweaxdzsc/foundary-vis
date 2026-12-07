@@ -1,13 +1,16 @@
 """完整网格、显式点云和时间数据读取；不使用预览抽稀结果计算。"""
 
+import math
 import xml.etree.ElementTree as ET
 from copy import deepcopy
 from pathlib import Path
 
-from ai4e_viz.modules.dataAssets import resolve_external
+from ai4e_viz.modules.dataAssets import resolve_external, verify_dependency_member
+from ai4e_viz.readers.mesh import VTKHDF_SUFFIXES, vtkhdf_time_steps
 
-# 命名块清单只随文件身份变化；工作台每次刷新都问一次，不能每次从盘重读整网。
+# 命名块与 PVD 清单只随文件身份变化；工作台每次刷新或播帧都问一次，不能每次从盘重读整网。
 _NAMED_BLOCK_CACHE: dict[tuple, list[dict]] = {}
+_PVD_ENTRY_CACHE: dict[tuple, list[tuple[float, str]]] = {}
 
 
 def _named_block_cache_key(path, reader: str | None):
@@ -21,46 +24,109 @@ def _named_block_cache_key(path, reader: str | None):
     return (str(resolved), reader or "", stamp)
 
 
+def pvd_entries(path: Path) -> list[tuple[float, str]]:
+    """解析并缓存 PVD 的 (timestep, file) 条目清单。"""
+    resolved = Path(path).resolve()
+    key = _named_block_cache_key(resolved, "pvd")
+    cached = _PVD_ENTRY_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
+    entries: list[tuple[float, str]] = []
+    for elem in ET.parse(resolved).iter("DataSet"):
+        file_ref = elem.attrib.get("file")
+        if not file_ref:
+            continue
+        raw_t = elem.attrib.get("timestep")
+        if raw_t is None:
+            continue
+        entries.append((float(raw_t), file_ref))
+    _PVD_ENTRY_CACHE[key] = list(entries)
+    return entries
+
+
+# PVD（XML float64）与 VTKHDF（HDF5 float32）混用时存在 ~1e-7 量级单精度尾差，统一用 1e-6 相对容差对齐。
+TIME_REL_TOL = 1e-6
+TIME_ABS_TOL = 1e-9
+
+
+def _match_time(selected: float, times: list[float]) -> float | None:
+    """精确优先匹配物理时间，其次采用单精度容差对齐跨格式精度误差；真正缺帧返回 None。"""
+    if selected in times:
+        return selected
+    best = min(times, key=lambda value: abs(value - selected))
+    if math.isclose(best, selected, rel_tol=TIME_REL_TOL, abs_tol=TIME_ABS_TOL):
+        return best
+    return None
+
+
 def source_times(binding: dict) -> list[float]:
-    """读取明确时间清单，静态数据不虚构时间。"""
+    """读取明确时间清单（PVD、VTKHDF 或显式帧序列），静态数据不虚构时间。"""
     path = Path(binding["path"])
-    if path.suffix.lower() == ".pvd":
-        return sorted({float(e.attrib["timestep"]) for e in ET.parse(path).iter("DataSet")})
+    suffix = path.suffix.lower()
+    if suffix == ".pvd":
+        return sorted({t for t, _ in pvd_entries(path)})
+    if suffix in VTKHDF_SUFFIXES or binding.get("reader") == "vtkhdf":
+        return [t for t, _ in vtkhdf_time_steps(path, binding.get("reader"))]
     return sorted(float(x["time"]) for x in binding.get("frames", []))
 
 
-def resolve_physical_path(source: dict, bindings: list[dict], time: float | None = None):
-    """时间索引和直接来源统一解析到精确帧，命名面也复用相同边界。"""
-    binding = resolve_external(source, bindings)
+def resolve_physical_target(source: dict, bindings: list[dict], time: float | None = None):
+    """时间索引、VTKHDF 步号与直接来源统一解析到精确目标（路径, 步号, 时间数组）。"""
+    binding = resolve_external(source, bindings, verify_all_dependencies=False)
     path = Path(binding["path"])
+    suffix = path.suffix.lower()
     times = source_times(binding)
+    step: int | None = None
     if times:
-        selected = times[0] if time is None else float(time)
-        if selected not in times:
+        requested = times[0] if time is None else float(time)
+        selected = _match_time(requested, times)
+        if selected is None:
             raise ValueError("missing_time_frame")
-        if path.suffix.lower() == ".pvd":
+        if suffix == ".pvd":
             entries = [
-                e for e in ET.parse(path).iter("DataSet") if float(e.attrib["timestep"]) == selected
+                file_ref
+                for t, file_ref in pvd_entries(path)
+                if math.isclose(t, selected, rel_tol=TIME_REL_TOL, abs_tol=TIME_ABS_TOL)
             ]
             part = source.get("part", 0)
             if part >= len(entries):
                 raise ValueError("invalid_time_part")
             from ai4e_viz.infrastructure.storage.atomic import contained
 
-            path = contained(path.parent, entries[part].attrib["file"])
+            target = contained(path.parent, entries[part])
+            verify_dependency_member(binding, path.parent, target)
+            path = target
+        elif suffix in VTKHDF_SUFFIXES or source.get("reader") == "vtkhdf":
+            pairs = vtkhdf_time_steps(path, source.get("reader"))
+            matched = next(
+                (idx for t, idx in pairs if math.isclose(t, selected, rel_tol=TIME_REL_TOL, abs_tol=TIME_ABS_TOL)),
+                None,
+            )
+            if matched is None:
+                raise ValueError("missing_time_frame")
+            step = matched
         else:
-            frame = next(f for f in binding["frames"] if float(f["time"]) == selected)
+            frame = next(
+                f for f in binding["frames"]
+                if math.isclose(float(f["time"]), selected, rel_tol=TIME_REL_TOL, abs_tol=TIME_ABS_TOL)
+            )
             path = Path(frame["path"])
             from ai4e_viz.modules.dataAssets import source_fingerprint
 
             if source_fingerprint(path) != frame["revision"]:
                 raise ValueError("source_revision_mismatch")
+    return path, step, times
+
+
+def resolve_physical_path(source: dict, bindings: list[dict], time: float | None = None):
+    """兼容既有只取路径与时间数组的调用方。"""
+    path, _, times = resolve_physical_target(source, bindings, time)
     return path, times
 
 
 def load_physical(source: dict, bindings: list[dict], time: float | None = None):
     """精确选择时间和块，数组必须声明几何与实体身份。"""
-    path, times = resolve_physical_path(source, bindings, time)
+    path, step, times = resolve_physical_target(source, bindings, time)
     if source.get("geometry"):
         from ai4e_viz.conversion.tensor_points import read_tensor_points
 
@@ -68,7 +134,7 @@ def load_physical(source: dict, bindings: list[dict], time: float | None = None)
     else:
         from ai4e_viz.readers.mesh import read_mesh
 
-        mesh = read_mesh(path, source.get("block"), source.get("reader"))
+        mesh = read_mesh(path, source.get("block"), source.get("reader"), step=step)
     for count, attributes in [
         (mesh.GetNumberOfPoints(), mesh.GetPointData()),
         (mesh.GetNumberOfCells(), mesh.GetCellData()),

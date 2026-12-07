@@ -14,7 +14,7 @@ def sample_history(source: dict, bindings: list, positions: list) -> list[dict]:
     from ai4e_viz.modules.dataAssets import resolve_external
     from ai4e_viz.modules.visDatasets import load_physical, source_times
     from ai4e_viz.modules.visEngine import probe
-    binding = resolve_external(source, bindings)
+    binding = resolve_external(source, bindings, verify_all_dependencies=False)
     times = source_times(binding)
     if not times:
         raise ValueError('temporal_source_required')

@@ -67,14 +67,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 列出已上传网格
-         * @description 列出当前独立实例中上传的网格。
+         * 列出已上传资产
+         * @description 列出当前实例/用户已上传的可视化资产。
          */
         get: operations["list_meshes_api_artifacts_get"];
         put?: never;
         /**
-         * 上传网格文件
-         * @description 使用原工作台上传表单登记网格文件。
+         * 上传可视化文件
+         * @description 流式接收并校验上传文件；支持独立 OSS 前缀、全格式与 VTM/PVD 复合文件。
          */
         post: operations["upload_meshes_api_artifacts_post"];
         delete?: never;
@@ -568,7 +568,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 预览服务器数据文件
+         * 预览服务器或已上传数据文件
          * @description 按授权根读取数据文件的一页；越权、格式不支持或参数无效由全局处理转成错误响应。
          */
         get: operations["preview_file_api_server_files_preview_get"];
@@ -854,9 +854,14 @@ export interface components {
         Body_upload_meshes_api_artifacts_post: {
             /**
              * Files
-             * @description 待上传的网格文件列表，使用multipart/form-data；上传保存为本实例资产，与原位打开服务器文件不同。
+             * @description 待上传的文件列表（支持单文件、多文件或保留相对路径的文件夹上传）。
              */
             files: string[];
+            /**
+             * Relative Paths
+             * @description 可选相对路径清单（与 files 一一对应，用于保留文件夹结构以支持 VTM/PVD 多文件联动）。
+             */
+            relative_paths?: string[] | null;
         };
         /**
          * Camera
@@ -1915,6 +1920,11 @@ export interface components {
              */
             artifact_id: string | null;
             /**
+             * Companion Count
+             * @description 复合索引折叠的附属文件数量。
+             */
+            companion_count?: number | null;
+            /**
              * Format
              * @description 文件或输出格式。
              */
@@ -1939,6 +1949,11 @@ export interface components {
              * @description 原始文件的字节数。
              */
             size_bytes: number | null;
+            /**
+             * Time Steps
+             * @description 瞬态多时间步总数（仅多时间步资产返回）。
+             */
+            time_steps?: number | null;
             /**
              * Updated At
              * @description 资产更新时间。
@@ -2635,6 +2650,16 @@ export interface components {
              * @description 上传网格的稳定资产标识。
              */
             artifact_id: string;
+            /**
+             * Companion Count
+             * @description 复合索引折叠的附属文件数量。
+             */
+            companion_count?: number | null;
+            /**
+             * Time Steps
+             * @description 瞬态多时间步总数（仅多时间步资产返回）。
+             */
+            time_steps?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -2942,7 +2967,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 返回每个上传文件的公开资产信息和稳定标识；后续通过来源追加接口加载。 */
+            /** @description 流式写入独立 OSS 前缀并返回公开资产信息和稳定标识；网格走三维追加，数据文件返回 _uploads 视图引用。 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -3820,9 +3845,9 @@ export interface operations {
             query: {
                 /** @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。 */
                 context_id: string;
-                /** @description 授权目录根标识；_examples 为随包只读的内置案例根，只能打开案例清单里的文件。 */
+                /** @description 授权目录根标识；_examples 为内置案例根，_uploads 为已上传数据资产根。 */
                 root_id: string;
-                /** @description 授权根内的相对文件路径，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。 */
+                /** @description 授权根内的相对文件路径或上传资产 ID，后缀为csv/tsv/txt/dat/json/npy/npz/pt/pth。 */
                 path: string;
                 /** @description NPZ或PT字典内的数组名；留空取第一个。 */
                 member?: string;
@@ -3862,9 +3887,9 @@ export interface operations {
             query: {
                 /** @description 可信上下文标识。 */
                 context_id: string;
-                /** @description 授权目录根标识；_examples 为随包只读的内置案例根。 */
+                /** @description 授权目录根标识；_examples 为内置案例根，_uploads 为已上传数据资产根。 */
                 root_id: string;
-                /** @description 授权根内的相对文件路径，后缀为npy/npz/pt/pth。 */
+                /** @description 授权根内的相对文件路径或上传资产 ID，后缀为npy/npz/pt/pth。 */
                 path: string;
                 /** @description NPZ或PT字典内的数组名；留空取第一个。 */
                 member?: string;

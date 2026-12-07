@@ -13,6 +13,8 @@ class PublicAsset(BaseModel):
     updated_at: str | None = Field(description='资产更新时间。')
     id: str = Field(description='目标对象或数据实体标识；具体含义按操作类型确定。')
     leaf: bool = Field(description='是否为可选择的叶子资产。')
+    time_steps: int | None = Field(default=None, description='瞬态多时间步总数（仅多时间步资产返回）。')
+    companion_count: int | None = Field(default=None, description='复合索引折叠的附属文件数量。')
 
 
 class UploadedAsset(BaseModel):
@@ -20,6 +22,8 @@ class UploadedAsset(BaseModel):
     model_config = ConfigDict(extra='allow')
     artifact: PublicAsset = Field(description='公开资产信息，不包含服务器私有存储路径。')
     artifact_id: str = Field(description='上传网格的稳定资产标识。')
+    time_steps: int | None = Field(default=None, description='瞬态多时间步总数（仅多时间步资产返回）。')
+    companion_count: int | None = Field(default=None, description='复合索引折叠的附属文件数量。')
 
 
 class PublicAssetList(BaseModel):

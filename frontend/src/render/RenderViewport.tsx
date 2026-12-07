@@ -106,7 +106,7 @@ export function RenderViewport(props:RenderViewportProps){
    own(()=>latest.current.onCaptureSource?.(null));if(disposed)return;
    let animationFrame=0,lastSize='';
    /** 非零尺寸去重并节流到动画帧；local仍把真实尺寸交给服务重排注记。 */
-   const resized=()=>{cancelAnimationFrame(animationFrame);animationFrame=requestAnimationFrame(()=>{if(disposed||!node.current)return;const box=node.current.getBoundingClientRect();if(box.width<=0||box.height<=0)return;const width=Math.max(1,Math.floor(box.width*(props.mode==='local'?devicePixelRatio||1:1))),height=Math.max(1,Math.floor(box.height*(props.mode==='local'?devicePixelRatio||1:1))),size=`${width}:${height}`;if(size===lastSize)return;lastSize=size;view.resize();if(props.mode==='local')void session.call('viewport.image.push.original.size',[details.render_window_id,width,height]).then(()=>update()).catch(report);});};
+   const resized=()=>{cancelAnimationFrame(animationFrame);animationFrame=requestAnimationFrame(()=>{if(disposed||!node.current)return;const box=node.current.getBoundingClientRect();if(box.width<=0||box.height<=0){lastSize='';return;}const width=Math.max(1,Math.floor(box.width*(props.mode==='local'?devicePixelRatio||1:1))),height=Math.max(1,Math.floor(box.height*(props.mode==='local'?devicePixelRatio||1:1))),size=`${width}:${height}`;if(size===lastSize)return;lastSize=size;view.resize();if(props.mode==='local')void session.call('viewport.image.push.original.size',[details.render_window_id,width,height]).then(()=>update()).catch(report);});};
    const observer=new ResizeObserver(resized);observer.observe(node.current!);own(()=>{observer.disconnect();cancelAnimationFrame(animationFrame);});resized();
   }
   void start().catch(report);

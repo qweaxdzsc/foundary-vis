@@ -1,4 +1,4 @@
-"""受控服务器目录与包内案例；只读引用原文件，不写入上传资产库。"""
+"""受控服务器目录、已上传资产与包内案例；只读引用原文件，不写入上传资产库。"""
 
 import hashlib
 import json
@@ -8,8 +8,9 @@ import re
 from uuid import uuid4
 
 from ai4e_viz.infrastructure.storage.atomic import contained
+from .application import UPLOAD_ROOT_ID, resolve_data_asset_file
 from .externalSources import fingerprint
-from .formats import CATEGORIES, DATA_SUFFIXES, MESH_SUFFIXES
+from .formats import ALL_MESH_SUFFIXES, CATEGORIES, DATA_SUFFIXES, MESH_SUFFIXES
 
 EXAMPLE_DIR = Path(__file__).resolve().parents[2] / 'resources/examples'
 EXAMPLES = {
@@ -19,6 +20,7 @@ EXAMPLES = {
 # 小案例按大类组织在 cases/ 下，由 scripts/make-examples.py 生成清单；数据类案例经只读的内置根读取。
 CASE_DIR = EXAMPLE_DIR / 'cases'
 EXAMPLE_ROOT_ID = '_examples'   # 以下划线开头，部署配置的目录身份不可能与之重名
+MAX_AUTO_EXPAND_BLOCKS = 16
 
 
 def _cases():
@@ -53,7 +55,6 @@ def default_file_roots():
     configured = os.environ.get('AI4E_VIS_FILE_ROOT', '').strip()
     if configured:
         return normalize_file_roots({'default': {'name': configured, 'path': configured}})
-    # 保留旧的多目录配置。显式空对象仍表示禁止浏览，空字符串等同未配置。
     multiple = os.environ.get('AI4E_VIS_FILE_ROOTS', '').strip()
     if multiple:
         values = json.loads(multiple)
@@ -61,7 +62,6 @@ def default_file_roots():
             raise ValueError('AI4E_VIS_FILE_ROOTS 必须是名称到绝对目录的 JSON 对象')
         return normalize_file_roots({f'configured-{index}': {'name': name, 'path': path}
                                      for index, (name, path) in enumerate(values.items())})
-    # Windows逐盘授权根，POSIX从/开始；容器和操作系统自身的读权限仍然有效。
     drives = os.listdrives() if hasattr(os, 'listdrives') else [Path('/').anchor]
     return normalize_file_roots({f'filesystem-{index}': {'name': '服务器文件系统 ' + path, 'path': path}
                                  for index, path in enumerate(drives)})
@@ -72,10 +72,19 @@ def file_roots(context):
     return [{'text': value['name'], 'value': key} for key, value in context.get('file_roots', {}).items()]
 
 
-def server_path(context, root_id, relative='', *, directory=False, suffixes=MESH_SUFFIXES):
+def server_path(context, root_id, relative='', *, directory=False, suffixes=ALL_MESH_SUFFIXES):
     """约束相对路径及符号链接，根目录只可用于列表而不可当作文件打开。"""
+    if root_id == UPLOAD_ROOT_ID:
+        if directory or not relative:
+            raise ValueError('未授权的文件目录')
+        _, file_path = resolve_data_asset_file(relative, owner=context.get('user_id'))
+        path = Path(file_path).resolve()
+        if not path.is_file():
+            raise FileNotFoundError('所选文件或目录不存在')
+        if path.suffix.lower() not in suffixes:
+            raise ValueError('请选择支持的数据文件')
+        return path.parent, path
     if root_id == EXAMPLE_ROOT_ID:
-        # 内置案例根随包只读，所有用户可用；只允许打开清单登记过的案例文件，不允许浏览目录。
         if directory or relative not in {item['path'] for item in CASES.values()}:
             raise ValueError('未知案例')
         root = {'path': str(CASE_DIR)}
@@ -92,7 +101,7 @@ def server_path(context, root_id, relative='', *, directory=False, suffixes=MESH
     if directory and not path.is_dir():
         raise ValueError('请选择目录')
     if not directory and (not path.is_file() or path.suffix.lower() not in suffixes):
-        raise ValueError('请选择支持的 VTK 文件' if suffixes is MESH_SUFFIXES else '请选择支持的数据文件')
+        raise ValueError('请选择支持的 VTK 文件' if suffixes is ALL_MESH_SUFFIXES else '请选择支持的数据文件')
     return base, path
 
 
@@ -106,10 +115,8 @@ def list_server_files(context, root_id='', directory='', offset=0):
     if offset < 0:
         raise ValueError('无效的目录分页')
     entries = []
-    # 返回用户沿面包屑选择的逻辑路径。/tmp等根内软链接解析后不能改写响应目录身份。
     logical = '' if directory in ('', '.') else Path(directory).as_posix()
     for entry in path.iterdir():
-        # 允许浏览隐藏目录；过滤越界软链接，并跳过无法读取元数据的单个目录项。
         try:
             if not entry.resolve().is_relative_to(base):
                 continue
@@ -117,8 +124,7 @@ def list_server_files(context, root_id='', directory='', offset=0):
             suffix = entry.suffix.lower() if entry.is_file() else ''
         except (OSError, RuntimeError):
             continue
-        # 网格文件进三维场景；数据文件（CSV/TXT/NPY/NPZ/PT）以表格、文本或折线视图打开。
-        if is_directory or suffix in MESH_SUFFIXES or suffix in DATA_SUFFIXES:
+        if is_directory or suffix in ALL_MESH_SUFFIXES or suffix in DATA_SUFFIXES:
             item = {'name': entry.name, 'path': (logical + '/' if logical else '') + entry.name, 'directory': is_directory}
             if suffix in DATA_SUFFIXES:
                 item['kind'] = 'data'
@@ -130,7 +136,6 @@ def list_server_files(context, root_id='', directory='', offset=0):
 
 def locate_server_file(context, location):
     """将粘贴的服务器绝对路径转换为已有授权根内定位，不增加目录权限。"""
-    # Finder 的“复制为路径”可能带成对引号；不展开变量、用户目录或执行URL。
     text = location.strip()
     if len(text) > 1 and text[0] == text[-1] and text[0] in ('"', "'"):
         text = text[1:-1]
@@ -139,7 +144,6 @@ def locate_server_file(context, location):
         raise ValueError('请输入服务器上的完整绝对路径')
     for root_id, root in sorted(context.get('file_roots', {}).items(), key=lambda item: len(item[1]['path']), reverse=True):
         base = Path(root['path'])
-        # 同时验证逻辑路径与软链接实际落点，不能用定位接口绕过目录授权。
         if not path.is_relative_to(base):
             continue
         relative = path.relative_to(base).as_posix()
@@ -152,15 +156,43 @@ def locate_server_file(context, location):
     raise ValueError('路径不在本次授权目录范围内')
 
 
-def source_binding(path, name, block=None):
-    """为原位置创建固定来源身份；实际网格验证由场景的原子加载完成。"""
-    ref = {'asset_id': 'file-' + hashlib.sha256(str(path).encode()).hexdigest()[:24], 'revision': fingerprint(path)}
-    source = {'id': uuid4().hex, 'name': name, 'ref': ref}
+def source_binding(path, name, block=None, *, asset_id=None, member=''):
+    """为原位置创建固定来源身份；瞬态 .pvd/.vtkhdf 收敛为单资产，静态 .vtm 未指定块号时自动展开非空子块。"""
+    path = Path(path)
+    ref = {'asset_id': asset_id or ('file-' + hashlib.sha256(str(path).encode()).hexdigest()[:24]), 'revision': fingerprint(path)}
+    if member:
+        ref['member'] = member
+    binding = {'ref': ref, 'path': str(path)}
     if block is not None:
         if isinstance(block, bool) or not isinstance(block, int) or block < 0:
             raise ValueError('网格块编号必须为非负整数')
-        source['block'] = block
-    return {'sources': [source], 'bindings': [{'ref': ref, 'path': str(path)}]}
+        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'block': block}], 'bindings': [binding]}
+    # 瞬态 .pvd 始终收敛为 1 个可视化资产（即使单帧指向多块 .vtm 也不拆碎左侧列表），由底部时间轴统一驱动。
+    if path.suffix.lower() == '.pvd':
+        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref}], 'bindings': [binding]}
+    # 静态复合 .vtm 自动识别子块；损坏文件交由后续依赖检查与读取报清晰错误。
+    blocks = []
+    if path.suffix.lower() == '.vtm':
+        try:
+            from ai4e_viz.readers.mesh import composite_blocks
+            blocks = composite_blocks(path)
+        except Exception:
+            blocks = []
+    if len(blocks) == 1:
+        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'block': blocks[0]['block']}], 'bindings': [binding]}
+    if 2 <= len(blocks) <= MAX_AUTO_EXPAND_BLOCKS:
+        sources = [
+            {
+                'id': uuid4().hex,
+                'name': f"{name} · {item['name']}",
+                'ref': ref,
+                'block': item['block'],
+                'origin': {'file_name': f"{name} · {item['name']}", 'block_name': item['name']},
+            }
+            for item in blocks
+        ]
+        return {'sources': sources, 'bindings': [binding]}
+    return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref}], 'bindings': [binding]}
 
 
 def server_file_binding(context, root_id, relative, block=None):
@@ -186,7 +218,6 @@ def list_examples():
         entry = {'id': item['id'], 'name': item['name'], 'category': item['category'], 'category_label': CATEGORIES[item['category']],
                  'view': item['view'], 'format': Path(item['path']).suffix[1:], 'size': _case_size(item)}
         if item['view'] != 'mesh':
-            # 数据视图按「根身份 + 相对路径」读取，与服务器文件同一套接口。
             entry.update(root_id=EXAMPLE_ROOT_ID, path=item['path'])
         items.append(entry)
     order = list(CATEGORIES)
@@ -205,6 +236,5 @@ def example_binding(identity):
         raise ValueError('该案例是数据文件，请在数据视图中打开')
     if not item.get('blocks'):
         return source_binding(CASE_DIR / item['path'], item['name'])
-    # 多块案例：同一文件按清单逐块成为独立来源，共用一个文件绑定。
     parts = [source_binding(CASE_DIR / item['path'], f"{item['name']} · {block['name']}", block['block']) for block in item['blocks']]
     return {'sources': [part['sources'][0] for part in parts], 'bindings': parts[0]['bindings']}

@@ -1,6 +1,7 @@
 """声明式场景装配；一次 Apply 成功后才替换现有视图。"""
 
 import json
+import math
 from collections import OrderedDict
 from copy import deepcopy
 
@@ -100,12 +101,20 @@ class Scene:
         from ai4e_viz.modules.dataAssets import resolve_external
         from ai4e_viz.modules.visDatasets import source_times
 
-        declared_times = sorted(
-            {
+        def _merge_times(raw_values: list[float]) -> list[float]:
+            merged: list[float] = []
+            for value in sorted(raw_values):
+                if merged and math.isclose(value, merged[-1], rel_tol=1e-6, abs_tol=1e-9):
+                    continue
+                merged.append(value)
+            return merged
+
+        declared_times = _merge_times(
+            [
                 t
                 for source in spec["sources"]
-                for t in source_times(resolve_external(source, self.bindings))
-            }
+                for t in source_times(resolve_external(source, self.bindings, verify_all_dependencies=False))
+            ]
         )
         if declared_times and spec["time"].get("value") is None:
             spec["time"]["value"] = declared_times[0]
@@ -114,7 +123,7 @@ class Scene:
                 from ai4e_viz.modules.dataAssets import resolve_external
                 from ai4e_viz.modules.visDatasets import source_times as time_values
 
-                binding = resolve_external(source, self.bindings)
+                binding = resolve_external(source, self.bindings, verify_all_dependencies=False)
                 source_times = time_values(binding)
                 times.update(source_times)
                 selected_time = spec.get("time", {}).get("value")
@@ -277,7 +286,7 @@ class Scene:
         for renderer in renderers:
             sync_shadow_camera_aspect(renderer)
         self.renderers, self.actors, self.datasets = renderers, actors, datasets
-        self.spec, self.times, self.missing = deepcopy(spec), sorted(times), missing
+        self.spec, self.times, self.missing = deepcopy(spec), _merge_times(list(times)), missing
         self.camera_link_notice = camera_link_notice
         self.filter_cache = staged_cache
         self.attach_streamline_seeds()

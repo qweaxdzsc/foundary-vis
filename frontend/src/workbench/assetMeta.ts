@@ -58,7 +58,7 @@ function splitJobDisplayName(rawName:string):{versionId?:string;jobId?:string;sh
 /** 左侧紧凑 2 字类型标签。 */
 export function shortDataType(asset:DataAsset):string{
  if(asset.result)return '结果';
- const mode=defaultDataMode(asset.path);
+ const mode=defaultDataMode(asset.file_name||asset.path);
  return {tensor:'张量',table:'表格',chart:'折线',text:'文本'}[mode];
 }
 
@@ -69,15 +69,16 @@ export function parseDataAssetMeta(asset:DataAsset):AssetProvenance{
  const jobId=asset.job_id||split.jobId;
  const fileName=asset.file_name||(asset.result?asset.name:baseName(asset.path||split.shortName));
  const displayName=asset.file_name||split.shortName||fileName||asset.key;
- const relativePath=asset.result?undefined:asset.path;
+ const relativePath=asset.result?undefined:(asset.display_path||asset.path);
+ const formatHint=asset.file_name||asset.path;
  const {nodeName,attempt}=parseComputePath(relativePath);
- const sourceKind=asset.result?'分析结果':asset.root_id==='_examples'?'内置案例':versionId||jobId?'作业结果':'服务器文件';
+ const sourceKind=asset.result?'分析结果':asset.root_id==='_examples'?'内置案例':asset.root_id==='_uploads'?'本地上传':versionId||jobId?'作业结果':'服务器文件';
  return {
   displayName,
   fileName,
   suffix:asset.result?'':suffixOf(fileName||asset.path),
   shortType:shortDataType(asset),
-  fullType:asset.result?'分析结果':formatLabel(asset.path),
+  fullType:asset.result?'分析结果':formatLabel(formatHint),
   versionId,
   jobId,
   nodeName,
@@ -99,7 +100,7 @@ export function parseSourceMeta(source:Data):AssetProvenance{
  const relativePath=origin.relative_path;
  const {nodeName,attempt}=parseComputePath(relativePath);
  const assetId=String(source?.ref?.asset_id||'');
- const sourceKind=origin.kind==='job'||versionId||jobId?'作业结果':assetId.startsWith('mesh-')?'本地上传':assetId.startsWith('file-')?'服务器 / 案例':'工作区来源';
+ const sourceKind=origin.kind==='job'||versionId||jobId?'作业结果':origin.kind==='upload'||assetId.startsWith('mesh-')?'本地上传':assetId.startsWith('file-')?'服务器 / 案例':'工作区来源';
  return {
   displayName,
   fileName,

@@ -1,9 +1,60 @@
 """读取 VTK 数据结构并保留块、点场、单元场和几何归属。"""
 
 from pathlib import Path
+import xml.etree.ElementTree as ET
+
+VTKHDF_SUFFIXES = frozenset({".vtkhdf", ".vtkh5", ".h5", ".hdf5"})
+_VTKHDF_TIME_CACHE: dict[tuple, list[tuple[float, int]]] = {}
 
 
-def _read(path: Path, reader: str | None = None):
+def _stat_key(path: Path, extra: str = "") -> tuple:
+    """按文件真实路径、修改时间与大小构造缓存键，内容变更后自动失效。"""
+    resolved = Path(path).resolve()
+    try:
+        st = resolved.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = (None, None)
+    return (str(resolved), extra, stamp)
+
+
+def vtkhdf_time_steps(path: Path, reader: str | None = None) -> list[tuple[float, int]]:
+    """轻量读取 VTKHDF 头信息中的多时间步清单（物理时间, 步号）；静态文件返回空列表。"""
+    target = Path(path)
+    if reader != "vtkhdf" and target.suffix.lower() not in VTKHDF_SUFFIXES:
+        return []
+    key = _stat_key(target, reader or "")
+    cached = _VTKHDF_TIME_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
+    import vtk
+
+    instance = vtk.vtkHDFReader()
+    instance.SetFileName(str(target))
+    instance.UpdateInformation()
+    steps = int(instance.GetNumberOfSteps())
+    if steps <= 1:
+        _VTKHDF_TIME_CACHE[key] = []
+        return []
+    out_info = instance.GetOutputInformation(0)
+    ts_key = vtk.vtkStreamingDemandDrivenPipeline.TIME_STEPS()
+    if out_info is not None and out_info.Has(ts_key) and out_info.Length(ts_key) == steps:
+        raw_pairs = [(float(out_info.Get(ts_key, idx)), idx) for idx in range(steps)]
+    else:
+        raw_pairs = [(float(idx), idx) for idx in range(steps)]
+    # 按物理时间升序排列，同一时间戳保留首个步号，确保时间轴严格单调。
+    seen: set[float] = set()
+    ordered: list[tuple[float, int]] = []
+    for time_value, step_index in sorted(raw_pairs, key=lambda item: (item[0], item[1])):
+        if time_value in seen:
+            continue
+        seen.add(time_value)
+        ordered.append((time_value, step_index))
+    _VTKHDF_TIME_CACHE[key] = list(ordered)
+    return ordered
+
+
+def _read(path: Path, reader: str | None = None, step: int | None = None):
     import vtk
 
     readers = {
@@ -18,18 +69,31 @@ def _read(path: Path, reader: str | None = None):
         ".vts": vtk.vtkXMLStructuredGridReader,
         ".vtr": vtk.vtkXMLRectilinearGridReader,
         ".vtm": vtk.vtkXMLMultiBlockDataReader,
+        ".pvtu": vtk.vtkXMLPUnstructuredGridReader,
+        ".pvtp": vtk.vtkXMLPPolyDataReader,
+        ".pvti": vtk.vtkXMLPImageDataReader,
+        ".pvtr": vtk.vtkXMLPRectilinearGridReader,
+        ".pvts": vtk.vtkXMLPStructuredGridReader,
+        ".stl": vtk.vtkSTLReader,
+        ".ply": vtk.vtkPLYReader,
+        ".obj": vtk.vtkOBJReader,
         "vtkhdf": vtk.vtkHDFReader,
     }
     factory = readers.get(reader or path.suffix.lower())
     if not factory:
         raise ValueError("unsupported_mesh_format")
-    reader = factory()
-    reader.SetFileName(str(path))
+    instance = factory()
+    instance.SetFileName(str(path))
     if path.suffix.lower() == ".vtk":
-        reader.ReadAllScalarsOn()
-        reader.ReadAllVectorsOn()
-    reader.Update()
-    data = reader.GetOutput()
+        instance.ReadAllScalarsOn()
+        instance.ReadAllVectorsOn()
+    if step is not None:
+        if isinstance(step, bool) or not isinstance(step, int) or step < 0:
+            raise ValueError("invalid_time_step")
+        if hasattr(instance, "SetStep"):
+            instance.SetStep(step)
+    instance.Update()
+    data = instance.GetOutput()
     if data is None:
         raise ValueError("empty_or_invalid_mesh")
     return data
@@ -57,16 +121,75 @@ def _leaves(data):
     return leaves
 
 
-def read_mesh(path: Path, block: int | None = None, reader: str | None = None):
-    """多块文件必须明确选择块，不默认合并不同物理域。"""
-    mesh = _read(path, reader)
+def _merge_leaves(parts):
+    """未指定单块时将多个有效子块合并为统一网格，支持本地与远程渲染。"""
+    import vtk
+
+    if all(part.IsA("vtkPolyData") for part in parts):
+        appender = vtk.vtkAppendPolyData()
+        for part in parts:
+            appender.AddInputData(part)
+        appender.Update()
+        return appender.GetOutput()
+    appender = vtk.vtkAppendFilter()
+    for part in parts:
+        appender.AddInputData(part)
+    appender.Update()
+    return appender.GetOutput()
+
+
+def composite_blocks(path: Path, reader: str | None = None) -> list[dict]:
+    """列出复合文件（.vtm 或指向 .vtm 的 .pvd）中的非空叶子块元数据。"""
+    target = Path(path)
+    if target.suffix.lower() == ".pvd":
+        try:
+            first = next(ET.parse(target).iter("DataSet"), None)
+        except ET.ParseError:
+            return []
+        if first is None or not first.attrib.get("file"):
+            return []
+        member = (target.parent / first.attrib["file"]).resolve()
+        if not member.is_relative_to(target.parent.resolve()) or not member.is_file():
+            return []
+        target = member
+    if target.suffix.lower() != ".vtm":
+        return []
+    mesh = _read(target, reader)
+    if not mesh.IsA("vtkCompositeDataSet"):
+        return []
+    blocks = []
+    for index, (part, name) in enumerate(_leaves(mesh)):
+        if not hasattr(part, "GetNumberOfPoints") or part.GetNumberOfPoints() <= 0:
+            continue
+        blocks.append(
+            {
+                "block": index,
+                "name": name or f"块 {index + 1}",
+                "points": part.GetNumberOfPoints(),
+                "cells": part.GetNumberOfCells() if hasattr(part, "GetNumberOfCells") else 0,
+            }
+        )
+    return blocks
+
+
+def read_mesh(path: Path, block: int | None = None, reader: str | None = None, step: int | None = None):
+    """读取单网格或复合网格；支持 VTKHDF 步号，指定 block 返回单块，未指定 block 时自动合并有效子块。"""
+    mesh = _read(path, reader, step=step)
     if mesh.IsA("vtkCompositeDataSet"):
         leaves = _leaves(mesh)
-        if block is None:
-            raise ValueError("multiblock_requires_block_selection")
-        if not 0 <= int(block) < len(leaves):
-            raise ValueError("invalid_block_selection")
-        mesh = leaves[int(block)][0]
+        if block is not None:
+            if not 0 <= int(block) < len(leaves):
+                raise ValueError("invalid_block_selection")
+            mesh = leaves[int(block)][0]
+        else:
+            valid = [
+                part
+                for part, _ in leaves
+                if hasattr(part, "GetNumberOfPoints") and part.GetNumberOfPoints() > 0
+            ]
+            if not valid:
+                raise ValueError("empty_or_invalid_mesh")
+            mesh = valid[0] if len(valid) == 1 else _merge_leaves(valid)
     if not hasattr(mesh, "GetNumberOfPoints") or mesh.GetNumberOfPoints() == 0:
         raise ValueError("empty_or_invalid_mesh")
     return mesh
@@ -124,13 +247,14 @@ def inspect_mesh(path: Path, reader: str | None = None) -> dict:
         blocks = [
             {"block": i, "name": name, **_describe(part, f"block:{i}:")}
             for i, (part, name) in enumerate(_leaves(mesh))
+            if hasattr(part, "GetNumberOfPoints") and part.GetNumberOfPoints() > 0
         ]
         return {
             "kind": "mesh",
             "dataset_type": mesh.GetClassName(),
             "blocks": blocks,
             "fields": [],
-            "requires_block_selection": True,
+            "requires_block_selection": False,
         }
     if not hasattr(mesh, "GetNumberOfPoints") or mesh.GetNumberOfPoints() == 0:
         raise ValueError("empty_or_invalid_mesh")

@@ -1,0 +1,245 @@
+/** 基于 Ant Design 标准组件的文件上传弹窗（Modal + Upload.Dragger + 文件夹上传 + VTM 缺失依赖校验）。 */
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {Alert,Button,ConfigProvider,Flex,Modal,Typography,Upload,type UploadFile} from 'antd';
+import {FolderUp,Inbox} from 'lucide-react';
+import type {Data} from '../api/types';
+import type {VisTheme} from './theme';
+import {visAntdTheme} from './themeAntd';
+
+const COMPOSITE_EXTS=new Set(['.pvd','.vtm','.pvtu','.pvtp','.pvti','.pvtr','.pvts']);
+
+export interface UploadOutcomeItem {
+ id:string;
+ name:string;
+ status:'uploading'|'opened'|'done'|'failed';
+ percent?:number;
+ error?:string;
+ asset_id?:string;
+ view?:string;
+ root_id?:string;
+ path?:string;
+ oss_key?:string;
+ blocks?:number;
+}
+
+export interface UploadModalProps {
+ open:boolean;
+ theme:VisTheme;
+ busy?:boolean;
+ items:UploadOutcomeItem[];
+ getContainer?:()=>HTMLElement;
+ onClose:()=>void;
+ onUpload:(files:File[],relativePaths?:string[])=>void;
+ onOpenUploaded:(item:UploadOutcomeItem)=>void;
+}
+
+function suffixOf(name:string):string{
+ const base=(name||'').split('/').pop()?.toLowerCase()||'';
+ const dot=base.lastIndexOf('.');
+ return dot>0?base.slice(dot):'';
+}
+
+function relativeOf(file:File):string{
+ const rel=(file as File & {webkitRelativePath?:string}).webkitRelativePath;
+ return rel&&rel.trim()?rel.replace(/\\/g,'/'):file.name;
+}
+
+function normalizePosix(baseDir:string,member:string):string{
+ const raw=(baseDir?`${baseDir}/${member}`:member).replace(/\\/g,'/');
+ const parts:string[]=[];
+ for(const seg of raw.split('/')){
+  if(!seg||seg==='.')continue;
+  if(seg==='..')parts.pop();
+  else parts.push(seg);
+ }
+ return parts.join('/');
+}
+
+/** 轻量校验孤立 .vtm/.pvd/.pvtu 是否缺少 XML 引用的关联子块，缺文件时先给出清单引导传文件夹。 */
+async function findMissingCompositeRefs(files:File[]):Promise<string[]>{
+ const composites=files.filter(f=>COMPOSITE_EXTS.has(suffixOf(f.name)));
+ if(!composites.length)return [];
+ const available=new Set<string>();
+ for(const f of files){
+  const rel=relativeOf(f);
+  available.add(rel);
+  available.add(f.name);
+ }
+ const missing:string[]=[];
+ for(const file of composites){
+  if(typeof file.text!=='function')continue;
+  let text='';
+  try{text=await file.text();}catch{continue;}
+  if(!text.includes('<'))continue;
+  const rel=relativeOf(file);
+  const slash=rel.lastIndexOf('/');
+  const baseDir=slash>=0?rel.slice(0,slash):'';
+  const matches=text.matchAll(/\b(?:file|Source)\s*=\s*["']([^"']+)["']/g);
+  for(const match of matches){
+   const member=match[1]?.trim();
+   if(!member)continue;
+   const expected=normalizePosix(baseDir,member);
+   const memberBase=member.split('/').pop()||member;
+   if(!available.has(expected)&&!available.has(member)&&!available.has(memberBase)){
+    if(!missing.includes(member))missing.push(member);
+   }
+  }
+ }
+ return missing;
+}
+
+export function UploadModal({open,theme,busy=false,items,getContainer,onClose,onUpload,onOpenUploaded}:UploadModalProps){
+ const [missingRefs,setMissingRefs]=useState<string[]>([]);
+ const batchQueue=useRef<File[]>([]);
+ const batchTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+ const dirInput=useRef<HTMLInputElement>(null);
+ const draggerWrap=useRef<HTMLDivElement|null>(null);
+ const syncFileInputLabel=(el:HTMLDivElement|null)=>{
+  const input=el?.querySelector('input[type="file"]');
+  if(input&&input.getAttribute('aria-label')!=='上传文件')input.setAttribute('aria-label','上传文件');
+ };
+ const draggerRef=(el:HTMLDivElement|null)=>{
+  draggerWrap.current=el;
+  syncFileInputLabel(el);
+ };
+
+ useEffect(()=>{
+  if(!open){
+   setMissingRefs([]);
+   batchQueue.current=[];
+   clearTimeout(batchTimer.current);
+   batchTimer.current=undefined;
+   return;
+  }
+  syncFileInputLabel(draggerWrap.current);
+ },[open,missingRefs,items]);
+
+ const antdTheme=useMemo(()=>visAntdTheme(theme),[theme]);
+
+ const dispatchBatch=async(files:File[])=>{
+  if(!files.length)return;
+  setMissingRefs([]);
+  const missing=await findMissingCompositeRefs(files);
+  if(missing.length){
+   setMissingRefs(missing);
+   return;
+  }
+  const relPaths=files.map(relativeOf);
+  const hasDir=relPaths.some(p=>p.includes('/'));
+  onUpload(files,hasDir?relPaths:undefined);
+ };
+
+ /** AntD Upload 在真实浏览器里按 async 循环逐个 await beforeUpload；按 fileList 数量与定时器合一发送。 */
+ const flushBatch=()=>{
+  clearTimeout(batchTimer.current);
+  batchTimer.current=undefined;
+  const next=batchQueue.current;
+  batchQueue.current=[];
+  if(next.length)void dispatchBatch(next);
+ };
+ const enqueueFile=(file:File,fileList?:File[])=>{
+  batchQueue.current.push(file);
+  const expected=fileList&&fileList.length>0?fileList.length:1;
+  if(batchQueue.current.length>=expected){
+   clearTimeout(batchTimer.current);
+   batchTimer.current=undefined;
+   void Promise.resolve().then(flushBatch);
+  }else{
+   clearTimeout(batchTimer.current);
+   batchTimer.current=setTimeout(flushBatch,30);
+  }
+  return Upload.LIST_IGNORE;
+ };
+
+ const fileList:UploadFile[]=items.map(item=>({
+  uid:item.id||item.asset_id||item.name,
+  name:item.status==='failed'
+   ?`${item.name} · 上传失败${item.error?` · ${item.error}`:''}`
+   :item.status==='opened'
+    ?`${item.name}${item.blocks?`（${item.blocks} 块）`:''} · 已打开`
+    :item.name,
+  status:item.status==='failed'?'error':item.status==='uploading'?'uploading':'done',
+  percent:item.percent,
+  response:item.error,
+ }));
+
+ const hasUploading=items.some(item=>item.status==='uploading');
+
+ return <ConfigProvider theme={antdTheme}>
+  <Modal
+   open={open}
+   destroyOnHidden
+   width={520}
+   title="上传文件并打开"
+   getContainer={getContainer??false}
+   mask={{closable:!busy&&!hasUploading}}
+   keyboard={!busy&&!hasUploading}
+   closable={!busy&&!hasUploading}
+   onCancel={onClose}
+   footer={<Flex justify="flex-end" gap={8}>
+    <Button disabled={busy||hasUploading} onClick={onClose}>关闭</Button>
+   </Flex>}
+  >
+   <Flex vertical gap={12}>
+    <div ref={draggerRef}>
+     <Upload.Dragger
+      multiple
+      disabled={busy||hasUploading}
+      showUploadList={false}
+      beforeUpload={(file,list)=>enqueueFile(file as unknown as File,list as unknown as File[])}
+     >
+      <p className="ant-upload-drag-icon" style={{marginBottom:6,display:'flex',justifyContent:'center',color:antdTheme.token?.colorPrimary}}>
+       <Inbox size={32} strokeWidth={1.5} aria-hidden="true"/>
+      </p>
+      <p className="ant-upload-text" style={{fontSize:14,marginBottom:4}}>点击或拖拽文件到此区域上传</p>
+      <p className="ant-upload-hint" style={{fontSize:12}}>支持三维网格（.vtm/.vtu/.vti/.vtk/.stl）、张量（.npy/.npz/.pt）、表格与文本</p>
+     </Upload.Dragger>
+    </div>
+
+    <Flex align="center" justify="space-between" gap={8}>
+     <Typography.Text type="secondary" style={{fontSize:12}}>含子块的 .vtm / .pvd 可直接上传整个文件夹</Typography.Text>
+     <input
+      ref={dirInput}
+      type="file"
+      aria-label="上传文件夹"
+      multiple
+      // @ts-expect-error webkitdirectory 为标准浏览器目录选择属性
+      webkitdirectory=""
+      style={{display:'none'}}
+      onChange={e=>{
+       const picked=Array.from(e.target.files||[]);
+       e.target.value='';
+       void dispatchBatch(picked);
+      }}
+     />
+     <Button size="small" disabled={busy||hasUploading} icon={<FolderUp size={13} aria-hidden="true"/>} onClick={()=>dirInput.current?.click()}>上传文件夹</Button>
+    </Flex>
+
+    {missingRefs.length>0&&<Alert
+     type="warning"
+     showIcon
+     title={`缺少 ${missingRefs.length} 个关联子块文件，请改用「上传文件夹」一并上传`}
+     description={<Typography.Text code style={{fontSize:11.5}}>{missingRefs.slice(0,6).join('、')}{missingRefs.length>6?' 等':''}</Typography.Text>}
+    />}
+
+    {fileList.length>0&&<Upload
+     fileList={fileList}
+     showUploadList={{showRemoveIcon:false,showDownloadIcon:false}}
+     itemRender={(originNode,file)=>{
+      const raw=items.find(it=>(it.id||it.asset_id||it.name)===file.uid);
+      if(raw&&raw.status==='done'&&raw.asset_id){
+       return <Flex align="center" justify="space-between" gap={8}>
+        <div style={{flex:1,minWidth:0}}>{originNode}</div>
+        <Button size="small" type="link" onClick={()=>onOpenUploaded(raw)}>打开</Button>
+       </Flex>;
+      }
+      return originNode;
+     }}
+    />}
+   </Flex>
+  </Modal>
+ </ConfigProvider>;
+}
+
+/** 供测试和兼容路径使用的类型导出。 */
+export type UploadOutcomeRaw=Data;

@@ -9,9 +9,9 @@ import FORMATS from '../../../server/src/ai4e_viz/resources/formats.json';
 
 export type DataMode='table'|'text'|'chart'|'tensor';
 /** 打开的数据文件：授权根身份 + 根内路径；名字只用于显示。 */
-export interface DataSource {key:string;name:string;root_id:string;path:string;mode:DataMode;result?:{node:string;kind:'probe'|'plot_over_line'}}
+export interface DataSource {key:string;name:string;file_name?:string;root_id:string;path:string;mode:DataMode;result?:{node:string;kind:'probe'|'plot_over_line'}}
 /** 左侧资产：导入即登记，与窗口无关；只有点垃圾桶才移除。 */
-export interface DataAsset {key:string;name:string;file_name?:string;version_id?:string;job_id?:string;root_id:string;path:string;result?:{node:string;kind:'probe'|'plot_over_line'}}
+export interface DataAsset {key:string;name:string;file_name?:string;display_path?:string;version_id?:string;job_id?:string;root_id:string;path:string;result?:{node:string;kind:'probe'|'plot_over_line'}}
 /** 数据窗口：类型在新建时定下，显示哪些资产由左侧小眼睛决定，可以是空白的。 */
 export interface DataWindow {key:string;mode:DataMode;assets:string[]}
 /** 后缀与默认视图都来自 server 的 formats.json，构建时打包进来，与后端同一份配置。 */
@@ -31,7 +31,7 @@ export function modesFor(path:string):DataMode[]{const suffix=suffixOf(path);ret
 /** 提示里说明文件是什么：取后缀第一次出现的大类名称。 */
 export function formatLabel(path:string){const suffix=suffixOf(path);return CONFIG.find(item=>item.suffixes.includes(suffix))?.label||(suffix?`${suffix} 文件`:'未知格式');}
 /** 资产能否放进某个数据窗口；探针/线段结果只进表格。 */
-export function assetFits(asset:DataAsset,mode:DataMode){return asset.result?mode==='table':fitsMode(asset.path,mode);}
+export function assetFits(asset:DataAsset,mode:DataMode){return asset.result?mode==='table':fitsMode(asset.file_name||asset.path,mode);}
 /** 每种数据视图同时显示的资产上限：折线可叠加 4 条，其它一次一个。 */
 export const MODE_MAX:Record<DataMode,number>={chart:4,table:1,text:1,tensor:1};
 export const MODE_LABEL:Record<DataMode,string>={chart:'折线图',table:'表格',text:'文本',tensor:'张量'};
@@ -64,7 +64,7 @@ export function DataView({client,source,onMode}:{client:VisClient;source:DataSou
  const lines=useMemo(()=>(page?.text||'').split('\n').slice(0,5000),[page?.text]);
  return <div className="vis-data-view" data-mode={mode}>
   <div className="vis-data-toolbar">
-   <div className="vis-segmented" role="group" aria-label="数据视图方式">{MODES.filter(item=>item.value===mode||modesFor(source.path).includes(item.value)).map(item=><button key={item.value} type="button" aria-pressed={mode===item.value} onClick={()=>onMode(item.value)}><item.icon size={14} aria-hidden="true"/>{item.label}</button>)}</div>
+   <div className="vis-segmented" role="group" aria-label="数据视图方式">{MODES.filter(item=>item.value===mode||modesFor(source.file_name||source.path).includes(item.value)).map(item=><button key={item.value} type="button" aria-pressed={mode===item.value} onClick={()=>onMode(item.value)}><item.icon size={14} aria-hidden="true"/>{item.label}</button>)}</div>
    {mode!=='tensor'&&page?.members&&page.members.length>1&&<label className="vis-data-member"><span>数组</span><select aria-label="数组成员" value={page.member} onChange={event=>{setMember(event.target.value);setOffset(0);setCell(null);setYColumns(null);setXColumn(null);}}>{page.members.map(item=><option key={item.name} value={item.name}>{item.name} · {item.shape.join('×')||'标量'}</option>)}</select></label>}
    {mode==='chart'&&chartPage&&<><label className="vis-data-member"><span>X 轴</span><select aria-label="折线 X 轴" value={xColumn} onChange={event=>{setXColumn(Number(event.target.value));setYColumns(null);}}><option value={-1}>行号</option>{numericColumns.map(i=><option key={i} value={i}>{chartPage.columns[i]}</option>)}</select></label><div className="vis-data-series" role="group" aria-label="折线 Y 列">{numericColumns.filter(i=>i!==xColumn).slice(0,12).map(i=><button type="button" key={i} aria-pressed={ys.includes(i)} onClick={()=>setYColumns(ys.includes(i)?ys.filter(v=>v!==i):[...ys,i])}>{chartPage.columns[i]}</button>)}</div></>}
    <span className="vis-topbar-spacer"/>

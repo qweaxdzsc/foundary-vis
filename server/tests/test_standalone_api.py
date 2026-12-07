@@ -266,7 +266,7 @@ def test_upload_append_save_and_read_actual_session(workspace):
     restored=client.get('/api/visualizations/'+identity,params={'context_id':context})
     assert restored.json()['spec']==spec
     assert client.delete(base,params={'context_id':context}).status_code==200
-    rejected=client.post('/api/artifacts',files={'files':('bad.txt',b'not a mesh')})
+    rejected=client.post('/api/artifacts',files={'files':('bad.bin',b'not supported')})
     assert rejected.status_code==422
 
 
