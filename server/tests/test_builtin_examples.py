@@ -1,4 +1,4 @@
-"""内置小案例：五大类齐全、每种支持的后缀都有案例、每个不超过 10KB；网格案例能导入三维场景，数据案例经只读案例根打开。"""
+"""内置小案例：六大类（含三维瞬态）齐全、每种支持的后缀都有案例、每个不超过 10KB；网格与瞬态案例能导入三维场景，数据案例经只读案例根打开。"""
 from pathlib import Path
 
 import pytest
@@ -23,14 +23,16 @@ def client():
 
 
 def test_every_category_and_suffix_has_a_small_case():
-    """五大类都有案例；网格与数据的每种后缀至少一个案例；每个案例连同附属文件不超过 10KB。"""
-    assert {item['category'] for item in SMALL} == {'mesh', 'tensor', 'table', 'chart', 'text'}
+    """六大类都有案例；网格、瞬态与数据的每种后缀至少一个案例；每个案例连同附属文件不超过 10KB。"""
+    assert {item['category'] for item in SMALL} == {'mesh', 'transient', 'tensor', 'table', 'chart', 'text'}
     assert {'.' + item['format'] for item in SMALL} == MESH_SUFFIXES | DATA_SUFFIXES
     assert all(_case_size(CASES[item['id']]) == item['size'] <= 10 * 1024 for item in SMALL)
-    # 网格进三维视口；数据类给出案例根和路径，打开方式与类别一致。
+    # 网格与三维瞬态进三维视口；数据类给出案例根和路径，打开方式与类别一致。
     for item in SMALL:
-        if item['category'] == 'mesh':
-            assert item['view'] == 'mesh' and 'path' not in item
+        if item['view'] == 'mesh':
+            assert item['category'] in ('mesh', 'transient') and 'path' not in item
+            if item['category'] == 'transient':
+                assert item.get('time_steps', 0) > 1
         else:
             assert (item['view'], item['root_id']) == (item['category'], EXAMPLE_ROOT_ID)
 
@@ -60,7 +62,7 @@ def test_data_case_opens_in_its_view(client, item):
 
 @pytest.mark.parametrize('item', [i for i in SMALL if i['view'] == 'mesh'], ids=lambda i: i['id'])
 def test_mesh_case_imports_into_scene(client, item):
-    """每个网格案例按案例身份导入三维场景，读出点和物理量；PVD 有时间步。"""
+    """每个网格与瞬态案例按案例身份导入三维场景，读出点和物理量；瞬态案例时间步数正确且能正常切帧。"""
     http, context = client
     session = http.post('/api/phys/sessions', json={'context_id': context}).json()
     base = '/api/phys/sessions/' + session['session_id']
@@ -72,8 +74,15 @@ def test_mesh_case_imports_into_scene(client, item):
         blocks = CASES[item['id']].get('blocks', [])
         assert [s['name'] for s in sources] == ([f"{item['name']} · {b['name']}" for b in blocks] or [item['name']])
         assert all(snapshot['datasets'][s['id']]['points'] > 0 for s in sources)
-        if item['format'] == 'pvd':
-            assert len(snapshot['times']) == 5
+        expected_steps = CASES[item['id']].get('time_steps')
+        if expected_steps and expected_steps > 1:
+            assert len(sources) == 1
+            assert len(snapshot['times']) == expected_steps
+            stepped = http.post(base + '/commands', json={'context_id': context, 'command': {'operation': 'playback', 'action': 'step', 'direction': 1}})
+            assert stepped.status_code == 200, stepped.text
+            step_snap = stepped.json()
+            assert step_snap['missing'] == []
+            assert step_snap['spec']['time']['value'] == pytest.approx(snapshot['times'][1])
     finally:
         http.delete(base, params={'context_id': context})
 

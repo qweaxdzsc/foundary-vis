@@ -10,6 +10,14 @@
       "suffixes": [".vtk", ".vtu", ".vtp", ".vti", ".vts", ".vtr", ".vtkhdf", ".vtkh5", ".vtm", ".pvd"]
     },
     {
+      "id": "transient",
+      "label": "三维瞬态",
+      "icon": "clock",
+      "view": "mesh",
+      "opens": "三维视口",
+      "suffixes": [".pvd", ".vtkhdf", ".vtkh5"]
+    },
+    {
       "id": "tensor",
       "label": "张量",
       "icon": "boxes",

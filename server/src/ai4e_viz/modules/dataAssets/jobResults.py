@@ -125,6 +125,9 @@ def _job_rows(task_dir, project, task, version_dir, job):
         time_steps = _temporal_step_count(path)
         if time_steps > 1:
             extra['time_steps'] = time_steps
+        elif 'transient' in fields.get('categories', []):
+            # 静态单帧 .vtkhdf / .vtkh5 / 单帧 .pvd 不归入三维瞬态大类
+            fields = {**fields, 'categories': [c for c in fields['categories'] if c != 'transient']}
         rows.append({'artifact_id': 'jr_' + hashlib.sha256(f'{project}/{task}/{relative}'.encode()).hexdigest()[:32],
                      'project_id': project, 'task_id': task, 'version_id': version, 'job_id': job,
                      'submitted_at': submitted, 'status': status, 'name': path.name,

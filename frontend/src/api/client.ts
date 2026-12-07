@@ -3,7 +3,7 @@ import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, Ren
 /** 内置案例：网格案例进三维场景（openExample），数据类案例带 root_id/path，用数据视图接口读取。 */
 /** resources/formats.json 的一个大类：界面顺序、名称、图标、打开视图与后缀都以它为准。 */
 export interface FormatCategory {id:string;label:string;icon:string;view:'mesh'|'tensor'|'table'|'chart'|'text';opens:string;suffixes:string[]}
-export interface ExampleItem {id:string;name:string;category:'mesh'|'tensor'|'table'|'chart'|'text';category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text';format:string;size:number;root_id?:string;path?:string}
+export interface ExampleItem {id:string;name:string;category:string;category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text';format:string;size:number;time_steps?:number;root_id?:string;path?:string}
 export type Transport = (url:string, init?:RequestInit)=>Promise<Response>;
 export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport}
 /** 保留服务端状态与错误身份，界面可区分冲突、无权限和计算错误。 */

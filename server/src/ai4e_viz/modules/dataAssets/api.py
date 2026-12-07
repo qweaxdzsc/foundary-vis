@@ -104,7 +104,7 @@ def formats():
     return public_formats()
 
 
-@router.get('/api/examples', summary='列出内置案例', response_description='按大类（三维网格、张量、二维表格、折线图、文本）返回案例标识、名称、类别、打开方式view、后缀与字节数；数据类案例另给root_id与path，用数据视图接口读取。不会自动加载案例。')
+@router.get('/api/examples', summary='列出内置案例', response_description='按大类（三维网格、三维瞬态、张量、二维表格、折线图、文本）返回案例标识、名称、类别、打开方式view、后缀与字节数（瞬态案例另含time_steps）；数据类案例另给root_id与path，用数据视图接口读取。不会自动加载案例。')
 def examples(request: Request, context_id: Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')]):
     """提供独立案例清单，不混入上传或服务器来源。"""
     request.app.state.runtime.context(context_id)

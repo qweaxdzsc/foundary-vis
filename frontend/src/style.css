@@ -622,6 +622,8 @@
 .vis-modal .vis-example:hover{background:var(--vis-hover)}
 .vis-modal .vis-example[aria-checked=true]{background:var(--vis-selected);color:var(--vis-on-selected)}
 .vis-example-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vis-example-tags{display:inline-flex;align-items:center;gap:5px}
+.vis-example-steps{font-family:var(--vis-mono);font-size:11px;padding:1px 6px;border-radius:4px;background:color-mix(in srgb,var(--vis-accent) 14%,transparent);color:var(--vis-accent)}
 .vis-example-format{font-family:var(--vis-mono);font-size:11px;padding:1px 6px;border-radius:4px;background:var(--vis-well);color:var(--vis-muted)}
 .vis-example-size{font-family:var(--vis-mono);font-size:11px;color:var(--vis-faint);text-align:right}
 .vis-example-size[data-large]{color:var(--vis-warn)}

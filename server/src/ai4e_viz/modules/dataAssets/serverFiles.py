@@ -217,6 +217,8 @@ def list_examples():
     for item in CASES.values():
         entry = {'id': item['id'], 'name': item['name'], 'category': item['category'], 'category_label': CATEGORIES[item['category']],
                  'view': item['view'], 'format': Path(item['path']).suffix[1:], 'size': _case_size(item)}
+        if item.get('time_steps'):
+            entry['time_steps'] = item['time_steps']
         if item['view'] != 'mesh':
             entry.update(root_id=EXAMPLE_ROOT_ID, path=item['path'])
         items.append(entry)

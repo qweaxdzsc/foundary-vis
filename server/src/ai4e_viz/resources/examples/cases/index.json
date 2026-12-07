@@ -91,7 +91,59 @@
   "path": "mesh/surface_wave.pvd",
   "extras": [
    "mesh/surface_wave"
-  ]
+  ],
+  "time_steps": 5
+ },
+ {
+  "id": "transient-pvd-wake",
+  "name": "圆柱绕流卡门涡街 · 8 帧（PVD + VTI）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/cylinder_wake.pvd",
+  "extras": [
+   "transient/cylinder_wake"
+  ],
+  "time_steps": 8
+ },
+ {
+  "id": "transient-pvd-heat",
+  "name": "三维热传导瞬态扩散 · 6 帧（PVD + VTU）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/thermal_diffusion.pvd",
+  "extras": [
+   "transient/thermal_diffusion"
+  ],
+  "time_steps": 6
+ },
+ {
+  "id": "transient-pvd-vtm",
+  "name": "多块流固耦合瞬态 · 5 帧（PVD + 多块 VTM）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/coupled_blocks.pvd",
+  "extras": [
+   "transient/coupled_blocks"
+  ],
+  "time_steps": 5
+ },
+ {
+  "id": "transient-vtkhdf-wave",
+  "name": "单文件瞬态行波场 · 8 帧（VTKHDF）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/traveling_wave.vtkhdf",
+  "extras": [],
+  "time_steps": 8
+ },
+ {
+  "id": "transient-vtkh5-pulse",
+  "name": "单文件三维脉动温度 · 6 帧（VTKH5）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/thermal_pulse.vtkh5",
+  "extras": [],
+  "time_steps": 6
  },
  {
   "id": "tensor-npy-temperature",

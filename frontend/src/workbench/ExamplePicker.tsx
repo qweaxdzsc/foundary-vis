@@ -1,10 +1,10 @@
 /** 内置案例选择：大类的顺序、名称、图标与打开方式都来自后端 resources/formats.json，每项标出后缀、大小。 */
-import {Box,Boxes,ChartLine,FileText,Table2} from 'lucide-react';
+import {Box,Boxes,ChartLine,Clock,FileText,Table2} from 'lucide-react';
 import {useState} from 'react';
 import type {ExampleItem,FormatCategory} from '../api/client';
 
 /** formats.json 里 icon 名称到图标组件；未知名称用通用文件图标。 */
-export const FORMAT_ICONS:Record<string,typeof Box>={box:Box,boxes:Boxes,table:Table2,'chart-line':ChartLine,'file-text':FileText};
+export const FORMAT_ICONS:Record<string,typeof Box>={box:Box,boxes:Boxes,clock:Clock,table:Table2,'chart-line':ChartLine,'file-text':FileText};
 
 /** 配置尚未取到时按案例自带的大类名称分组，不在前端另写一份格式表。 */
 function categoriesOf(items:ExampleItem[],formats?:FormatCategory[]){
@@ -29,7 +29,7 @@ export function ExamplePicker({items,formats,value,onChange,onOpen}:{items:Examp
     <h3><group.icon size={14} aria-hidden="true"/>{group.label}{group.opens&&<span>在{group.opens}中打开</span>}</h3>
     {group.items.map(item=><button key={item.id} type="button" role="radio" aria-checked={value===item.id} className="vis-example" onClick={()=>onChange(item.id)} onDoubleClick={()=>onOpen(item.id)}>
      <span className="vis-example-name">{item.name}</span>
-     <code className="vis-example-format">.{item.format}</code>
+     <span className="vis-example-tags">{item.time_steps&&item.time_steps>1&&<span className="vis-example-steps">{item.time_steps} 帧</span>}<code className="vis-example-format">.{item.format}</code></span>
      <span className="vis-example-size" data-large={item.size>10*1024||undefined}>{formatBytes(item.size)}</span>
     </button>)}
    </section>)}

@@ -44,6 +44,8 @@ def test_suffix_sets_follow_config():
     assert not formats.MESH_SUFFIXES & formats.DATA_SUFFIXES
     # 同一后缀属于多个大类时，默认打开取配置里最先出现的大类。
     assert formats.format_fields('logs/solver.TXT') == {'suffix': '.txt', 'categories': ['table', 'chart', 'text'], 'view': 'table'}
+    assert formats.format_fields('runs/solution.pvd') == {'suffix': '.pvd', 'categories': ['mesh', 'transient'], 'view': 'mesh'}
+    assert formats.format_fields('runs/field.vtkhdf') == {'suffix': '.vtkhdf', 'categories': ['mesh', 'transient'], 'view': 'mesh'}
     assert formats.format_fields('config/job.json')['view'] == 'text'
     assert formats.format_fields('model.ckpt') == {}
 

@@ -171,8 +171,11 @@ def test_pvd_and_vtkhdf_job_scan_single_asset_quota_and_multiview_sync(tmp_path,
             assert set(by_name.keys()) == {'cae.pvd', 'fno_pred.vtkhdf', 'static_mesh.vtkhdf'}
             assert by_name['cae.pvd']['time_steps'] == 3
             assert by_name['cae.pvd']['companion_count'] == 9  # 3 .vtm + 6 .vti
+            assert 'transient' in by_name['cae.pvd']['categories']
             assert by_name['fno_pred.vtkhdf']['time_steps'] == 4
+            assert 'transient' in by_name['fno_pred.vtkhdf']['categories']
             assert 'time_steps' not in by_name['static_mesh.vtkhdf']
+            assert by_name['static_mesh.vtkhdf']['categories'] == ['mesh']
 
             sid = client.post('/api/phys/sessions', json={'context_id': cid, 'renderer': 'local'}).json()['session_id']
             # 配额上限仅为 2：同时导入 1 个多块瞬态 PVD + 1 个 4 帧 VTKHDF 须成功，且各自只产生 1 个 source
