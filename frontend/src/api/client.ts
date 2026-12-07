@@ -6,13 +6,25 @@ export type Transport = (url:string, init?:RequestInit)=>Promise<Response>;
 export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport}
 /** 保留服务端状态与错误身份，界面可区分冲突、无权限和计算错误。 */
 export class VisError extends Error {constructor(message:string,public status:number,public code?:string,public requestId?:string){super(message);this.name='VisError';}}
+/** 登录与授权类错误代码换成用户能看懂的中文；原代码仍保留在 VisError.code 供排查。 */
+const AUTH_MESSAGES:Record<string,string|((status:number)=>string)>={
+ vis_control_access_denied:status=>status===401?'你的账号已在其他地方登录，请刷新后重新登录':'你没有这个项目或任务的访问权限',
+ vis_login_required:'登录已失效，请刷新后重新登录',
+ vis_csrf_required:'登录已失效，请刷新后重新登录',
+ vis_context_expired_or_revoked:'可视化授权已过期，请刷新页面',
+ vis_control_scope_mismatch:'项目或任务与当前页面不一致，请刷新页面',
+ vis_control_unavailable:'暂时连不上账号服务，请稍后重试',
+ vis_control_invalid_response:'账号服务返回异常，请稍后重试',
+ vis_control_not_configured:'可视化服务未配置账号校验，请联系管理员',
+};
+export function authMessage(code:string,status:number):string|undefined{const value=AUTH_MESSAGES[code];return typeof value==='function'?value(status):value;}
 /** 建立可被宿主替换传输的客户端，所有URL均相对明确服务根。 */
 export function createVisClient(options:ClientOptions){
  const base=options.baseUrl.replace(/\/$/,''); let contextId=options.contextId||''; const transport=options.transport||globalThis.fetch.bind(globalThis);const renderRequests=new Set<Promise<unknown>>();
  /** 解析相对地址，保留网关部署路径前缀。 */
  function url(path:string){return `${base}${path.startsWith('/')?'':'/'}${path}`;}
  /** 发出一次请求，失败携带实际服务端错误；不自动重试有副作用动作。 */
- async function request<T>(path:string,init:RequestInit={}):Promise<T>{const headers=new Headers(init.headers);if(contextId)headers.set('X-VIS-Context',encodeURIComponent(contextId));const response=await transport(url(path),{credentials:'same-origin',...init,headers});if(!response.ok){let body:any;try{body=await response.json();}catch{body={detail:response.statusText};}const detail=body.error||body.detail||body;throw new VisError(typeof detail==='string'?detail:detail.message||JSON.stringify(detail),response.status,detail.code,detail.request_id??body.request_id);}return response.status===204?undefined as T:await response.json();}
+ async function request<T>(path:string,init:RequestInit={}):Promise<T>{const headers=new Headers(init.headers);if(contextId)headers.set('X-VIS-Context',encodeURIComponent(contextId));const response=await transport(url(path),{credentials:'same-origin',...init,headers});if(!response.ok){let body:any;try{body=await response.json();}catch{body={detail:response.statusText};}const detail=body.error||body.detail||body;const raw=typeof detail==='string'?detail:detail.message||JSON.stringify(detail),code=typeof detail==='string'?detail:detail.code;throw new VisError(authMessage(code??'',response.status)??raw,response.status,code,detail.request_id??body.request_id);}return response.status===204?undefined as T:await response.json();}
  /** JSON写入统一编码，供命令、查询及现有资源接口使用。 */
  function post<T>(path:string,body:Data,signal?:AbortSignal){return request<T>(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});}
  /** 将会话路径与上下文绑定，避免调用方手工遗漏授权。 */
