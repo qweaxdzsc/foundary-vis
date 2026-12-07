@@ -44,5 +44,45 @@ export function followMarkerCameras(renderWindow:any){
  }
  faceMarkerLabels(renderWindow);
 }
-/** 完整声明没有增量删除指令，补齐当前客户端已知对象的移除，避免附件renderer/actor残留。 */
-export function reconcileFullState(state:any,renderWindow:any,context:any){const reference=(id:string)=>`instance:\${${id}}`;const currentRenderers=renderWindow.getRenderers();const rendererIds=new Set((state.dependencies||[]).map((item:any)=>item.id));const calls=[...(state.calls||[])];for(const renderer of currentRenderers){const id=context.getInstanceId(renderer);if(id&&!rendererIds.has(id))calls.push(['removeRenderer',[reference(id)]]);}const dependencies=(state.dependencies||[]).map((item:any)=>{const renderer=context.getInstance(item.id);if(!renderer?.getViewProps)return item;const ids=new Set((item.dependencies||[]).map((child:any)=>child.id)),removals=renderer.getViewProps().map((prop:any)=>context.getInstanceId(prop)).filter((id:string)=>id&&!ids.has(id)).map((id:string)=>['removeViewProp',[reference(id)]]);return {...item,calls:[...(item.calls||[]),...removals]};});return {...state,calls,dependencies};}
+/** 完整声明没有增量删除指令，补齐当前客户端已知对象和灯光的移除，避免附件renderer/actor/light残留。 */
+export function reconcileFullState(state:any,renderWindow:any,context:any){
+ const reference=(id:string)=>`instance:\${${id}}`;
+ const currentRenderers=renderWindow.getRenderers();
+ const rendererIds=new Set((state.dependencies||[]).map((item:any)=>item.id));
+ const calls=[...(state.calls||[])];
+ for(const renderer of currentRenderers){const id=context.getInstanceId(renderer);if(id&&!rendererIds.has(id))calls.push(['removeRenderer',[reference(id)]]);}
+ const dependencies=(state.dependencies||[]).map((item:any)=>{
+  const renderer=context.getInstance(item.id);
+  if(!renderer?.getViewProps)return item;
+  const ids=new Set((item.dependencies||[]).map((child:any)=>child.id));
+  const propRemovals=renderer.getViewProps().map((prop:any)=>context.getInstanceId(prop)).filter((id:string)=>id&&!ids.has(id)).map((id:string)=>['removeViewProp',[reference(id)]]);
+  const lightRemovals=(renderer.getLights?.()||[]).map((light:any)=>context.getInstanceId(light)).filter((id:string)=>id&&!ids.has(id)).map((id:string)=>['removeLight',[reference(id)]]);
+  return {...item,calls:[...(item.calls||[]),...propRemovals,...lightRemovals]};
+ });
+ return {...state,calls,dependencies};
+}
+/** 同步后清理未登记的自动补灯与历史移位灯光，确保多窗口切换后每个渲染器只保留后端声明的灯组。 */
+export function reconcileLights(state:any,context:any){
+ for(const item of state.dependencies||[]){
+  const renderer=context.getInstance(item.id);
+  if(!renderer?.getLights)continue;
+  const expected=new Set((item.dependencies||[]).filter((child:any)=>child.type==='vtkLight'||child.type==='vtkOpenGLLight'||child.type==='vtkPVLight').map((child:any)=>child.id));
+  const autoLight=item.properties?.automaticLightCreation;
+  if(typeof autoLight==='boolean')renderer.setAutomaticLightCreation?.(autoLight);
+  if(!expected.size&&autoLight!==false)continue;
+  for(const light of [...renderer.getLights()]){
+   const id=context.getInstanceId(light);
+   if(!id||!expected.has(id))renderer.removeLight(light);
+  }
+ }
+}
+/** LocalView 用高清实时投影卡片显示 Probe 数值，隐藏后端低清 3D 矢量文字几何避免重叠。 */
+export function hideLocalProbeLabels(state:any,context:any,hidden:boolean){
+ for(const item of state.dependencies||[]){
+  if(item.properties?.layer!==1||!Array.isArray(item.probeLabelIds))continue;
+  for(const id of item.probeLabelIds){
+   const actor=context.getInstance(id);
+   if(actor?.setVisibility)actor.setVisibility(!hidden);
+  }
+ }
+}

@@ -102,6 +102,7 @@ class RenderRuntime:
             enable_shadows(target)
         else:
             target.SetPass(None)
+        target.SetAutomaticLightCreation(source.GetAutomaticLightCreation())
         target.RemoveAllLights()
         lights = source.GetLights()
         lights.InitTraversal()

@@ -507,6 +507,7 @@ def corner_text_actor(text, renderer):
     world = renderer.GetWorldPoint()
     position = [world[i] / world[3] for i in range(3)]
     actor = text_actor(text, position, pixel_scale(renderer, position, 12), renderer.GetActiveCamera())
+    actor.GetMapper().Update()
     actor._vis_corner_text = text
     return actor
 
@@ -558,14 +559,25 @@ def fit_probe_label(text, position, scale, renderer):
 
 
 def pixel_scale(renderer, position, pixels):
-    """在指定深度把屏幕像素换成世界长度，使文字不随网格尺寸膨胀。"""
-    renderer.SetWorldPoint(*position, 1)
-    renderer.WorldToDisplay()
-    x, y, depth = renderer.GetDisplayPoint()
-    renderer.SetDisplayPoint(x, y + pixels, depth)
-    renderer.DisplayToWorld()
-    world = renderer.GetWorldPoint()
-    return math.sqrt(sum((world[i] / world[3] - position[i]) ** 2 for i in range(3)))
+    """在指定深度把屏幕像素换成世界长度，按相机几何解析计算，未渲染或离屏窗口也不会出现异常尺度。"""
+    window = renderer.GetRenderWindow()
+    _, height = window.GetSize() if window is not None else (0, 0)
+    _, y0, _, y1 = renderer.GetViewport()
+    view_height = max(1.0, (height if height > 0 else 480) * max(0.05, y1 - y0))
+    camera = renderer.GetActiveCamera()
+    if camera.GetParallelProjection():
+        world_height = 2.0 * max(1e-6, float(camera.GetParallelScale()))
+    else:
+        cam_pos = camera.GetPosition()
+        cam_fp = camera.GetFocalPoint()
+        forward = [cam_fp[i] - cam_pos[i] for i in range(3)]
+        flen = math.sqrt(sum(c * c for c in forward)) or 1.0
+        depth = sum((position[i] - cam_pos[i]) * (forward[i] / flen) for i in range(3))
+        if depth <= 1e-6:
+            depth = flen
+        angle = math.radians(max(1.0, float(camera.GetViewAngle())))
+        world_height = 2.0 * depth * math.tan(angle / 2.0)
+    return max(1e-9, world_height * (float(pixels) / view_height))
 
 
 def add_annotations(scene):
@@ -633,6 +645,7 @@ def add_annotations(scene):
             sphere.SetRadius(pixel_scale(renderer, probe["position"], 5))
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputConnection(sphere.GetOutputPort())
+            mapper.Update()
             actor = vtk.vtkActor()
             actor.SetMapper(mapper)
             actor.GetProperty().SetColor(0.25, 0.60, 1.0)
@@ -666,6 +679,7 @@ def add_annotations(scene):
             transformed.SetTransform(text._text_transform)
             transformed.SetInputConnection(plane.GetOutputPort())
             mapper.SetInputConnection(transformed.GetOutputPort())
+            mapper.Update()
             background.SetMapper(mapper)
             background.GetProperty().SetColor(0.035, 0.09, 0.16)
             background.GetProperty().LightingOff()
@@ -678,11 +692,15 @@ def add_annotations(scene):
             leader.SetPoint2(label_position)
             mapper = vtk.vtkPolyDataMapper()
             mapper.SetInputConnection(leader.GetOutputPort())
+            mapper.Update()
             line = vtk.vtkActor()
             line.SetMapper(mapper)
             line.GetProperty().SetColor(1, 1, 1)
+            line.GetProperty().LightingOff()
             line.SetUseBounds(False)
             annotation.AddActor(line)
+            for item in (background, text, line):
+                item._vis_probe_label = True
             parts["labels"] = [background, text, line]
             label_visible = probe.get("views", {}).get(str(view["id"]), {}).get("label", True)
             actor.SetVisibility(visible)
@@ -764,6 +782,7 @@ def install_local_serializers():
         camera_serializer,
         renderer_serializer,
     )
+    from trame_vtk.modules.vtk.serializers.lights import light_serializer
 
     if not getattr(utils.reference_id, "_phys_identity", False):
         original = utils.reference_id
@@ -804,8 +823,20 @@ def install_local_serializers():
     for name in ("vtkCamera", "vtkOpenGLCamera"):
         register_instance_serializer(name, serialize_camera)
 
+    def serialize_light(parent, light, identity, context, depth):
+        """vtk.js 将 HeadLight 的世界坐标相机方向误当视图坐标，统一转成视图空间 CameraLight(0,0,1->0,0,0)。"""
+        value = light_serializer(parent, light, identity, context, depth)
+        if value is not None and value.get("properties", {}).get("lightType") == "HeadLight":
+            value["properties"]["lightType"] = "CameraLight"
+            value["properties"]["position"] = (0.0, 0.0, 1.0)
+            value["properties"]["focalPoint"] = (0.0, 0.0, 0.0)
+        return value
+
+    for name in ("vtkLight", "vtkOpenGLLight", "vtkPVLight"):
+        register_instance_serializer(name, serialize_light)
+
     def serialize_renderer(parent, renderer, identity, context, depth):
-        """传递视图最大化时的绘制状态，隐藏视图不参与本地渲染。"""
+        """传递视图最大化时的绘制状态、自动补灯开关与注记元数据，隐藏视图不参与本地渲染。"""
         # 官方序列化在只剩相机时返回空，导致最后对象隐藏/删除后客户端撤下背景。
         # 先保留公开依赖清单，空场景也要发送移除旧资产的调用和同一相机身份。
         old_props = list(context.get_last_dependency_list(f"{identity}-props"))
@@ -835,6 +866,19 @@ def install_local_serializers():
                 + [["removeLight", [utils.wrap_id(key)]] for key in old_lights],
             }
         value["properties"]["draw"] = bool(renderer.GetDraw())
+        value["properties"]["automaticLightCreation"] = bool(renderer.GetAutomaticLightCreation())
+        if renderer.GetLayer() == 1:
+            # LocalView 用实时相机投影的 HTML 卡片绘制 Probe 数值，标记 3D 文字几何以便隐藏避免重叠。
+            probe_label_ids = []
+            props = renderer.GetViewProps()
+            props.InitTraversal()
+            for _ in range(props.GetNumberOfItems()):
+                actor = props.GetNextProp()
+                source = getattr(actor, "_vis_source_actor", actor)
+                if getattr(source, "_vis_probe_label", False):
+                    probe_label_ids.append(utils.reference_id(actor))
+            if probe_label_ids:
+                value["probeLabelIds"] = probe_label_ids
         if renderer.GetLayer() == 2:
             # 元数据仅用于本地显示副本的文字朝向，不进入业务场景或用户参数。
             labels = []

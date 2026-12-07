@@ -142,7 +142,17 @@ def execute(scene, command):
                     command.get(
                         "views",
                         {str(target): {"visible": True}}
-                        if (target := command.get("view", spec["views"][0]["id"] if spec["views"] else None)) is not None
+                        if (
+                            target := next(
+                                (
+                                    v["id"]
+                                    for v in spec["views"]
+                                    if v["id"] == command.get("view") and v.get("type", "render") == "render"
+                                ),
+                                next((v["id"] for v in spec["views"] if v.get("type", "render") == "render"), None),
+                            )
+                        )
+                        is not None
                         else {},
                     )
                 ),

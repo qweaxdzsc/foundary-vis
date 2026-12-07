@@ -469,6 +469,30 @@
 .vis-data-chart{flex:1;min-height:0;display:flex;flex-direction:column}
 
 /* 折线图：图例在上，悬停十字线与数值提示。 */
+.vis-y-picker{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.vis-y-head{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--vis-muted)}
+.vis-y-head>small{font-size:11px;color:var(--vis-faint)}
+.vis-workbench button.vis-y-action{padding:1px 6px;font-size:11px;border-radius:4px;background:transparent;color:var(--vis-muted)}
+.vis-y-list{display:flex;flex-direction:column;gap:2px;max-height:168px;overflow:auto;padding:4px;border:1px solid var(--vis-line);border-radius:6px;background:var(--vis-paper)}
+.vis-y-option{display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:4px;font-size:12px;color:var(--vis-ink);cursor:pointer;user-select:none}
+.vis-y-option:hover{background:var(--vis-hover)}
+.vis-y-option[data-checked]{background:color-mix(in srgb,var(--vis-accent) 10%,transparent)}
+.vis-y-option>input{margin:0;flex-shrink:0}
+.vis-y-option>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vis-y-swatch{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:transparent;border:1px solid var(--vis-line)}
+.vis-y-option[data-checked] .vis-y-swatch{border-color:transparent;background:var(--vis-series-0)}
+.vis-y-option[data-checked][data-series]:not([data-series="0"]) .vis-y-swatch{background:var(--vis-series)}
+/* RenderView Probe 实时数值标注层 */
+.vis-probe-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+.vis-probe-anchor{position:absolute;transform:translate(-50%,-50%)}
+.vis-probe-dot{display:block;width:10px;height:10px;border-radius:50%;background:#4096ff;border:2px solid #fff;box-shadow:0 0 0 2px rgb(15 23 42/.55)}
+.vis-probe-card{position:absolute;left:14px;bottom:14px;min-width:132px;max-width:260px;padding:6px 9px;border-radius:6px;border:1px solid rgb(148 163 184/.45);background:rgb(15 23 42/.88);color:#f8fafc;box-shadow:0 6px 18px rgb(0 0 0/.35);backdrop-filter:blur(4px);font-size:11.5px;line-height:1.45;white-space:nowrap}
+.vis-probe-anchor[data-align-x="left"] .vis-probe-card{left:auto;right:14px}
+.vis-probe-anchor[data-align-y="down"] .vis-probe-card{bottom:auto;top:14px}
+.vis-probe-title{display:block;margin-bottom:3px;font-size:11px;font-weight:600;color:#93c5fd;overflow:hidden;text-overflow:ellipsis}
+.vis-probe-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.vis-probe-row>span{color:#cbd5e1;overflow:hidden;text-overflow:ellipsis}
+.vis-probe-row>code{font-family:var(--vis-mono);font-size:11.5px;color:#fff}
 .vis-chart-frame{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;background:var(--vis-surface);padding:6px 10px 4px}
 .vis-chart-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--vis-muted);padding:2px 4px 6px}
 .vis-chart-legend>span{display:inline-flex;align-items:center;gap:6px}

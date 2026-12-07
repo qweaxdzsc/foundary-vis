@@ -76,6 +76,39 @@ describe('旧工作台行为对等',()=>{
 
  it('服务器打开旧成功迟到不能关闭或清理新表单',async()=>{const pending=deferred<any>();client.openServerFile.mockReturnValueOnce(pending.promise);await menu('打开服务器文件');await act(async()=>mocked.selection.at(-1)!({root_id:'jobs',path:'a.vtk'}));await click('打开选中文件');await click('关闭打开服务器文件');await menu('选择案例导入');await act(async()=>pending.resolve({}));expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('选择案例导入');});
 
+ it('线段提取Y轴采用多选勾选列表，连续勾选多个物理量同步提交多曲线且Probe数值传递到对应RenderViewport',async()=>{
+  const spec=mocked.workspace.state.snapshot.spec;
+  spec.pipeline.push({id:'line-1',input:'base',type:'plot_over_line',name:'线段提取1',parameters:{point1:[0,0,0],point2:[1,0,0],resolution:10}});
+  spec.probes.push({id:'probe-1',name:'测点1',input:'base',position:[0.2,0.3,0.4],fields:['point:temperature'],views:{'0':{visible:true,label:true}}});
+  mocked.workspace.state.snapshot.probes={'probe-1':{position:[0.2,0.3,0.4],valid:true,fields:{'point:temperature':334.98}}};
+  let currentY=['point:temperature'];
+  client.query.mockImplementation(async(_id:string,q:any)=>{
+   if(q.operation==='chart_data'){
+    if(q.chart?.y_arrays)currentY=q.chart.y_arrays;
+    return {source:'line-1',x_array:'arc_length',y_arrays:currentY,x_choices:[{value:'arc_length',text:'弧长 (arc_length)'}],y_choices:[{value:'point:temperature',text:'point:temperature'},{value:'point:pressure',text:'point:pressure'},{value:'point:velocity:magnitude',text:'point:velocity 模长'}],headers:['arc_length',...currentY],body:[[0,...currentY.map((_,i)=>i+1)]]};
+   }
+   return {range:[0,12]};
+  });
+  await act(async()=>mocked.force());
+  // RenderView1 收到已采样的 Probe 数值标注
+  expect(mocked.viewportProps[0].probes).toEqual([expect.objectContaining({id:'probe-1',visible:true,labelVisible:true,lines:[{label:'temperature',value:'335'}]})]);
+  expect(mocked.viewportProps[1].probes).toEqual([expect.objectContaining({id:'probe-1',visible:false})]);
+  // 选中线段提取，勾选第二个和第三个 Y 轴物理量，不需要按 Ctrl/Cmd
+  await click('线段提取1');
+  const yGroup=host.querySelector('[aria-label="Y 轴物理量"]') as HTMLElement;
+  expect(yGroup).not.toBeNull();
+  const checkboxes=[...yGroup.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
+  expect(checkboxes).toHaveLength(3);
+  expect(checkboxes[0].checked).toBe(true);
+  expect(checkboxes[1].checked).toBe(false);
+  await act(async()=>{checkboxes[1].click();});
+  expect(intents.filter(v=>v.operation==='chart_update').at(-1).chart.y_arrays).toEqual(['point:temperature','point:pressure']);
+  await act(async()=>{checkboxes[2].click();});
+  expect(intents.filter(v=>v.operation==='chart_update').at(-1).chart.y_arrays).toEqual(['point:temperature','point:pressure','point:velocity:magnitude']);
+  // 再次点击当前已选中的线段提取节点，右侧 Y 轴物理量勾选列表不会被清空
+  await click('线段提取1');
+  expect(host.querySelector('[aria-label="Y 轴物理量"]')).not.toBeNull();
+ });
  it('折线图窗对象树仅列线采样，切回渲染窗恢复其他节点',async()=>{const spec=mocked.workspace.state.snapshot.spec;spec.pipeline.push({id:'slice',input:'base',type:'slice',name:'切面',parameters:{}},{id:'line',input:'base',type:'plot_over_line',name:'线采样',parameters:{}});spec.views[1].type='line_chart';spec.views[1].chart={source:'line'};spec.views[1].name='LineChartView2';await act(async()=>mocked.force());await click('LineChartView2');expect([...host.querySelectorAll('.vis-tree-label')].map(value=>value.textContent)).toEqual(['线采样']);await click('RenderView1');expect([...host.querySelectorAll('.vis-tree-label')].map(value=>value.textContent)).toEqual(['基础显示','切面','线采样']);});
 
  it('未保存导出与保存后变更导出都保留对话框并且不创建输出任务',async()=>{client.export=vi.fn();await menu('导出结果');await click('开始导出');expect(mocked.workspace.error).toContain('请先保存配置');expect(client.export).not.toHaveBeenCalled();await click('关闭导出结果');client.save.mockResolvedValueOnce({visualization_id:'A',revision:1,name:'配置A'});await menu('保存配置');await click('保存新配置');mocked.workspace.state.snapshot.spec.pipeline[0].name='保存后的变动';mocked.workspace.state.scene_revision++;await act(async()=>mocked.force());await menu('导出结果');await click('开始导出');expect(mocked.workspace.error).toContain('未保存改动');expect(client.export).not.toHaveBeenCalled();expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('导出结果');});

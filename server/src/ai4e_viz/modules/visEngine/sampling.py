@@ -29,11 +29,33 @@ def sample_line(mesh, start, end, count=1000, fields=None) -> list[dict]:
     return rows
 
 
+def _nudge_boundary(mesh, position):
+    """点选拾取常落在体网格外表面上边界（如 z=z_max），VTK 半开区间判定会误报域外；仅对紧贴包络面的点微调入域。"""
+    bounds = mesh.GetBounds()
+    if not bounds or len(bounds) != 6 or bounds[1] < bounds[0]:
+        return position
+    adjusted = list(position)
+    for axis in range(3):
+        lo, hi = float(bounds[2 * axis]), float(bounds[2 * axis + 1])
+        span = hi - lo
+        if span <= 0:
+            continue
+        tol = max(span * 1e-6, 1e-12)
+        eps = max(span * 1e-9, 1e-12)
+        value = float(adjusted[axis])
+        if hi - eps <= value <= hi + tol:
+            adjusted[axis] = hi - eps
+        elif lo - tol <= value <= lo + eps:
+            adjusted[axis] = lo + eps
+    return adjusted
+
+
 def probe(mesh, positions: list) -> list[dict]:
-    """域外位置保留 valid=false，不以零值冒充有效样本。"""
+    """域外位置保留 valid=false，不以零值冒充有效样本；双精度坐标避免 float32 舍入越出边界。"""
     points = vtk.vtkPoints()
+    points.SetDataTypeToDouble()
     for position in positions:
-        points.InsertNextPoint(position)
+        points.InsertNextPoint(_nudge_boundary(mesh, position))
     samples = vtk.vtkPolyData()
     samples.SetPoints(points)
     query = vtk.vtkProbeFilter()
