@@ -2287,11 +2287,18 @@ export interface components {
              * @description 可作为流线种子的受控命名面选项。
              */
             seed_surfaces?: components["schemas"]["SeedSurfaceItem"][];
+            /**
+             * Source Times
+             * @description 各瞬态来源各自的时间值列表，按来源 ID 映射；静态来源不在此列。
+             */
+            source_times?: {
+                [key: string]: number[];
+            };
             /** @description 完整科学场景配置。 */
             spec: components["schemas"]["SceneSpec"];
             /**
              * Times
-             * @description 可用时间值列表。
+             * @description 当前激活时间轴的可用时间值列表。
              */
             times: number[];
         } & {
@@ -2597,6 +2604,11 @@ export interface components {
              */
             operation: "time";
             /**
+             * Source
+             * @description 图表或时间轴的数据源对象标识。
+             */
+            source?: string | null;
+            /**
              * Value
              * @description 选项值或时间值，按操作定义解释。
              */
@@ -2760,7 +2772,7 @@ export interface components {
             operation: "view_create";
             /**
              * Source
-             * @description 图表的数据源对象标识。
+             * @description 图表或时间轴的数据源对象标识。
              */
             source?: string | null;
             /**

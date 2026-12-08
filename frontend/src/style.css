@@ -295,6 +295,7 @@
 .vis-workbench .vis-timeline-toggle{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--vis-line);border-radius:5px;background:var(--vis-well);color:var(--vis-muted);font-size:12px;line-height:1}
 .vis-workbench .vis-timeline-toggle:hover{color:var(--vis-ink);border-color:var(--vis-faint)}
 .vis-timeline-row{display:flex;align-items:center;gap:10px;min-width:0}
+.vis-timeline-source{height:28px;max-width:220px;min-width:128px;flex:0 1 auto;font-size:12px;border:1px solid var(--vis-line);border-radius:6px;background:var(--vis-well);color:var(--vis-ink);padding:0 8px}
 .vis-playback-tools{display:flex;gap:2px;align-items:center}
 .vis-playback-tools>.vis-tool{width:30px;height:30px}
 .vis-playback-tools>.vis-tool[aria-label=正放]{background:var(--vis-accent);color:var(--vis-on-accent);border-radius:50%;width:32px;height:32px;margin:0 4px}

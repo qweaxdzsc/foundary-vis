@@ -278,8 +278,13 @@ class WorkbenchSession:
             self.presentation['playing'] = action == 'play' and bool(self.scene.times)
             self.play_direction = -1 if body.get('direction', 1) < 0 else 1
             self.next_frame = time.monotonic()
+            active_source = self.scene.spec.get('time', {}).get('active_source')
             if action == 'stop' and self.scene.times:
-                self.execute({'operation': 'time', 'value': self.scene.times[0]})
+                self.execute({
+                    'operation': 'time',
+                    'value': self.scene.times[0],
+                    **({'source': active_source} if active_source else {}),
+                })
             if action == 'step' and self.scene.times:
                 self._advance_frame()
             return {**self.scene.snapshot(), 'presentation': deepcopy(self.presentation)}
@@ -300,6 +305,19 @@ class WorkbenchSession:
             self.scene.spec = normalize_physical_spec(spec)
             return self.scene.snapshot()
         result = self.scene.command(body)
+        if op == 'display' and (body.get('helpers') or {}).get('plane_visible') is False:
+            # 「显示辅助平面」关闭后立即撤下当前视图的平面手柄并同步归属，避免残留无法隐藏。
+            if (
+                self.preview_owner
+                and self.preview_owner.get('kind') in ('slice', 'clip', 'plane')
+                and self.preview_owner.get('view') == body.get('view')
+            ) or self.scene.plane_view_id == body.get('view'):
+                self.scene.clear_plane_widget()
+                self.preview_owner = None
+                result = self.scene.snapshot()
+        if not self.scene.plane_widget_actors and not getattr(self.scene, 'preview_actors', []):
+            # link_views / apply / view_close 等重建清掉预览附件后必须清空归属，防止陈旧交互复活辅助平面。
+            self.preview_owner = None
         if op in ('object_create', 'object_update'):
             node = next((n for n in self.scene.spec['pipeline'] if n['id'] == body.get('id')), None)
             if node and node['type'] == 'plot_over_line':
@@ -376,7 +394,12 @@ class WorkbenchSession:
         if not 0 <= target < len(values):
             self.presentation['playing'] = False
             return
-        self.execute({'operation': 'time', 'value': values[target]})
+        active_source = self.scene.spec.get('time', {}).get('active_source')
+        self.execute({
+            'operation': 'time',
+            'value': values[target],
+            **({'source': active_source} if active_source else {}),
+        })
 
     def tick(self):
         """由 worker 主事件循环驱动播放，所有 VTK 仍在同一线程。"""

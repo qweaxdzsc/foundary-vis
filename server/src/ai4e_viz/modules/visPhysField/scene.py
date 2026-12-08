@@ -76,13 +76,37 @@ class Scene:
         self.datasets = {}
         self.spec = {}
         self.times = []
+        self.source_times: dict[str, list[float]] = {}
+        self.all_times: list[float] = []
         self.missing = []
         self.seed_actors = {}
         self.preview_seed_owner = None
         self.plane_widget_actors = []
         self.plane_widget_handles = {}
+        self.plane_view_id = None
+        self.plane_hit_geometry = {}
         self.camera_link_notice = ""
         self.apply(spec)
+
+    @staticmethod
+    def _merge_times(raw_values: list[float]) -> list[float]:
+        """按浮点容差升序去重时间数组，兼容 PVD(float64) 与 VTKHDF(float32)。"""
+        merged: list[float] = []
+        for value in sorted(float(v) for v in raw_values):
+            if merged and math.isclose(value, merged[-1], rel_tol=1e-6, abs_tol=1e-9):
+                continue
+            merged.append(value)
+        return merged
+
+    @staticmethod
+    def source_time(spec: dict, source_id: str) -> float | None:
+        """读取指定来源当前应加载的物理时间；优先取独立时间映射，缺省回退顶层 time.value。"""
+        time_spec = spec.get("time") or {}
+        per_source = time_spec.get("per_source")
+        if isinstance(per_source, dict) and source_id in per_source and per_source[source_id] is not None:
+            return float(per_source[source_id])
+        value = time_spec.get("value")
+        return None if value is None else float(value)
 
     def apply(self, spec: dict) -> dict:
         """先完整验证和计算，再提交显示；无效 Apply 不破坏旧画面。"""
@@ -97,44 +121,72 @@ class Scene:
         rectangles = layout_rectangles(spec.get("layout"))
         if spec.get("renderer", "local") not in ("local", "remote"):
             raise ValueError("invalid_renderer")
-        datasets, times, missing = {}, set(), []
+        datasets, missing = {}, []
         from ai4e_viz.modules.dataAssets import resolve_external
-        from ai4e_viz.modules.visDatasets import source_times
+        from ai4e_viz.modules.visDatasets import source_times as read_source_times
 
-        def _merge_times(raw_values: list[float]) -> list[float]:
-            merged: list[float] = []
-            for value in sorted(raw_values):
-                if merged and math.isclose(value, merged[-1], rel_tol=1e-6, abs_tol=1e-9):
+        # 逐来源读取独立时间轴；不同工况时间戳互不干扰，避免切帧或播放时隐藏其他模型。
+        declared_by_source: dict[str, list[float]] = {}
+        all_raw_times: list[float] = []
+        for source in spec["sources"]:
+            binding = resolve_external(source, self.bindings, verify_all_dependencies=False)
+            ts = self._merge_times(read_source_times(binding))
+            if ts:
+                declared_by_source[source["id"]] = ts
+                all_raw_times.extend(ts)
+        all_times = self._merge_times(all_raw_times)
+        time_spec = spec["time"]
+        temporal_ids = list(declared_by_source.keys())
+        if not temporal_ids:
+            time_spec.pop("value", None)
+            time_spec.pop("active_source", None)
+            time_spec.pop("per_source", None)
+        else:
+            raw_per = time_spec.get("per_source")
+            per_source: dict[str, float] = (
+                {
+                    sid: float(val)
+                    for sid, val in raw_per.items()
+                    if sid in declared_by_source and val is not None
+                }
+                if isinstance(raw_per, dict)
+                else {}
+            )
+            active_source = time_spec.get("active_source")
+            if active_source not in declared_by_source:
+                active_source = temporal_ids[0]
+            legacy_value = time_spec.get("value")
+            for sid in temporal_ids:
+                if sid in per_source:
                     continue
-                merged.append(value)
-            return merged
-
-        declared_times = _merge_times(
-            [
-                t
-                for source in spec["sources"]
-                for t in source_times(resolve_external(source, self.bindings, verify_all_dependencies=False))
-            ]
-        )
-        if not declared_times:
-            spec["time"].pop("value", None)
-        elif spec["time"].get("value") is None:
-            spec["time"]["value"] = declared_times[0]
+                ts = declared_by_source[sid]
+                if sid == active_source and legacy_value is not None:
+                    per_source[sid] = float(legacy_value)
+                elif (
+                    legacy_value is not None
+                    and not raw_per
+                    and any(math.isclose(float(legacy_value), t, rel_tol=1e-6, abs_tol=1e-9) for t in ts)
+                ):
+                    # 兼容旧保存配置仅写顶层 time.value：有匹配帧的来源对齐到该时刻，无匹配帧的驻留首帧不消失。
+                    per_source[sid] = float(legacy_value)
+                else:
+                    per_source[sid] = ts[0]
+            time_spec["active_source"] = active_source
+            time_spec["per_source"] = per_source
+            time_spec["value"] = per_source[active_source]
+        cache_limit = max(16, len(spec["sources"]) * 4)
         for source in spec["sources"]:
             try:
-                from ai4e_viz.modules.dataAssets import resolve_external
-                from ai4e_viz.modules.visDatasets import source_times as time_values
-
-                binding = resolve_external(source, self.bindings, verify_all_dependencies=False)
-                source_times = time_values(binding)
-                times.update(source_times)
-                selected_time = spec.get("time", {}).get("value")
+                sid = source["id"]
+                selected_time = time_spec["per_source"][sid] if sid in declared_by_source else None
                 cache_key = json.dumps([source, selected_time], sort_keys=True)
                 if cache_key in self.mesh_cache:
                     mesh = self.mesh_cache[cache_key]
                     self.mesh_cache.move_to_end(cache_key)
                 else:
-                    mesh, source_times = load_physical(source, self.bindings, selected_time)
+                    mesh, loaded_times = load_physical(source, self.bindings, selected_time)
+                    if loaded_times:
+                        declared_by_source[sid] = self._merge_times(loaded_times)
                     from ai4e_viz.modules.visEngine import reuse_geometry
 
                     geometry_key = json.dumps(source, sort_keys=True)
@@ -142,7 +194,7 @@ class Scene:
                         mesh, self.geometries.get(geometry_key)
                     )
                     self.mesh_cache[cache_key] = mesh
-                    while len(self.mesh_cache) > 8:
+                    while len(self.mesh_cache) > cache_limit:
                         self.mesh_cache.popitem(last=False)
             except ValueError as exc:
                 if str(exc) != "missing_time_frame":
@@ -150,7 +202,6 @@ class Scene:
                 missing.append(source["id"])
                 continue
             datasets[source["id"]] = mesh
-            times.update(source_times)
         staged_cache = {}
         for node in spec.get("pipeline", []):
             if node["id"] in datasets:
@@ -288,7 +339,11 @@ class Scene:
         for renderer in renderers:
             sync_shadow_camera_aspect(renderer)
         self.renderers, self.actors, self.datasets = renderers, actors, datasets
-        self.spec, self.times, self.missing = deepcopy(spec), _merge_times(list(times)), missing
+        active_source = spec.get("time", {}).get("active_source")
+        self.source_times = declared_by_source
+        self.all_times = all_times
+        self.times = list(declared_by_source.get(active_source, [])) if active_source else []
+        self.spec, self.missing = deepcopy(spec), missing
         self.camera_link_notice = camera_link_notice
         self.filter_cache = staged_cache
         self.attach_streamline_seeds()
@@ -425,29 +480,57 @@ class Scene:
             self.geometries.clear()
         if not spec["sources"]:
             self.times = []
-            spec.setdefault("time", {}).pop("value", None)
+            self.source_times = {}
+            self.all_times = []
+            time_spec = spec.setdefault("time", {})
+            time_spec.pop("value", None)
+            time_spec.pop("active_source", None)
+            time_spec.pop("per_source", None)
         elif any(source["id"] in affected for source in self.spec["sources"]):
             from ai4e_viz.modules.dataAssets import resolve_external
-            from ai4e_viz.modules.visDatasets import source_times
+            from ai4e_viz.modules.visDatasets import source_times as read_source_times
 
-            remaining: list[float] = []
+            remaining_by_source: dict[str, list[float]] = {}
+            remaining_all: list[float] = []
             for source in spec["sources"]:
-                for value in source_times(resolve_external(source, self.bindings, verify_all_dependencies=False)):
-                    remaining.append(value)
-            merged: list[float] = []
-            for value in sorted(remaining):
-                if merged and math.isclose(value, merged[-1], rel_tol=1e-6, abs_tol=1e-9):
-                    continue
-                merged.append(value)
-            self.times = merged
-            current_time = spec.setdefault("time", {}).get("value")
-            if not self.times:
-                spec["time"].pop("value", None)
-            elif current_time is not None and not any(
-                math.isclose(float(current_time), t, rel_tol=1e-6, abs_tol=1e-9) for t in self.times
-            ):
-                spec["time"]["value"] = min(self.times, key=lambda t: abs(t - float(current_time)))
-                return self.apply(spec)
+                ts = self._merge_times(
+                    read_source_times(resolve_external(source, self.bindings, verify_all_dependencies=False))
+                )
+                if ts:
+                    remaining_by_source[source["id"]] = ts
+                    remaining_all.extend(ts)
+            self.source_times = remaining_by_source
+            self.all_times = self._merge_times(remaining_all)
+            time_spec = spec.setdefault("time", {})
+            if not remaining_by_source:
+                self.times = []
+                time_spec.pop("value", None)
+                time_spec.pop("active_source", None)
+                time_spec.pop("per_source", None)
+            else:
+                per_source = {
+                    sid: float(val)
+                    for sid, val in (time_spec.get("per_source") or {}).items()
+                    if sid in remaining_by_source and val is not None
+                }
+                for sid, ts in remaining_by_source.items():
+                    if sid not in per_source:
+                        per_source[sid] = ts[0]
+                active = time_spec.get("active_source")
+                if active not in remaining_by_source:
+                    active = next(iter(remaining_by_source))
+                time_spec["active_source"] = active
+                time_spec["per_source"] = per_source
+                time_spec["value"] = per_source[active]
+                self.times = list(remaining_by_source[active])
+                if not any(
+                    math.isclose(float(time_spec["value"]), t, rel_tol=1e-6, abs_tol=1e-9)
+                    for t in self.times
+                ):
+                    nearest = min(self.times, key=lambda t: abs(t - float(time_spec["value"])))
+                    per_source[active] = nearest
+                    time_spec["value"] = nearest
+                    return self.apply(spec)
         self.spec = spec
         from .rendering import arrange_legends
 
@@ -695,7 +778,7 @@ class Scene:
             source = next(
                 s for s in spec["sources"] if s["id"] == self.root_source_id(spec, node["input"])
             )
-            path, _ = resolve_physical_path(source,self.bindings,spec.get('time',{}).get('value'))
+            path, _ = resolve_physical_path(source, self.bindings, self.source_time(spec, source["id"]))
             return read_mesh(path, int(seed["index"]), source.get("reader"))
         raise ValueError("missing_seed_source")
 
@@ -762,7 +845,7 @@ class Scene:
             from ai4e_viz.modules.visDatasets import resolve_physical_path
 
             try:
-                path, _ = resolve_physical_path(source,self.bindings,self.spec.get('time',{}).get('value'))
+                path, _ = resolve_physical_path(source, self.bindings, self.source_time(self.spec, source["id"]))
             except Exception:  # noqa: BLE001, S112 - 缺绑定只少一项，不阻断其他表面。
                 continue
             for item in list_named_surfaces(
@@ -820,12 +903,19 @@ class Scene:
             self.plane_widget_actors.append(actor)
 
     def clear_plane_widget(self):
-        """取消选中或重建场景时撤下平面附件。"""
-        for actor in self.plane_widget_actors:
-            for renderer in self.renderers + self.decorations:
+        """取消选中或重建场景时撤下平面附件，并同步清理所有渲染池与命中几何。"""
+        seen: set[int] = set()
+        for renderer in self.renderers + self.decorations + self.renderer_pool + self.annotation_pool:
+            key = id(renderer)
+            if key in seen:
+                continue
+            seen.add(key)
+            for actor in self.plane_widget_actors:
                 renderer.RemoveActor(actor)
         self.plane_widget_actors = []
         self.plane_widget_handles = {}
+        self.plane_view_id = None
+        self.plane_hit_geometry = {}
 
     def pick_plane_widget(self, ray):
         """命中手柄名称，未点到返回空。"""
@@ -844,6 +934,7 @@ class Scene:
             "spec": spec,
             "datasets": {key: describe_physical(mesh) for key, mesh in self.datasets.items()},
             "times": self.times,
+            "source_times": deepcopy(self.source_times),
             "missing": self.missing,
             "extraction": self.last_extraction,
             "probes": getattr(self, "probe_rows", {}),
@@ -887,45 +978,32 @@ class Scene:
             if not had_sources:
                 for view in spec['views']:
                     view.pop('camera', None)
-                spec.setdefault("time", {}).pop("value", None)
+                time_spec = spec.setdefault("time", {})
+                time_spec.pop("value", None)
+                time_spec.pop("active_source", None)
+                time_spec.pop("per_source", None)
             self.bindings = before + command["bindings"]
             try:
-                # 已有瞬态来源且当前时刻超出新导入瞬态案例时间范围时，优先对齐到共同有效时刻，避免新导入对象立刻报缺帧。
-                current_time = spec.setdefault("time", {}).get("value")
-                if had_sources and current_time is not None:
-                    from ai4e_viz.modules.dataAssets import resolve_external
-                    from ai4e_viz.modules.visDatasets import source_times
+                # 新导入瞬态来源初始化为各自首帧，保留既有来源当前时刻互不干扰，避免其他工况缺帧消失。
+                from ai4e_viz.modules.dataAssets import resolve_external
+                from ai4e_viz.modules.visDatasets import source_times as read_source_times
 
-                    existing_times = [
-                        t
-                        for existing in spec["sources"]
-                        for t in source_times(resolve_external(existing, self.bindings, verify_all_dependencies=False))
-                    ]
-                    new_temporal = [
-                        ts
-                        for source in command["sources"]
-                        if (ts := source_times(resolve_external(source, self.bindings, verify_all_dependencies=False)))
-                    ]
-                    if new_temporal and any(
-                        not any(math.isclose(float(current_time), t, rel_tol=1e-6, abs_tol=1e-9) for t in ts)
-                        for ts in new_temporal
-                    ):
-                        # 取所有新导入瞬态来源的共同可用时刻（优先与既有来源交集），再选离当前时刻最近的一帧。
-                        common_new = [
-                            t
-                            for t in new_temporal[0]
-                            if all(
-                                any(math.isclose(t, other, rel_tol=1e-6, abs_tol=1e-9) for other in ts)
-                                for ts in new_temporal[1:]
-                            )
-                        ] or new_temporal[0]
-                        shared = [
-                            t
-                            for t in common_new
-                            if any(math.isclose(t, other, rel_tol=1e-6, abs_tol=1e-9) for other in existing_times)
-                        ]
-                        candidates = shared or common_new
-                        spec["time"]["value"] = min(candidates, key=lambda t: abs(t - float(current_time)))
+                time_spec = spec.setdefault("time", {})
+                per_source = dict(time_spec.get("per_source") or {})
+                new_temporal_ids: list[str] = []
+                for source in command["sources"]:
+                    ts = self._merge_times(
+                        read_source_times(resolve_external(source, self.bindings, verify_all_dependencies=False))
+                    )
+                    if ts:
+                        per_source[source["id"]] = ts[0]
+                        new_temporal_ids.append(source["id"])
+                if new_temporal_ids:
+                    time_spec["per_source"] = per_source
+                    # 新导入瞬态来源后默认把时间轴切换到最新导入的瞬态来源（单批多源取首个），既有来源保持各自停驻帧。
+                    active = new_temporal_ids[0]
+                    time_spec["active_source"] = active
+                    time_spec["value"] = per_source[active]
                 # 网格进第一个三维视图；视图都关掉了就新建一个，资产不会因此丢失。
                 target = next((v["id"] for v in spec["views"] if v.get("type", "render") == "render"), None)
                 if target is None:
@@ -968,10 +1046,11 @@ class Scene:
                     key: command[key] for key in ("operation", "input", "positions")
                 }
                 saved = self.snapshot()["spec"]
+                root_id = self.root_source_id(self.spec, command["input"])
                 rows = []
                 try:
-                    for time in self.times:
-                        self.command({"operation": "time", "value": time})
+                    for time in self.all_times:
+                        self.command({"operation": "time", "source": root_id, "value": time})
                         if command["input"] in self.missing:
                             rows.extend(
                                 {
@@ -1020,7 +1099,30 @@ class Scene:
             return entity(mesh, command["association"], int(command["id"]))
         if operation == "time":
             spec = self.snapshot()["spec"]
-            spec["time"]["value"] = float(command["value"])
+            time_spec = spec.setdefault("time", {})
+            value = float(command["value"])
+            explicit_source = command.get("source")
+            if explicit_source is not None:
+                if explicit_source not in self.source_times:
+                    raise ValueError("time_source_missing")
+                per_source = dict(time_spec.get("per_source") or {})
+                per_source[explicit_source] = value
+                time_spec["active_source"] = explicit_source
+                time_spec["per_source"] = per_source
+                time_spec["value"] = value
+            else:
+                active = time_spec.get("active_source")
+                per_source = dict(time_spec.get("per_source") or {})
+                if active and active in self.source_times:
+                    per_source[active] = value
+                    # 未指定来源的兼容时间命令：与目标时刻重合的其他来源可同步更新，不重合的保留各自当前帧不消失。
+                    for sid, ts in self.source_times.items():
+                        if sid == active:
+                            continue
+                        if any(math.isclose(value, t, rel_tol=1e-6, abs_tol=1e-9) for t in ts):
+                            per_source[sid] = value
+                    time_spec["per_source"] = per_source
+                time_spec["value"] = value
             return self.apply(spec)
         if operation == "camera":
             if not self.spec["views"]:

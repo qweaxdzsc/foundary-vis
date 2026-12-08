@@ -473,3 +473,103 @@ describe('宿主来源授权撤回',()=>{
   expect(vi.mocked(client.post).mock.calls.length).toBe(before);
  });
 });
+
+describe('多案例时间轴与相机联动辅助平面回归',()=>{
+ it('多瞬态来源展示时间轴数据源下拉，单来源隐藏，切换来源和选帧仅带对应source提交',async()=>{
+  const snap=mocked.workspace.state.snapshot;
+  snap.times=[0,0.1,0.2];
+  snap.source_times={source:[0,0.1,0.2]};
+  snap.spec.time={value:0,active_source:'source',per_source:{source:0}};
+  await act(async()=>mocked.force());
+  // 只有一个瞬态来源时不显示下拉框，避免界面多余干扰。
+  expect(host.querySelector('select.vis-timeline-source')).toBeNull();
+
+  // 加入第二个不同时间戳的瞬态来源后，时间轴出现数据源切换下拉框。
+  snap.spec.sources.push({id:'s2',name:'c008.vtkhdf',ref:{asset_id:'a2',revision:'r2'}});
+  snap.source_times={source:[0,0.07759,0.15517,0.23276,0.31034],s2:[0.07759,0.15517,0.23276,0.31034]};
+  snap.times=[0,0.07759,0.15517,0.23276,0.31034];
+  snap.spec.time={value:0,active_source:'source',per_source:{source:0,s2:0.07759}};
+  await act(async()=>mocked.force());
+  const sourceSelect=control('时间轴数据源') as unknown as HTMLSelectElement;
+  expect(sourceSelect).not.toBeNull();
+  expect([...sourceSelect.options].map(o=>o.textContent)).toEqual(['来源（5 帧）','c008.vtkhdf（4 帧）']);
+  expect(sourceSelect.value).toBe('source');
+
+  // 切换到第二个来源：发出带 source:'s2' 的 time 命令，保留该来源自己的起始时间 0.07759。
+  await edit('时间轴数据源','s2');
+  expect(intents.at(-1)).toEqual({operation:'time',source:'s2',value:0.07759});
+
+  // 模拟后端返回切换后的快照，并在该来源上切到 0.23276。
+  snap.times=[0.07759,0.15517,0.23276,0.31034];
+  snap.spec.time={value:0.07759,active_source:'s2',per_source:{source:0,s2:0.07759}};
+  await act(async()=>mocked.force());
+  await edit('时间步','0.23276');
+  expect(intents.at(-1)).toEqual({operation:'time',source:'s2',value:0.23276});
+ });
+
+ it('相机联动下应用或隐藏Slice辅助平面后切换视口、改Display显隐及切联动均不复活平面',async()=>{
+  vi.useFakeTimers();
+  try{
+   client.query.mockImplementation(async(_id:string,q:any)=>q.operation==='object_defaults'?{parameters:{origin:[0,0,0],normal:[1,0,0]}}:{range:[0,12]});
+   const original=mocked.workspace.command.getMockImplementation();
+   mocked.workspace.command.mockImplementation(async(body:any,...rest:any[])=>{
+    if(body.operation==='preview_update'){
+     mocked.workspace.state.snapshot.attachments={seeds:{},plane_widget:{visible:true,handles:['axis_x']}};
+     const res=await original(body,...rest);
+     return {...(res||{}),view:body.view,plane_widget:{visible:true,hit_geometry:{axis_x:[0,0,0,1,0,0,0,1,0]}}};
+    }
+    if(body.operation==='preview_clear'||body.operation==='link_views'){
+     mocked.workspace.state.snapshot.attachments={seeds:{},plane_widget:{visible:false,handles:[]}};
+     if(body.operation==='link_views')mocked.workspace.state.snapshot.spec.link_groups=body.views?.length?[{views:body.views}]:[];
+    }
+    if(body.operation==='object_create'){
+     mocked.workspace.state.snapshot.spec.layers.push({id:`layer-${body.id}-0`,input:body.id,view:0,visible:true},{id:`layer-${body.id}-1`,input:body.id,view:1,visible:true});
+    }
+    return original(body,...rest);
+   });
+
+   // 1. 开启相机联动，创建并应用 Slice，辅助平面关闭。
+   await check('相机联动',true);
+   await click('Slice 切面');
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(control('辅助平面').checked).toBe(true);
+   await click('应用');
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(control('辅助平面').checked).toBe(false);
+
+   // 2. 点击 RenderView2（模拟旋转联动视口）：绝不补发 preview_update，辅助平面保持关闭。
+   const beforeSwitch=intents.filter(c=>c.operation==='preview_update').length;
+   await click('RenderView2');
+   await act(async()=>vi.advanceTimersByTimeAsync(120));
+   expect(intents.filter(c=>c.operation==='preview_update')).toHaveLength(beforeSwitch);
+   expect(control('辅助平面').checked).toBe(false);
+
+   // 3. 手动重新开启辅助平面，再切到「显示」页签取消勾选「显示辅助平面」：立即发送 preview_clear 且参数页同步关闭。
+   await check('辅助平面',true);
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(mocked.viewportProps[1].planeWidget?.visible).toBe(true);
+   await click('显示');
+   await check('显示辅助平面',false);
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(intents.at(-1).operation).toBe('preview_clear');
+   expect(mocked.viewportProps[1].planeWidget).toBeUndefined();
+   await click('参数');
+   expect(control('辅助平面').checked).toBe(false);
+
+   // 4. 再次开启辅助平面后关闭相机联动，移动鼠标触发 onPlaneHover 不得复活已清空的平面。
+   await check('辅助平面',true);
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(mocked.viewportProps[1].planeWidget?.visible).toBe(true);
+   await check('相机联动',false);
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(control('辅助平面').checked).toBe(false);
+   expect(mocked.viewportProps[1].planeWidget).toBeUndefined();
+   const beforeHover=intents.filter(c=>c.operation==='preview_update').length;
+   await act(async()=>mocked.viewportProps[1].onPlaneHover?.('axis_x'));
+   await act(async()=>vi.advanceTimersByTimeAsync(100));
+   expect(intents.filter(c=>c.operation==='preview_update')).toHaveLength(beforeHover);
+  }finally{
+   vi.useRealTimers();
+  }
+ });
+});

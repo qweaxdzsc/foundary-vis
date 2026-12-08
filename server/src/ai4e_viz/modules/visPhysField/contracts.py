@@ -228,7 +228,8 @@ class SceneSnapshot(PublicModel):
     """会话查询返回的场景与数据事实。"""
     spec: SceneSpec = Field(description='完整科学场景配置。')
     datasets: dict[str, DatasetProfile] = Field(description='各来源或对象的数据画像，不包含完整数组字节。')
-    times: list[float] = Field(description='可用时间值列表。')
+    times: list[float] = Field(description='当前激活时间轴的可用时间值列表。')
+    source_times: dict[str, list[float]] = Field(default_factory=dict, description='各瞬态来源各自的时间值列表，按来源 ID 映射；静态来源不在此列。')
     missing: list[str] = Field(description='缺失来源或时间帧列表；缺失不填零。')
     extraction: JsonValue = Field(default=None, description='当前提取结果，例如Probe或线段采样表。')
     probes: dict[str, JsonValue] = Field(default_factory=dict, description='采样点配置或结果映射，具体结构由模型定义。')
@@ -238,7 +239,7 @@ class SceneSnapshot(PublicModel):
 
 # 每个操作的字段和必填项都定义在同一源端，OpenAPI生成判别联合。
 _COMMON = {
-    'id': (str, ...), 'input': (str, ...), 'view': (int, ...),
+    'id': (str, ...), 'input': (str, ...), 'source': (str, ...), 'view': (int, ...),
     'parameters': (dict[str, JsonValue], ...), 'position': (list[float], ...),
     'fields': (list[str], ...), 'views': (dict[str, JsonValue], ...),
     'name': (str, ...), 'chart': (ChartSettings, ...), 'camera': (Camera, ...),
@@ -268,7 +269,7 @@ _OPERATIONS = {
     'view_layout': ({'layout': (dict[str, JsonValue], ...)}, []),
     'view_update': ({'view': _COMMON['view'], 'settings': (dict[str, JsonValue], ...)}, []),
     'link_views': ({'views': (list[int], ...)}, []),
-    'time': ({'value': (float, ...)}, []),
+    'time': ({'value': (float, ...)}, ['source']),
     'plane_drag': ({k: _COMMON[k] for k in ['origin','normal','handle','start','end']}, ['input','bounds','view']),
     'preview_update': ({'kind': (Literal['slice','clip','plane','streamline','probe','plot_over_line'], ...), 'input': _COMMON['input'], 'parameters': _COMMON['parameters']}, ['view','id']),
     'preview_clear': ({}, []),
@@ -288,7 +289,7 @@ _FIELD_DESCRIPTIONS = {'name': '对象或文件的显示名称。',
  'type': '分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。',
  'id': '目标对象或数据实体标识；具体含义按操作类型确定。',
  'field': '物理量引用，包含数组名、点/单元归属和分量。',
- 'source': '图表的数据源对象标识。',
+ 'source': '图表或时间轴的数据源对象标识。',
  'chart': '折线图数据源及横纵轴列设置。',
  'view': '业务视图编号；显隐及视图设置只作用于指定窗口。',
  'positions': '待采样的三维坐标列表，使用数据集世界坐标。',

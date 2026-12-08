@@ -2667,12 +2667,23 @@
             "title": "Seed Surfaces",
             "type": "array"
           },
+          "source_times": {
+            "additionalProperties": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "description": "各瞬态来源各自的时间值列表，按来源 ID 映射；静态来源不在此列。",
+            "title": "Source Times",
+            "type": "object"
+          },
           "spec": {
             "$ref": "#/components/schemas/SceneSpec",
             "description": "完整科学场景配置。"
           },
           "times": {
-            "description": "可用时间值列表。",
+            "description": "当前激活时间轴的可用时间值列表。",
             "items": {
               "type": "number"
             },
@@ -3187,6 +3198,18 @@
             "title": "Operation",
             "type": "string"
           },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "图表或时间轴的数据源对象标识。",
+            "title": "Source"
+          },
           "value": {
             "description": "选项值或时间值，按操作定义解释。",
             "title": "Value",
@@ -3598,7 +3621,7 @@
                 "type": "null"
               }
             ],
-            "description": "图表的数据源对象标识。",
+            "description": "图表或时间轴的数据源对象标识。",
             "title": "Source"
           },
           "view": {

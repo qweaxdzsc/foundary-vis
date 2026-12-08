@@ -188,7 +188,12 @@ def test_pvd_and_vtkhdf_job_scan_single_asset_quota_and_multiview_sync(tmp_path,
             snap = imported.json()['snapshot']
             sources = snap['spec']['sources']
             assert len(sources) == 2
-            # 浮点精度（PVD float64 vs VTKHDF float32）自动容差去重，不出现重复时间点
+            # 各自拥有独立时间轴：source_times 按来源保存，当前激活来源为最后导入的 4 帧 VTKHDF
+            pvd_src = next(s for s in sources if 'cae.pvd' in s['name'])
+            vtkhdf_src = next(s for s in sources if 'fno_pred.vtkhdf' in s['name'])
+            assert len(snap['source_times'][pvd_src['id']]) == 3
+            assert len(snap['source_times'][vtkhdf_src['id']]) == 4
+            assert snap['spec']['time']['active_source'] == vtkhdf_src['id']
             assert len(snap['times']) == 4
             assert abs(snap['times'][1] - 0.3) < 1e-6
 
@@ -200,7 +205,7 @@ def test_pvd_and_vtkhdf_job_scan_single_asset_quota_and_multiview_sync(tmp_path,
             })
             assert over.status_code == 422
 
-            # 创建第 2 个三维渲染窗口，测试多窗口时间步联动推进
+            # 创建第 2 个三维渲染窗口，测试多窗口共享同一来源的时间步推进
             v2 = client.post(f'/api/phys/sessions/{sid}/commands', json={
                 'context_id': cid,
                 'command': {'operation': 'view_create', 'view': 0},
@@ -208,7 +213,7 @@ def test_pvd_and_vtkhdf_job_scan_single_asset_quota_and_multiview_sync(tmp_path,
             assert v2.status_code == 200, v2.text
             assert len(v2.json()['spec']['views']) == 2
 
-            # 步进到第 2 帧（t=0.3）：两个资产均成功匹配无缺帧，且 VTKHDF 标量场范围精确更新为 0.3*100+2 = 32.0
+            # 步进到第 2 帧（t=0.3）：仅推进激活来源 VTKHDF（u=32.0），PVD 保持有效帧且无缺帧
             stepped = client.post(f'/api/phys/sessions/{sid}/commands', json={
                 'context_id': cid,
                 'command': {'operation': 'playback', 'action': 'step', 'direction': 1},
@@ -217,21 +222,45 @@ def test_pvd_and_vtkhdf_job_scan_single_asset_quota_and_multiview_sync(tmp_path,
             step_snap = stepped.json()
             assert step_snap['missing'] == []
             assert abs(step_snap['spec']['time']['value'] - 0.3) < 1e-6
-            vtkhdf_src = next(s for s in step_snap['spec']['sources'] if 'fno_pred.vtkhdf' in s['name'])
+            assert abs(step_snap['spec']['time']['per_source'][vtkhdf_src['id']] - 0.3) < 1e-6
+            assert abs(step_snap['spec']['time']['per_source'][pvd_src['id']] - 0.0) < 1e-6
             u_field = next(f for f in step_snap['datasets'][vtkhdf_src['id']]['fields'] if f['name'] == 'u')
             assert abs(u_field['range'][0] - 32.0) < 1e-4
 
-            # 切到仅 VTKHDF 拥有的 t=0.9：VTKHDF 更新到 92.0，PVD 明确标为缺帧（绝不插值）
+            # 切到仅 VTKHDF 拥有的 t=0.9：VTKHDF 更新到 92.0，PVD 保留自身有效帧绝不消失（missing 为空）
             last_t = client.post(f'/api/phys/sessions/{sid}/commands', json={
                 'context_id': cid,
-                'command': {'operation': 'time', 'value': 0.9},
+                'command': {'operation': 'time', 'source': vtkhdf_src['id'], 'value': 0.9},
             })
             assert last_t.status_code == 200, last_t.text
             last_snap = last_t.json()
-            pvd_src = next(s for s in last_snap['spec']['sources'] if 'cae.pvd' in s['name'])
-            assert pvd_src['id'] in last_snap['missing']
+            assert last_snap['missing'] == []
+            assert pvd_src['id'] in last_snap['datasets']
             u_last = next(f for f in last_snap['datasets'][vtkhdf_src['id']]['fields'] if f['name'] == 'u')
             assert abs(u_last['range'][0] - 92.0) < 1e-4
+
+            # 下拉切换激活时间轴到 PVD 并推进到 t=0.6：PVD 切换，VTKHDF 仍停留在 t=0.9 (92.0)
+            pvd_t = client.post(f'/api/phys/sessions/{sid}/commands', json={
+                'context_id': cid,
+                'command': {'operation': 'time', 'source': pvd_src['id'], 'value': 0.6},
+            })
+            assert pvd_t.status_code == 200, pvd_t.text
+            pvd_snap = pvd_t.json()
+            assert pvd_snap['missing'] == []
+            assert pvd_snap['spec']['time']['active_source'] == pvd_src['id']
+            assert len(pvd_snap['times']) == 3
+            assert abs(pvd_snap['spec']['time']['per_source'][pvd_src['id']] - 0.6) < 1e-6
+            assert abs(pvd_snap['spec']['time']['per_source'][vtkhdf_src['id']] - 0.9) < 1e-6
+            u_still = next(f for f in pvd_snap['datasets'][vtkhdf_src['id']]['fields'] if f['name'] == 'u')
+            assert abs(u_still['range'][0] - 92.0) < 1e-4
+
+            # 显式对 PVD 请求其不存在的时刻 t=0.9：仍诚实报告缺帧，绝不伪插值
+            pvd_miss = client.post(f'/api/phys/sessions/{sid}/commands', json={
+                'context_id': cid,
+                'command': {'operation': 'time', 'source': pvd_src['id'], 'value': 0.9},
+            })
+            assert pvd_miss.status_code == 200, pvd_miss.text
+            assert pvd_src['id'] in pvd_miss.json()['missing']
 
             client.delete(f'/api/phys/sessions/{sid}', params={'context_id': cid})
     finally:
@@ -369,27 +398,42 @@ def test_importing_shorter_transient_case_after_later_frame_or_delete_aligns_tim
             assert t_end.status_code == 200, t_end.text
             assert t_end.json()['spec']['time']['value'] == pytest.approx(0.7)
 
-            # 2. 此时导入 6 帧三维热传导（0.0 ~ 0.5）：自动对齐到共同有效时刻 t=0.5，两个来源均无缺帧且完整读出物理量
+            # 2. 此时导入 6 帧三维热传导（0.0 ~ 0.5）：各自维护独立时间轴，热传导从自身首帧 t=0.0 加载，绕流保持在 t=0.7，均无缺帧
             r2 = client.post(f'{base}/examples', json={'context_id': cid, 'example_id': 'transient-pvd-heat'})
             assert r2.status_code == 200, r2.text
             snap2 = r2.json()
             assert snap2['missing'] == []
-            assert snap2['spec']['time']['value'] == pytest.approx(0.5)
+            wake_src = next(s for s in snap2['spec']['sources'] if '绕流' in s['name'])
             heat_src = next(s for s in snap2['spec']['sources'] if '热传导' in s['name'])
+            assert snap2['spec']['time']['active_source'] == heat_src['id']
+            assert snap2['spec']['time']['value'] == pytest.approx(0.0)
+            assert snap2['spec']['time']['per_source'][wake_src['id']] == pytest.approx(0.7)
+            assert snap2['spec']['time']['per_source'][heat_src['id']] == pytest.approx(0.0)
             assert any(f['name'] == 'temperature' for f in snap2['datasets'][heat_src['id']]['fields'])
 
-            # 3. 显式切到 t=0.7：较短的热传导案例仍如实报告缺帧，不做伪插值
-            t_miss = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'time', 'value': 0.7}})
+            # 3. 显式切到热传导不存在的时刻 t=0.7：较短的热传导案例仍如实报告缺帧，不做伪插值
+            t_miss = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'time', 'source': heat_src['id'], 'value': 0.7}})
             assert t_miss.status_code == 200, t_miss.text
             assert heat_src['id'] in t_miss.json()['missing']
 
-            # 4. 删掉所有来源后，残留的 t=0.7 被清空；再重新导入 6 帧热传导应从 t=0.0 正常加载且无缺帧
+            # 4. 切回绕流到 t=0.7 时，只更新绕流不误伤热传导（先恢复热传导到有效帧 t=0.2）
+            t_heat_ok = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'time', 'source': heat_src['id'], 'value': 0.2}})
+            assert t_heat_ok.status_code == 200, t_heat_ok.text
+            assert t_heat_ok.json()['missing'] == []
+            t_wake = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'time', 'source': wake_src['id'], 'value': 0.7}})
+            assert t_wake.status_code == 200, t_wake.text
+            assert t_wake.json()['missing'] == []
+            assert t_wake.json()['spec']['time']['per_source'][heat_src['id']] == pytest.approx(0.2)
+
+            # 5. 删掉所有来源后，残留的 t=0.7 与 source_times 全部被清空；再重新导入 6 帧热传导应从 t=0.0 正常加载且无缺帧
             for s in list(snap2['spec']['sources']):
                 rm = client.post(f'{base}/commands', json={'context_id': cid, 'command': {'operation': 'source_remove', 'id': s['id'], 'cascade': True}})
                 assert rm.status_code == 200, rm.text
             empty_snap = client.get(base, params={'context_id': cid}).json()['snapshot']
             assert empty_snap['times'] == []
+            assert empty_snap['source_times'] == {}
             assert empty_snap['spec']['time'].get('value') is None
+            assert empty_snap['spec']['time'].get('active_source') is None
 
             r3 = client.post(f'{base}/examples', json={'context_id': cid, 'example_id': 'transient-pvd-heat'})
             assert r3.status_code == 200, r3.text
@@ -402,3 +446,150 @@ def test_importing_shorter_transient_case_after_later_frame_or_delete_aligns_tim
     finally:
         runtime.shutdown()
         app.state.runtime = previous
+
+
+def test_different_timestamp_pvd_and_vtkhdf_independent_playback_and_per_view_annotations(tmp_path):
+    """不同时间序列的 PVD 与 VTKHDF 并存时可下拉切换独立播放，另一模型不消失且各视口角注显示自身时刻。"""
+    import pytest
+    from ai4e_viz.modules.dataAssets import serverFiles
+    from ai4e_viz.modules.visPhysField import Scene
+    from ai4e_viz.modules.visPhysField.workbench import WorkbenchSession
+
+    pvd_times = [0.0, 0.07759, 0.15517, 0.23276, 0.31034]
+    hdf_times = [0.07759, 0.15517, 0.23276, 0.31034]
+    pvd_path, _ = _write_pvd_vti_series(tmp_path / 'flow_case', pvd_times, name='flow.pvd')
+    hdf_path = _write_vtkhdf(tmp_path / 'c008.vtkhdf', hdf_times)
+
+    reg_pvd = serverFiles.source_binding(pvd_path, 'flow.pvd')
+    reg_hdf = serverFiles.source_binding(hdf_path, 'c008.vtkhdf')
+    bindings = [*reg_pvd['bindings'], *reg_hdf['bindings']]
+    spec = {
+        'schema_version': 2,
+        'kind': 'phys_field',
+        'renderer': 'local',
+        'sources': [
+            {'id': 'src_pvd', 'name': 'flow.pvd', 'ref': reg_pvd['sources'][0]['ref']},
+            {'id': 'src_hdf', 'name': 'c008.vtkhdf', 'ref': reg_hdf['sources'][0]['ref']},
+        ],
+        'pipeline': [
+            {'id': 'base_pvd', 'name': 'flow', 'type': 'surface', 'input': 'src_pvd'},
+            {'id': 'base_hdf', 'name': 'c008', 'type': 'surface', 'input': 'src_hdf'},
+        ],
+        'layers': [
+            {'id': 'l_pvd_0', 'input': 'base_pvd', 'view': 0, 'visible': True},
+            {'id': 'l_hdf_1', 'input': 'base_hdf', 'view': 1, 'visible': True},
+        ],
+        'views': [
+            {'id': 0, 'name': 'RenderView1', 'type': 'render', 'axes': True},
+            {'id': 1, 'name': 'RenderView2', 'type': 'render', 'axes': True},
+        ],
+        'layout': {'direction': 'horizontal', 'ratio': 0.5, 'children': [{'view': 0}, {'view': 1}]},
+        'link_groups': [{'views': [0, 1]}],
+    }
+
+    scene = Scene(bindings, spec)
+    wb = WorkbenchSession(scene)
+    try:
+        snap = scene.snapshot()
+        assert snap['missing'] == []
+        assert snap['spec']['time']['per_source']['src_pvd'] == pytest.approx(0.0)
+        assert snap['spec']['time']['per_source']['src_hdf'] == pytest.approx(0.07759, rel=1e-5)
+
+        # 切换到 flow.pvd 时间轴并步进两帧（0.0 -> 0.07759 -> 0.15517），c008.vtkhdf 保持在 0.07759 不变也不缺帧
+        wb.execute({'operation': 'time', 'source': 'src_pvd', 'value': 0.0})
+        wb.execute({'operation': 'playback', 'action': 'step', 'direction': 1})
+        wb.execute({'operation': 'playback', 'action': 'step', 'direction': 1})
+        snap2 = scene.snapshot()
+        assert snap2['missing'] == []
+        assert snap2['spec']['time']['active_source'] == 'src_pvd'
+        assert snap2['spec']['time']['per_source']['src_pvd'] == pytest.approx(0.15517, rel=1e-5)
+        assert snap2['spec']['time']['per_source']['src_hdf'] == pytest.approx(0.07759, rel=1e-5)
+
+        # 两个视图的角注分别显示各自可见来源的时间（视图0: flow 0.15517，视图1: c008 0.07759）
+        def corner_texts(ann_renderer):
+            texts = []
+            props = ann_renderer.GetViewProps()
+            props.InitTraversal()
+            for _ in range(props.GetNumberOfItems()):
+                prop = props.GetNextProp()
+                if hasattr(prop, '_vis_corner_text'):
+                    texts.append(prop._vis_corner_text)
+            return texts
+
+        view0_texts = corner_texts(scene.annotation_pool[0])
+        view1_texts = corner_texts(scene.annotation_pool[1])
+        assert any('0.155' in txt for txt in view0_texts), view0_texts
+        assert any('0.077' in txt for txt in view1_texts), view1_texts
+
+        # 切换到 c008.vtkhdf 并步进到末尾 0.31034，flow.pvd 仍留在 0.15517 且无缺帧
+        wb.execute({'operation': 'time', 'source': 'src_hdf', 'value': 0.07759})
+        wb.execute({'operation': 'playback', 'action': 'step', 'direction': 1})
+        snap3 = scene.snapshot()
+        assert snap3['missing'] == []
+        assert snap3['spec']['time']['active_source'] == 'src_hdf'
+        assert snap3['spec']['time']['per_source']['src_hdf'] == pytest.approx(0.15517, rel=1e-5)
+        assert snap3['spec']['time']['per_source']['src_pvd'] == pytest.approx(0.15517, rel=1e-5)
+    finally:
+        scene.close()
+
+
+def test_camera_linked_plane_widget_clears_on_display_helper_and_link_toggle(tmp_path):
+    """相机联动下通过 Display 的 plane_visible=False 或切换 link_views 均彻底清掉辅助平面及预览归属。"""
+    from ai4e_viz.modules.dataAssets import serverFiles
+    from ai4e_viz.modules.visPhysField import Scene
+    from ai4e_viz.modules.visPhysField.workbench import WorkbenchSession
+
+    vti_path = tmp_path / 'vol.vti'
+    _write_vti(vti_path, value=5.0, dims=(5, 5, 5))
+    reg = serverFiles.source_binding(vti_path, 'vol.vti')
+    spec = {
+        'schema_version': 2,
+        'kind': 'phys_field',
+        'renderer': 'local',
+        'sources': [{'id': 'src', 'name': 'vol.vti', 'ref': reg['sources'][0]['ref']}],
+        'pipeline': [
+            {'id': 'base', 'name': 'vol', 'type': 'surface', 'input': 'src'},
+            {'id': 'sl', 'name': 'Slice', 'type': 'slice', 'input': 'base', 'parameters': {'origin': [0.2, 0.2, 2.0], 'normal': [1.0, 0.0, 0.0]}},
+        ],
+        'layers': [
+            {'id': 'l0', 'input': 'sl', 'view': 0, 'visible': True},
+            {'id': 'l1', 'input': 'sl', 'view': 1, 'visible': True},
+        ],
+        'views': [
+            {'id': 0, 'name': 'RenderView1', 'type': 'render', 'axes': True},
+            {'id': 1, 'name': 'RenderView2', 'type': 'render', 'axes': True},
+        ],
+        'layout': {'direction': 'horizontal', 'ratio': 0.5, 'children': [{'view': 0}, {'view': 1}]},
+        'link_groups': [{'views': [0, 1]}],
+    }
+
+    scene = Scene(reg['bindings'], spec)
+    wb = WorkbenchSession(scene)
+    try:
+        # 1. 开启辅助平面预览，确认后端确实挂上手柄并记录归属
+        wb.execute({'operation': 'preview_update', 'kind': 'slice', 'input': 'base', 'view': 0, 'parameters': {'origin': [0.2, 0.2, 2.0], 'normal': [1.0, 0.0, 0.0]}})
+        assert scene.plane_widget_actors
+        assert scene.snapshot()['attachments']['plane_widget']['visible'] is True
+        assert wb.preview_owner is not None
+
+        # 2. 通过 Display 提交 helpers.plane_visible=False：辅助平面与预览归属立即清空
+        wb.execute({'operation': 'display', 'id': 'sl', 'view': 0, 'helpers': {'plane_visible': False}})
+        assert scene.plane_widget_actors == []
+        assert scene.plane_hit_geometry == {}
+        assert scene.snapshot()['attachments']['plane_widget']['visible'] is False
+        assert wb.preview_owner is None
+
+        # 3. 重新显示辅助平面，再关闭/开启相机联动：不应在任何 renderer 或 annotation_pool 残留平面句柄
+        wb.execute({'operation': 'preview_update', 'kind': 'slice', 'input': 'base', 'view': 1, 'parameters': {'origin': [0.2, 0.2, 2.0], 'normal': [1.0, 0.0, 0.0]}})
+        assert scene.plane_widget_actors
+        wb.execute({'operation': 'link_views', 'views': []})
+        assert scene.plane_widget_actors == []
+        assert scene.plane_hit_geometry == {}
+        assert wb.preview_owner is None
+        for r in scene.renderers + scene.annotation_pool:
+            props = r.GetViewProps()
+            props.InitTraversal()
+            for _ in range(props.GetNumberOfItems()):
+                assert not hasattr(props.GetNextProp(), '_plane_handle')
+    finally:
+        scene.close()

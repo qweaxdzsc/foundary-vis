@@ -132,17 +132,27 @@ def produce(bindings: list, spec: dict, options: dict, output: Path, progress=No
         if kind not in ("png_sequence", "mp4"):
             raise ValueError("unsupported_export_format")
         times = options.get("times") or scene.times or [None]
-        if scene.times and any(t not in scene.times for t in times):
+        import math
+
+        if scene.times and any(
+            not any(math.isclose(float(t), float(st), rel_tol=1e-6, abs_tol=1e-9) for st in scene.times)
+            for t in times
+        ):
             raise ValueError("export_time_not_in_dataset")
         cameras = options.get("cameras", [])
         total = max(len(times), len(cameras))
         if total > 10000:
             raise ValueError("too_many_export_frames")
+        active_source = scene.spec.get("time", {}).get("active_source")
         paths = []
         for i in range(total):
             time = times[min(i, len(times) - 1)]
             if time is not None:
-                scene.command({"operation": "time", "value": time})
+                scene.command({
+                    "operation": "time",
+                    "value": time,
+                    **({"source": active_source} if active_source else {}),
+                })
             if cameras:
                 scene.command({"operation": "camera", "camera": cameras[min(i, len(cameras) - 1)]})
             path = output / f"frame-{i:06d}.png"

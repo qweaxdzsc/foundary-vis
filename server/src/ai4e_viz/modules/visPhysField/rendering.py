@@ -706,13 +706,44 @@ def add_annotations(scene):
             actor.SetVisibility(visible)
             for item in parts["labels"]:
                 item.SetVisibility(visible and label_visible)
-        current = scene.spec.get("time", {}).get("value")
+        time_spec = scene.spec.get("time") or {}
+        per_source = time_spec.get("per_source") if isinstance(time_spec.get("per_source"), dict) else {}
+        source_times_map = getattr(scene, "source_times", {}) or {}
+        # 按当前视图内实际可见的瞬态来源显示角标时间，避免分屏多工况互相误报时刻。
+        view_temporal_sources: list[str] = []
+        for layer in scene.spec.get("layers", []):
+            if layer.get("view") != view["id"] or not layer.get("visible", True):
+                continue
+            root_id = scene.root_source_id(scene.spec, layer["input"])
+            if root_id in source_times_map and root_id not in view_temporal_sources:
+                view_temporal_sources.append(root_id)
+        display_source = (
+            view_temporal_sources[0]
+            if len(view_temporal_sources) == 1
+            else time_spec.get("active_source")
+        )
+        display_times = source_times_map.get(display_source, scene.times) if display_source else scene.times
+        current = per_source.get(display_source, time_spec.get("value")) if display_source else time_spec.get("value")
+        matched_index = next(
+            (
+                idx
+                for idx, value in enumerate(display_times)
+                if current is not None and math.isclose(float(current), float(value), rel_tol=1e-6, abs_tol=1e-9)
+            ),
+            None,
+        )
         text = (
-            f"t = {current:g}   ({scene.times.index(current) + 1}/{len(scene.times)})"
-            if current in scene.times
+            f"t = {float(current):g}   ({matched_index + 1}/{len(display_times)})"
+            if matched_index is not None and display_times
             else "Static"
         )
-        if scene.missing:
+        view_missing = any(
+            layer.get("view") == view["id"]
+            and layer.get("visible", True)
+            and layer["input"] in scene.missing
+            for layer in scene.spec.get("layers", [])
+        )
+        if view_missing or (not view_temporal_sources and scene.missing):
             text += "  missing frame"
         camera = renderer.GetActiveCamera()
 
