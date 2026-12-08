@@ -142,7 +142,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  const quick=(text:string,kind:'warn'|'info'='warn')=>{clearTimeout(flashTimer.current);setFlash({text,kind});flashTimer.current=setTimeout(()=>setFlash(null),2200);};
  useEffect(()=>()=>clearTimeout(flashTimer.current),[]);const [scrub,setScrub]=useState<number|null>(null);
  const [preferredMode,setPreferredMode]=useState(initialViewMode);const workspace=useVisSession(client,session,preferredMode,initialSpec);const {id,state,status,error,setError,busy:sessionBusy,run,refresh,command:sessionCommand}=workspace;const connected=status==='ready'&&!!state,busy=sessionBusy||!connected;const snapshot=state?.snapshot||emptyWorkspace,spec=snapshot.spec;
- const [selected,setSelected]=useState('');const [activeView,setActiveView]=useState(0);const [drafts,setDrafts]=useState<Record<string,Draft>>({});const [search,setSearch]=useState('');const [interaction,setInteraction]=useState('rotate');const [dialog,setDialog]=useState('');const [items,setItems]=useState<Data[]>([]);const [uploadItems,setUploadItems]=useState<UploadOutcomeItem[]>([]);const [fileSelection,setFileSelection]=useState<{root_id:string;path:string}|null>(null);const [block,setBlock]=useState<string>('');const [selectedItem,setSelectedItem]=useState('');const [formats,setFormats]=useState<FormatCategory[]>();const [limits,setLimits]=useState<SessionAssetLimits>(()=>({...DEFAULT_SESSION_ASSET_LIMITS,...assetLimits}));const limitsRef=useRef(limits);limitsRef.current=limits;const sourcesCountRef=useRef(0);sourcesCountRef.current=logicalSourceCount(spec?.sources);const openDataRef=useRef<(item:{root_id:string;path:string;name?:string;file_name?:string;display_path?:string;version_id?:string;job_id?:string},mode?:DataMode,openWindow?:boolean)=>boolean>(()=>false);const [member,setMember]=useState('');const [name,setName]=useState(initialAsset?.name||'可视化配置');const [json,setJson]=useState('');const [asset,setAsset]=useState<Asset|undefined>(initialAsset);const [savedSpec,setSavedSpec]=useState(initialSpec?canonical(initialSpec):'');const [notice,setNotice]=useState('');const [capabilities,setCapabilities]=useState<Data>({});const [range,setRange]=useState<number[]>();const [rangeError,setRangeError]=useState('');const [chart,setChart]=useState<Data>({});const chartIntent=useRef<Data>({});const chartRequest=useRef(0);const [viewCharts,setViewCharts]=useState<Record<number,Data>>({});const [history,setHistory]=useState<Data>({});const [queryResult,setQueryResult]=useState<Data>({});const [job,setJob]=useState<ExportJob|null>(null);const [exportOptions,setExportOptions]=useState<Data>({format:'png',width:1280,height:720,fps:24,view:'all',transparent_background:false});const [animation,setAnimation]=useState({start:0,stop:0,stride:1,reverse:false});const [recording,setRecording]=useState(false);const recorder=useRef<Recording|null>(null);const recordingAbort=useRef<AbortController|null>(null);const [manualTimes,setManualTimes]=useState(false);const [animationError,setAnimationError]=useState('');const pendingAction=useRef<(()=>Promise<void>|void)|null>(null);const root=useRef<HTMLDivElement>(null);const fileMenu=useRef<HTMLDetailsElement>(null);useOutsideClose(fileMenu);const captures=useRef(new Map<number,CaptureSource>());const [preview,setPreview]=useState<Data|null>(null);const [previewVisibility,setPreviewVisibility]=useState<Record<string,boolean>>({});const identityRef=useRef(id);identityRef.current=id;const fileGeneration=useRef(0);const ranges=useRef(new Map<string,number[]>());const [dragging,setDragging]=useState(false);const fileBusy=useRef<number|null>(null);const renderTransitions=useRef(new Map<number,{sessionId:string;revision:number;id:string;layer:Layer|undefined;spec:Spec}>());const [pickEnabled,setPickEnabled]=useState(false);const nodeEdits=useRef(new Map<string,number>());const isoFollows=useRef(new Map<string,{serial:number;promise:Promise<Node|null>}>());const fieldRequest=useRef<{key:string;promise:Promise<Data>}|null>(null);
+ const [selected,setSelected]=useState('');const [activeView,setActiveView]=useState(0);const [drafts,setDrafts]=useState<Record<string,Draft>>({});const [search,setSearch]=useState('');const [interaction,setInteraction]=useState('rotate');const [dialog,setDialog]=useState('');const [items,setItems]=useState<Data[]>([]);const [uploadItems,setUploadItems]=useState<UploadOutcomeItem[]>([]);const [canCancelUpload,setCanCancelUpload]=useState(false);const uploadAbortRef=useRef<AbortController|null>(null);const [fileSelection,setFileSelection]=useState<{root_id:string;path:string}|null>(null);const [block,setBlock]=useState<string>('');const [selectedItem,setSelectedItem]=useState('');const [formats,setFormats]=useState<FormatCategory[]>();const [limits,setLimits]=useState<SessionAssetLimits>(()=>({...DEFAULT_SESSION_ASSET_LIMITS,...assetLimits}));const limitsRef=useRef(limits);limitsRef.current=limits;const sourcesCountRef=useRef(0);sourcesCountRef.current=logicalSourceCount(spec?.sources);const openDataRef=useRef<(item:{root_id:string;path:string;name?:string;file_name?:string;display_path?:string;version_id?:string;job_id?:string},mode?:DataMode,openWindow?:boolean)=>boolean>(()=>false);const [member,setMember]=useState('');const [name,setName]=useState(initialAsset?.name||'可视化配置');const [json,setJson]=useState('');const [asset,setAsset]=useState<Asset|undefined>(initialAsset);const [savedSpec,setSavedSpec]=useState(initialSpec?canonical(initialSpec):'');const [notice,setNotice]=useState('');const [capabilities,setCapabilities]=useState<Data>({});const [range,setRange]=useState<number[]>();const [rangeError,setRangeError]=useState('');const [chart,setChart]=useState<Data>({});const chartIntent=useRef<Data>({});const chartRequest=useRef(0);const [viewCharts,setViewCharts]=useState<Record<number,Data>>({});const [history,setHistory]=useState<Data>({});const [queryResult,setQueryResult]=useState<Data>({});const [job,setJob]=useState<ExportJob|null>(null);const [exportOptions,setExportOptions]=useState<Data>({format:'png',width:1280,height:720,fps:24,view:'all',transparent_background:false});const [animation,setAnimation]=useState({start:0,stop:0,stride:1,reverse:false});const [recording,setRecording]=useState(false);const recorder=useRef<Recording|null>(null);const recordingAbort=useRef<AbortController|null>(null);const [manualTimes,setManualTimes]=useState(false);const [animationError,setAnimationError]=useState('');const pendingAction=useRef<(()=>Promise<void>|void)|null>(null);const root=useRef<HTMLDivElement>(null);const fileMenu=useRef<HTMLDetailsElement>(null);useOutsideClose(fileMenu);const captures=useRef(new Map<number,CaptureSource>());const [preview,setPreview]=useState<Data|null>(null);const [previewVisibility,setPreviewVisibility]=useState<Record<string,boolean>>({});const identityRef=useRef(id);identityRef.current=id;const fileGeneration=useRef(0);const ranges=useRef(new Map<string,number[]>());const [dragging,setDragging]=useState(false);const fileBusy=useRef<number|null>(null);const renderTransitions=useRef(new Map<number,{sessionId:string;revision:number;id:string;layer:Layer|undefined;spec:Spec}>());const [pickEnabled,setPickEnabled]=useState(false);const nodeEdits=useRef(new Map<string,number>());const isoFollows=useRef(new Map<string,{serial:number;promise:Promise<Node|null>}>());const fieldRequest=useRef<{key:string;promise:Promise<Data>}|null>(null);
  const sourcesAllowed=useRef(sourceAccess);sourcesAllowed.current=sourceAccess;
  /** 宿主撤回新来源权限时关闭来源弹窗；迟到选择和上传不能重新追加。 */
  useEffect(()=>{if(!sourceAccess&&['server','upload','artifact','example'].includes(dialog)){fileGeneration.current++;fileBusy.current=null;setDialog('');setItems([]);setUploadItems([]);setFileSelection(null);}},[sourceAccess,dialog]);
@@ -216,7 +216,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  useEffect(()=>{if(spec&&!spec.views.some(v=>v.id===activeView))setActiveView(spec.views[0]?.id??0);if(spec&&!selected&&spec.pipeline.length)setSelected(spec.pipeline[0].id);},[spec,activeView,selected]);
  useEffect(()=>{if(!node||!id)return;const missingSet=new Set(snapshot.missing||[]);if(missingSet.has(node.id)||(node.input&&missingSet.has(node.input))){setRange(undefined);setRangeError('');return;}let canceled=false;const key=JSON.stringify([id,node.id,node.input||node.id,nodeParameters.field]),request=fieldRequest.current?.key===key?fieldRequest.current.promise:client.query<Data>(id,{operation:'field_info',input:node.input||node.id,...(nodeParameters.field?{field:nodeParameters.field}:{})});request.then(value=>{if(!canceled){setRange(value.range);setRangeError(value.reason||'');}}).catch(error=>{if(!canceled){setRange(undefined);setRangeError(error.message||'无法读取字段范围');}});return()=>{canceled=true;};},[client,id,node?.id,JSON.stringify(nodeParameters.field),JSON.stringify(snapshot.missing||[])]);
  const outputPolling=useExportPolling(client,job,setJob,value=>{onExportReady?.(value);setNotice('输出成功，可下载读回');},setError);
- useEffect(()=>()=>{invalidatePick();invalidatePlaneDrag();recordingAbort.current?.abort();recorder.current?.cancel();},[]);
+ useEffect(()=>()=>{invalidatePick();invalidatePlaneDrag();recordingAbort.current?.abort();recorder.current?.cancel();uploadAbortRef.current?.abort();},[]);
  /** 文件菜单行为遵循桌面菜单：选项、外点和Escape均关闭弹层。 */
  useEffect(()=>{const outside=(event:PointerEvent)=>{if(fileMenu.current&&!fileMenu.current.contains(event.target as HTMLElement))fileMenu.current.open=false;};const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&fileMenu.current)fileMenu.current.open=false;};document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};},[]);
  /** 参数草稿自动刷新真实附件；辅助平面显隐按分析对象记录并同步 Display 的 helpers.plane_visible，避免多视图相机联动切视口后复活已关闭平面。 */
@@ -287,13 +287,15 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
   }
   await opened(()=>client.appendAsset(id,item.asset_id!));
  }
+ function cancelUpload(){uploadAbortRef.current?.abort();}
+ function isAbortError(error:unknown):boolean{return (error instanceof DOMException&&error.name==='AbortError')||(error as {name?:string})?.name==='AbortError';}
  async function uploadFiles(files:File[],relativePaths?:string[]){
   if(!files.length)return;
   requireSourceAccess();
   const request=fileGeneration.current,sid=id,outcomes:UploadOutcomeItem[]=[];
   setUploadItems([]);
   const isCompositeBatch=files.length>1&&(!!relativePaths?.some(p=>p.includes('/'))||files.some(f=>{const dot=f.name.lastIndexOf('.');return dot>0&&COMPOSITE_UPLOAD_EXTS.has(f.name.slice(dot).toLowerCase());}));
-  let openedMesh=false;
+  let openedMesh=false,cancelled=false;
 
   const openOne=async(uploaded:Data,entry:UploadOutcomeItem):Promise<UploadOutcomeItem>=>{
    const view=uploaded.view||uploaded.artifact?.view||'mesh';
@@ -307,6 +309,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
     oss_key:uploaded.oss_key,
     blocks:uploaded.blocks,
     percent:100,
+    phase:undefined,
     status:'done',
    };
    if(request!==fileGeneration.current||sid!==identityRef.current)return next;
@@ -322,34 +325,77 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
 
   if(isCompositeBatch){
    const primary=files.find(f=>{const dot=f.name.lastIndexOf('.');return dot>0&&COMPOSITE_UPLOAD_EXTS.has(f.name.slice(dot).toLowerCase());})||files[0];
-   let entry:UploadOutcomeItem={id:'upload-batch',name:primary.name,status:'uploading',percent:10};
+   const totalBytes=files.reduce((sum,file)=>sum+(file.size||0),0);
+   let entry:UploadOutcomeItem={id:'upload-batch',name:primary.name,status:'uploading',percent:0,loaded:0,total:totalBytes,phase:'uploading'};
    setUploadItems([entry]);
+   const controller=new AbortController();
+   uploadAbortRef.current=controller;
+   setCanCancelUpload(true);
    try{
-    const response=await run(()=>client.upload(files,undefined,{relativePaths,onProgress:percent=>{if(request===fileGeneration.current)setUploadItems([{...entry,percent}]);}}),false);
+    let response:Awaited<ReturnType<VisClient['upload']>>;
+    try{
+     response=await client.upload(files,controller.signal,{relativePaths,onProgress:progress=>{
+      if(request!==fileGeneration.current)return;
+      entry={...entry,percent:progress.percent,loaded:progress.loaded,total:progress.total||totalBytes,phase:progress.phase};
+      setUploadItems([entry]);
+     }});
+    }finally{
+     if(uploadAbortRef.current===controller){uploadAbortRef.current=null;setCanCancelUpload(false);}
+    }
     const uploadedList=response.items||[];
     if(!uploadedList.length)throw new Error('上传未返回资源身份');
+    if(request===fileGeneration.current){entry={...entry,percent:99,phase:'processing'};setUploadItems([entry]);}
     for(const [idx,uploaded]of uploadedList.entries()){
      if(request!==fileGeneration.current||sid!==identityRef.current)return;
-     const item=await openOne(uploaded,{id:`upload-batch-${idx}`,name:uploaded.artifact?.name||primary.name,status:'uploading',percent:100});
+     const item=await openOne(uploaded,{id:`upload-batch-${idx}`,name:uploaded.artifact?.name||primary.name,status:'uploading',percent:99,phase:'processing'});
      outcomes.push(item);
      setUploadItems([...outcomes]);
     }
    }catch(error){
-    entry={...entry,status:'failed',error:(error as Error).message};
+    if(isAbortError(error)){
+     cancelled=true;
+     entry={...entry,status:'cancelled',phase:undefined,error:undefined};
+    }else{
+     entry={...entry,status:'failed',phase:undefined,error:(error as Error).message};
+    }
     outcomes.push(entry);
     setUploadItems([...outcomes]);
    }
   }else{
    for(const [index,file]of files.entries()){
     if(request!==fileGeneration.current||sid!==identityRef.current)break;
-    let item:UploadOutcomeItem={id:`upload-${index}`,name:file.name,status:'uploading',percent:5};
+    const totalBytes=file.size||0;
+    let item:UploadOutcomeItem={id:`upload-${index}`,name:file.name,status:'uploading',percent:0,loaded:0,total:totalBytes,phase:'uploading'};
     setUploadItems([...outcomes,item]);
+    const controller=new AbortController();
+    uploadAbortRef.current=controller;
+    setCanCancelUpload(true);
     try{
-     const response=await run(()=>client.upload([file],undefined,{onProgress:percent=>{if(request===fileGeneration.current)setUploadItems([...outcomes,{...item,percent}]);}}),false);
+     let response:Awaited<ReturnType<VisClient['upload']>>;
+     try{
+      response=await client.upload([file],controller.signal,{onProgress:progress=>{
+       if(request!==fileGeneration.current)return;
+       item={...item,percent:progress.percent,loaded:progress.loaded,total:progress.total||totalBytes,phase:progress.phase};
+       setUploadItems([...outcomes,item]);
+      }});
+     }finally{
+      if(uploadAbortRef.current===controller){uploadAbortRef.current=null;setCanCancelUpload(false);}
+     }
      const uploaded=response.items[0];
      if(!uploaded)throw new Error('上传未返回资源身份');
+     if(request===fileGeneration.current){item={...item,percent:99,phase:'processing'};setUploadItems([...outcomes,item]);}
      item=await openOne(uploaded,item);
-    }catch(error){item={...item,status:'failed',error:(error as Error).message};}
+    }catch(error){
+     if(isAbortError(error)){
+      cancelled=true;
+      item={...item,status:'cancelled',phase:undefined,error:undefined};
+      if(request!==fileGeneration.current||sid!==identityRef.current)return;
+      outcomes.push(item);
+      setUploadItems([...outcomes]);
+      break;
+     }
+     item={...item,status:'failed',phase:undefined,error:(error as Error).message};
+    }
     if(request!==fileGeneration.current||sid!==identityRef.current)return;
     outcomes.push(item);
     setUploadItems([...outcomes]);
@@ -359,7 +405,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
   const succeededCount=outcomes.filter(value=>value.status==='opened').length;
   const totalUnits=isCompositeBatch?Math.max(1,outcomes.length):files.length;
   if(openedMesh){setAsset(undefined);setSavedSpec('');}
-  setNotice(`上传打开：${succeededCount}/${totalUnits} 成功`);
+  setNotice(cancelled?(succeededCount>0?`已取消后续上传：已完成 ${succeededCount}/${totalUnits}`:'已取消上传'):`上传打开：${succeededCount}/${totalUnits} 成功`);
   if(openedMesh){const next=await refresh();setSelected(next.snapshot.spec.pipeline.at(-1)?.id||'');}
   if(outcomes.length>0&&outcomes.every(value=>value.status==='opened'))closeDialog();
  }
@@ -501,7 +547,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  </div>
  <footer className="vis-statusbar" aria-label="状态"><span className="vis-status-dot" data-status={status}/>{connected?(busy?'处理中…':'会话已连接'):status==='failed'||status==='lost'?'会话已断开':'未连接'}<span>渲染：{preferredMode==='remote'?'远程':'本地'}</span><span>场景修订 r{state?.scene_revision??'—'}</span><span>视图 {windowKeys.length}</span><span className="vis-topbar-spacer"/>{profile&&<span>{profile.points.toLocaleString()} 点 · {profile.cells.toLocaleString()} 单元</span>}</footer>
  {job&&<section className="vis-output" aria-label="输出状态"><strong>{job.format} · {job.status}</strong><ExportProgress progress={job.progress}/>{outputPolling.error&&<span role="alert">{outputPolling.error}</span>}{outputPolling.canRetry&&<button onClick={outputPolling.retry}>重新查询输出状态</button>}{['running','queued'].includes(job.status)&&<button onClick={()=>safe(async()=>setJob(await client.cancelExport(job.visualization_id,job.export_id)))}>取消输出</button>}{job.status==='succeeded'&&job.files.map(file=><a key={file.name} href={client.downloadUrl(job,file.name)} download>{file.name} ({file.size} bytes · SHA256 {file.sha256})</a>)}{job.error&&<span role="alert">{job.error}</span>}</section>}
- {dialog==='upload'&&<UploadModal open theme={appliedTheme} busy={busy} items={uploadItems} onClose={closeDialog} onUpload={(files,relPaths)=>safe(()=>uploadFiles(files,relPaths))} onOpenUploaded={item=>safe(()=>openUploadedOutcome(item))}/>}
+ {dialog==='upload'&&<UploadModal open theme={appliedTheme} busy={busy} items={uploadItems} onClose={closeDialog} onUpload={(files,relPaths)=>safe(()=>uploadFiles(files,relPaths))} onOpenUploaded={item=>safe(()=>openUploadedOutcome(item))} onCancelUpload={cancelUpload} canCancelUpload={canCancelUpload}/>}
  {dialog&&dialog!=='upload'&&<Dialog title={{server:'打开服务器文件',artifact:'打开已上传资源',example:'选择案例导入',open:'打开保存配置',json:'场景JSON',save:'保存配置',export:'导出结果',rename:'重命名对象',delete:'删除影响确认',drafts:'处理未应用草稿'}[dialog]||dialog} onClose={closeDialog}>
  {dialog==='server'&&<><ServerFileBrowser client={client} onSelect={item=>{if(renderedFileGeneration===fileGeneration.current&&fileBusy.current!==renderedFileGeneration)setFileSelection(item);}} assetsUrl={fileBrowserAssetsUrl}/><NumberField label="复合网格块编号（留空打开整体）" value={block} min={0} onChange={v=>setBlock(String(v))}/><button disabled={!fileSelection||busy} onClick={()=>{if(fileSelection&&isDataFile(fileSelection.path)){openDataFile(fileSelection);return;}safe(async()=>{const request=fileGeneration.current;fileBusy.current=request;try{await opened(()=>client.openServerFile(id,{...fileSelection!,...(block===''?{}:{block:Number(block)})}));}finally{if(fileBusy.current===request)fileBusy.current=null;}});}}>{fileSelection&&isDataFile(fileSelection.path)?'打开数据视图':'打开选中文件'}</button></>}
  {dialog==='example'&&<><ExamplePicker items={items as ExampleItem[]} formats={formats} value={selectedItem} onChange={setSelectedItem} onOpen={identity=>{if(!busy)openExample(identity);}}/><button disabled={!selectedItem||busy} onClick={()=>openExample(selectedItem)}>打开</button></>}

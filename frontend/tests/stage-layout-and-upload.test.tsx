@@ -52,7 +52,7 @@ describe('AntD Studio Reef 主题配色',()=>{
 
 describe('工作台集成：新建窗口、左右/上下布局与 AntD 上传弹窗',()=>{
  let root:Root,host:HTMLDivElement,client:any;
- const button=(name:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===name||b.getAttribute('aria-label')===name) as HTMLButtonElement;
+ const button=(name:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===name||b.textContent?.replace(/\s+/g,'')===name||b.getAttribute('aria-label')===name) as HTMLButtonElement;
 
  beforeEach(async()=>{
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
@@ -138,6 +138,61 @@ describe('工作台集成：新建窗口、左右/上下布局与 AntD 上传弹
   expect(client.upload).toHaveBeenCalledOnce();
   expect(client.appendAsset).not.toHaveBeenCalled();
   expect(host.querySelector('[aria-label="数据视图 forces.csv"]')).not.toBeNull();
+ });
+
+ it('上传弹窗实时展示字节进度、服务端校验阶段，并支持取消在途上传解锁弹窗',async()=>{
+  let onProgressCb:((p:any)=>void)|undefined;
+  let activeSignal:AbortSignal|undefined;
+  let resolveUpload!:(v:any)=>void;
+  client.upload.mockImplementation((_files:File[],signal?:AbortSignal,extra?:any)=>{
+   activeSignal=signal;
+   onProgressCb=extra?.onProgress;
+   return new Promise((resolve,reject)=>{
+    resolveUpload=resolve;
+    signal?.addEventListener('abort',()=>reject(new DOMException('上传已取消','AbortError')),{once:true});
+   });
+  });
+
+  await act(async()=>button('上传文件并打开').click());
+  const bigFile=new File([new Uint8Array(1024)],'trans-Sample001.vtp');
+  await act(async()=>{
+   const input=host.querySelector<HTMLInputElement>('[aria-label="上传文件"]')!;
+   Object.defineProperty(input,'files',{configurable:true,value:[bigFile]});
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  expect(host.textContent).toContain('trans-Sample001.vtp');
+  expect(host.textContent).toContain('上传中 0%');
+  expect(button('取消上传').disabled).toBe(false);
+  expect(button('关闭').disabled).toBe(true);
+
+  // 上报真实上传进度：百分比与 MB/MB 同步更新（AntD Progress 内置 300ms 延迟显现）
+  await act(async()=>{onProgressCb?.({loaded:25*1024*1024,total:70*1024*1024,percent:36,phase:'uploading'});});
+  expect(host.textContent).toContain('上传中 36%（25.0 MB / 70.0 MB）');
+  await vi.waitFor(()=>expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('36'));
+
+  // 字节传完切到服务端校验阶段
+  await act(async()=>{onProgressCb?.({loaded:70*1024*1024,total:70*1024*1024,percent:99,phase:'processing'});});
+  expect(host.textContent).toContain('服务端校验并打开中…');
+
+  // 点击取消上传：立即中断 AbortSignal、标记已取消、解锁关闭按钮且不报错
+  await act(async()=>{button('取消上传').click();});
+  expect(activeSignal?.aborted).toBe(true);
+  expect(host.textContent).toContain('trans-Sample001.vtp · 已取消上传');
+  expect(button('关闭').disabled).toBe(false);
+  expect(button('取消上传')).toBeUndefined();
+  expect(mocked.workspace.error).toBe('');
+  expect(client.appendAsset).not.toHaveBeenCalled();
+
+  // 再次上传正常完成并自动关闭弹窗
+  const nextFile=new File(['vtp'],'ok.vtp');
+  await act(async()=>{
+   const input=host.querySelector<HTMLInputElement>('[aria-label="上传文件"]')!;
+   Object.defineProperty(input,'files',{configurable:true,value:[nextFile]});
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  await act(async()=>{resolveUpload({items:[{artifact_id:'art-2',view:'mesh',artifact:{id:'art-2',name:'ok.vtp',view:'mesh'}}]});});
+  expect(client.appendAsset).toHaveBeenCalledWith('s','art-2');
+  expect(host.querySelector('.ant-modal')).toBeNull();
  });
 
  it('来源面板仅对多时间步资产展示帧数与物理时间范围',async()=>{

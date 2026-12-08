@@ -1,6 +1,6 @@
 /** VIS嵌入页：由Studio交来授权直接进入工作台；作业导入、提示与授权生命周期留在宿主。 */
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {createVisClient,type VisClient} from '../api/client';
+import {createVisClient,xhrFormUpload,type UploadTransportInit,type VisClient} from '../api/client';
 import {VisWorkbench,type VisWorkbenchController} from '../workbench/Workbench';
 import {csrfHeader,waitForHost,type HostLink} from './page';
 import type {HostMessage,VisTheme} from './protocol';
@@ -44,7 +44,21 @@ function hostClient(baseUrl:string,contextId:string|undefined,cookieName:string,
   refreshing=pending;
   return pending;
  };
- return createVisClient({baseUrl,contextId,transport:async(url,init={})=>{
+ const uploadTransport=typeof XMLHttpRequest!=='undefined'?async(url:string,init:UploadTransportInit):Promise<Response>=>{
+  const send=()=>{
+   const csrf=readCsrf();
+   return {sentCsrf:csrf['X-CSRF-Token']??'',request:xhrFormUpload(url,{...init,headers:{...init.headers,...csrf}})};
+  };
+  const observedEpoch=epoch;
+  const first=send();
+  const response=await first.request;
+  const expiredCsrf=response.status===403&&!first.sentCsrf;
+  if((response.status!==401&&!expiredCsrf)||init.signal?.aborted)return response;
+  const restored=await refreshSession(observedEpoch,first.sentCsrf);
+  if(!restored||init.signal?.aborted)return response;
+  return send().request;
+ }:undefined;
+ return createVisClient({baseUrl,contextId,uploadTransport,transport:async(url,init={})=>{
   const send=()=>{
    const headers=new Headers(init.headers);
    const csrf=readCsrf();

@@ -4,8 +4,48 @@ import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, Ren
 /** resources/formats.json 的一个大类：界面顺序、名称、图标、打开视图与后缀都以它为准。 */
 export interface FormatCategory {id:string;label:string;icon:string;view:'mesh'|'tensor'|'table'|'chart'|'text';opens:string;suffixes:string[]}
 export interface ExampleItem {id:string;name:string;category:string;category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text';format:string;size:number;time_steps?:number;root_id?:string;path?:string}
+export interface UploadProgress {loaded:number;total:number;percent:number;phase:'uploading'|'processing'}
+export interface UploadTransportInit {body:FormData;headers:Record<string,string>;signal?:AbortSignal;onProgress?:(progress:UploadProgress)=>void}
+export type UploadTransport = (url:string, init:UploadTransportInit)=>Promise<Response>;
 export type Transport = (url:string, init?:RequestInit)=>Promise<Response>;
-export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport}
+export interface ClientOptions {baseUrl:string;contextId?:string;transport?:Transport;uploadTransport?:UploadTransport}
+/** 使用 XMLHttpRequest 发送 multipart 表单上传，提供真实字节级进度、服务端校验阶段切换与 AbortSignal 取消能力。 */
+export function xhrFormUpload(targetUrl:string,init:UploadTransportInit):Promise<Response>{
+ if(init.signal?.aborted)return Promise.reject(new DOMException('上传已取消','AbortError'));
+ return new Promise<Response>((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();
+  let lastTotal=0;
+  xhr.open('POST',targetUrl);
+  xhr.withCredentials=true;
+  for(const [name,value] of Object.entries(init.headers))xhr.setRequestHeader(name,value);
+  if(xhr.upload){
+   xhr.upload.onprogress=event=>{
+    if(event.lengthComputable&&event.total>0){
+     lastTotal=event.total;
+     const percent=Math.min(99,Math.round((event.loaded/event.total)*100));
+     init.onProgress?.({loaded:event.loaded,total:event.total,percent,phase:event.loaded>=event.total?'processing':'uploading'});
+    }
+   };
+   xhr.upload.onload=()=>{
+    init.onProgress?.({loaded:lastTotal,total:lastTotal,percent:99,phase:'processing'});
+   };
+  }
+  const onAbort=()=>xhr.abort();
+  const cleanup=()=>init.signal?.removeEventListener('abort',onAbort);
+  init.signal?.addEventListener('abort',onAbort,{once:true});
+  xhr.onload=()=>{
+   cleanup();
+   if(!xhr.status){reject(new VisError('网络错误，上传失败',0));return;}
+   const contentType=typeof xhr.getResponseHeader==='function'?xhr.getResponseHeader('content-type'):null;
+   const headers=contentType?{'Content-Type':contentType}:undefined;
+   const emptyBody=xhr.status===204||xhr.status===205||xhr.status===304;
+   resolve(new Response(emptyBody?null:xhr.responseText,{status:xhr.status,statusText:xhr.statusText,headers}));
+  };
+  xhr.onerror=()=>{cleanup();reject(new VisError('网络错误，上传失败',0));};
+  xhr.onabort=()=>{cleanup();reject(new DOMException('上传已取消','AbortError'));};
+  xhr.send(init.body);
+ });
+}
 /** 保留服务端状态与错误身份，界面可区分冲突、无权限和计算错误。 */
 export class VisError extends Error {constructor(message:string,public status:number,public code?:string,public requestId?:string){super(message);this.name='VisError';}}
 /** 登录与授权类错误代码换成用户能看懂的中文；原代码仍保留在 VisError.code 供排查。 */
@@ -28,8 +68,10 @@ export function createVisClient(options:ClientOptions){
  const base=options.baseUrl.replace(/\/$/,''); let contextId=options.contextId||''; const transport=options.transport||globalThis.fetch.bind(globalThis);const renderRequests=new Set<Promise<unknown>>();
  /** 解析相对地址，保留网关部署路径前缀。 */
  function url(path:string){return `${base}${path.startsWith('/')?'':'/'}${path}`;}
+ /** 解析HTTP响应，失败携带实际服务端错误与可读中文授权提示。 */
+ async function parseResponse<T>(response:Response):Promise<T>{if(!response.ok){let body:any;try{body=await response.json();}catch{body={detail:response.statusText};}const detail=body.error||body.detail||body;const raw=typeof detail==='string'?detail:detail.message||JSON.stringify(detail),code=typeof detail==='string'?detail:detail.code;throw new VisError(authMessage(code??'',response.status)??raw,response.status,code,detail.request_id??body.request_id);}return response.status===204?undefined as T:await response.json();}
  /** 发出一次请求，失败携带实际服务端错误；不自动重试有副作用动作。 */
- async function request<T>(path:string,init:RequestInit={}):Promise<T>{const headers=new Headers(init.headers);if(contextId)headers.set('X-VIS-Context',encodeURIComponent(contextId));const response=await transport(url(path),{credentials:'same-origin',...init,headers});if(!response.ok){let body:any;try{body=await response.json();}catch{body={detail:response.statusText};}const detail=body.error||body.detail||body;const raw=typeof detail==='string'?detail:detail.message||JSON.stringify(detail),code=typeof detail==='string'?detail:detail.code;throw new VisError(authMessage(code??'',response.status)??raw,response.status,code,detail.request_id??body.request_id);}return response.status===204?undefined as T:await response.json();}
+ async function request<T>(path:string,init:RequestInit={}):Promise<T>{const headers=new Headers(init.headers);if(contextId)headers.set('X-VIS-Context',encodeURIComponent(contextId));const response=await transport(url(path),{credentials:'same-origin',...init,headers});return parseResponse<T>(response);}
  /** JSON写入统一编码，供命令、查询及现有资源接口使用。 */
  function post<T>(path:string,body:Data,signal?:AbortSignal){return request<T>(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});}
  /** 将会话路径与上下文绑定，避免调用方手工遗漏授权。 */
@@ -51,37 +93,22 @@ export function createVisClient(options:ClientOptions){
   filePreview:(item:{root_id:string;path:string;member?:string;offset?:number;limit?:number},signal?:AbortSignal)=>request<DataPreview>(`/api/server-files/preview?${new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',offset:String(item.offset||0),limit:String(item.limit||200)})}`,{signal}),
   tensorSlice:(item:{root_id:string;path:string;member?:string;x?:number;y?:number;index?:number[];facet?:number|null},signal?:AbortSignal)=>{const query=new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',index:(item.index||[]).join(',')});if(item.x!==undefined)query.set('x',String(item.x));if(item.y!==undefined)query.set('y',String(item.y));if(item.facet!==undefined&&item.facet!==null)query.set('facet',String(item.facet));return request<TensorSlice>(`/api/server-files/tensor?${query}`,{signal});},
   openServerFile:(id:string,item:{root_id:string;path:string;block?:number})=>post<Snapshot>(sessionPath(id,'/files'),{context_id:contextId,...item}),
-  upload:(files:File[],signal?:AbortSignal,extra?:{relativePaths?:string[];onProgress?:(percent:number)=>void})=>{
+  upload:async(files:File[],signal?:AbortSignal,extra?:{relativePaths?:string[];onProgress?:(progress:UploadProgress)=>void})=>{
    const body=new FormData();
    files.forEach((file,index)=>{
     body.append('files',file);
     if(extra?.relativePaths?.[index])body.append('relative_paths',extra.relativePaths[index]);
    });
+   const headers:Record<string,string>=contextId?{'X-VIS-Context':encodeURIComponent(contextId)}:{};
+   if(options.uploadTransport){
+    const response=await options.uploadTransport(url('/api/artifacts'),{body,headers,signal,onProgress:extra?.onProgress});
+    return parseResponse<UploadedAssetList>(response);
+   }
    if(extra?.onProgress&&!options.transport&&typeof XMLHttpRequest!=='undefined'){
-    return new Promise<UploadedAssetList>((resolve,reject)=>{
-     const xhr=new XMLHttpRequest();
-     xhr.open('POST',url('/api/artifacts'));
-     xhr.withCredentials=true;
-     if(contextId)xhr.setRequestHeader('X-VIS-Context',encodeURIComponent(contextId));
-     const csrfMatch=typeof document!=='undefined'?document.cookie.match(/(?:^|;\s*)foundry_control_csrf_token=([^;]+)/):null;
-     if(csrfMatch?.[1])xhr.setRequestHeader('X-CSRF-Token',decodeURIComponent(csrfMatch[1]));
-     xhr.upload.onprogress=event=>{if(event.lengthComputable&&event.total>0)extra.onProgress?.(Math.min(99,Math.round((event.loaded/event.total)*100)));};
-     const onAbort=()=>xhr.abort();
-     signal?.addEventListener('abort',onAbort,{once:true});
-     xhr.onload=()=>{
-      signal?.removeEventListener('abort',onAbort);
-      let parsed:any={};
-      try{parsed=xhr.responseText?JSON.parse(xhr.responseText):{};}catch{parsed={detail:xhr.statusText};}
-      if(xhr.status>=200&&xhr.status<300){extra.onProgress?.(100);resolve(parsed as UploadedAssetList);return;}
-      const detail=parsed.error||parsed.detail||parsed;
-      const raw=typeof detail==='string'?detail:detail.message||JSON.stringify(detail);
-      const code=typeof detail==='string'?detail:detail.code;
-      reject(new VisError(authMessage(code??'',xhr.status)??raw,xhr.status,code,detail.request_id??parsed.request_id));
-     };
-     xhr.onerror=()=>{signal?.removeEventListener('abort',onAbort);reject(new VisError('网络错误，上传失败',0));};
-     xhr.onabort=()=>{signal?.removeEventListener('abort',onAbort);reject(new DOMException('上传已取消','AbortError'));};
-     xhr.send(body);
-    });
+    const csrfMatch=typeof document!=='undefined'?document.cookie.match(/(?:^|;\s*)foundry_control_csrf_token=([^;]+)/):null;
+    if(csrfMatch?.[1])headers['X-CSRF-Token']=decodeURIComponent(csrfMatch[1]);
+    const response=await xhrFormUpload(url('/api/artifacts'),{body,headers,signal,onProgress:extra.onProgress});
+    return parseResponse<UploadedAssetList>(response);
    }
    return request<UploadedAssetList>('/api/artifacts',{method:'POST',body,signal});
   },

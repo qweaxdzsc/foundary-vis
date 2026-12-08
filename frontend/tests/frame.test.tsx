@@ -239,4 +239,69 @@ describe('嵌入页',()=>{
   expect(seen.some(item=>item.url.includes('/api/capabilities')&&item.csrf==='csrf-new')).toBe(true);
   expect(seen.some(item=>item.url.includes('/api/examples')&&item.csrf==='csrf-v3')).toBe(true);
  });
+ it('嵌入态上传走XMLHttpRequest上报真实进度，401自动refresh-token后带新CSRF重试，取消时不重试',async()=>{
+  let cookie='foundry_control_csrf_token=csrf-old';
+  let refreshCount=0;
+  const xhrs:any[]=[];
+  class FakeXHR {
+   method='';url='';withCredentials=false;headers:Record<string,string>={};
+   status=0;statusText='';responseText='';aborted=false;
+   upload:{onprogress?:(e:any)=>void;onload?:()=>void}={};
+   onload?:()=>void;onerror?:()=>void;onabort?:()=>void;
+   open(method:string,url:string){this.method=method;this.url=url;}
+   setRequestHeader(name:string,value:string){this.headers[name]=value;}
+   getResponseHeader(){return 'application/json';}
+   abort(){this.aborted=true;this.onabort?.();}
+   send(){
+    xhrs.push(this);
+    const attempt=xhrs.length;
+    queueMicrotask(()=>{
+     if(this.aborted)return;
+     if(attempt===1){
+      this.upload.onprogress?.({lengthComputable:true,loaded:500,total:1000});
+      this.status=401;this.responseText=JSON.stringify({detail:'vis_control_access_denied'});
+      this.onload?.();
+     }else if(attempt===2){
+      this.upload.onprogress?.({lengthComputable:true,loaded:400,total:1000});
+      this.upload.onprogress?.({lengthComputable:true,loaded:1000,total:1000});
+      this.upload.onload?.();
+      this.status=201;this.responseText=JSON.stringify({items:[{artifact_id:'art-ok',artifact:{id:'art-ok',name:'sample.vtp'}}]});
+      this.onload?.();
+     }
+    });
+   }
+  }
+  const fetchMock=vi.fn(async(url:string)=>{
+   if(url==='/api/v1/refresh-token'){
+    refreshCount++;
+    cookie='foundry_control_csrf_token=csrf-refreshed';
+    return new Response(JSON.stringify({result:'success'}),{status:200,headers:{'content-type':'application/json'}});
+   }
+   throw new Error(`unexpected fetch ${url}`);
+  });
+  vi.stubGlobal('fetch',fetchMock);
+  vi.stubGlobal('XMLHttpRequest',FakeXHR as any);
+  const fakeHost:any={postMessage:vi.fn()},channel=new MessageChannel();
+  cleanups.push(()=>channel.port1.close());
+  act(()=>root.render(<FrameApp baseUrl="/vis-backend" assetsUrl="/v/" host={fakeHost} readCookie={()=>cookie}/>));
+  await act(async()=>{window.dispatchEvent(Object.assign(new Event('message'),{data:{type:'vis:init',protocol:FRAME_PROTOCOL,init:{contextId:'ctx-up',visible:true}},origin:location.origin,source:fakeHost,ports:[channel.port2]}));});
+  const vis=mocked.props.client;
+  const progress:any[]=[];
+  const result=await vis.upload([new File(['mesh'],'sample.vtp')],undefined,{onProgress:(p:any)=>progress.push(p)});
+  expect(result.items[0].artifact_id).toBe('art-ok');
+  expect(refreshCount).toBe(1);
+  expect(xhrs).toHaveLength(2);
+  expect(xhrs[0].url).toBe('/vis-backend/api/artifacts');
+  expect(xhrs[0].headers).toMatchObject({'X-VIS-Context':'ctx-up','X-CSRF-Token':'csrf-old'});
+  expect(xhrs[1].headers).toMatchObject({'X-VIS-Context':'ctx-up','X-CSRF-Token':'csrf-refreshed'});
+  expect(progress.map(p=>[p.percent,p.phase])).toEqual([[50,'uploading'],[40,'uploading'],[99,'processing'],[99,'processing']]);
+
+  // 取消在途上传：直接中断 XHR，不触发 refresh-token
+  const controller=new AbortController();
+  const cancelling=vis.upload([new File(['mesh'],'cancel.vtp')],controller.signal,{onProgress:()=>{}});
+  controller.abort();
+  await expect(cancelling).rejects.toMatchObject({name:'AbortError'});
+  expect(xhrs[2].aborted).toBe(true);
+  expect(refreshCount).toBe(1);
+ });
 });

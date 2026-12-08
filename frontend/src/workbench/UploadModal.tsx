@@ -11,8 +11,11 @@ const COMPOSITE_EXTS=new Set(['.pvd','.vtm','.pvtu','.pvtp','.pvti','.pvtr','.pv
 export interface UploadOutcomeItem {
  id:string;
  name:string;
- status:'uploading'|'opened'|'done'|'failed';
+ status:'uploading'|'opened'|'done'|'failed'|'cancelled';
  percent?:number;
+ loaded?:number;
+ total?:number;
+ phase?:'uploading'|'processing';
  error?:string;
  asset_id?:string;
  view?:string;
@@ -31,6 +34,33 @@ export interface UploadModalProps {
  onClose:()=>void;
  onUpload:(files:File[],relativePaths?:string[])=>void;
  onOpenUploaded:(item:UploadOutcomeItem)=>void;
+ onCancelUpload?:()=>void;
+ canCancelUpload?:boolean;
+}
+
+function formatBytes(bytes:number):string{
+ if(!Number.isFinite(bytes)||bytes<0)return '0 B';
+ if(bytes<1024)return `${Math.round(bytes)} B`;
+ if(bytes<1024*1024)return `${(bytes/1024).toFixed(1)} KB`;
+ if(bytes<1024*1024*1024)return `${(bytes/(1024*1024)).toFixed(1)} MB`;
+ return `${(bytes/(1024*1024*1024)).toFixed(2)} GB`;
+}
+
+function formatUploadItemName(item:UploadOutcomeItem):string{
+ if(item.status==='failed')return `${item.name} · 上传失败${item.error?` · ${item.error}`:''}`;
+ if(item.status==='cancelled')return `${item.name} · 已取消上传`;
+ if(item.status==='opened')return `${item.name}${item.blocks?`（${item.blocks} 块）`:''} · 已打开`;
+ return item.name;
+}
+
+function formatUploadProgressText(item:UploadOutcomeItem):string{
+ if(item.phase==='processing')return '服务端校验并打开中…';
+ const pct=Math.max(0,Math.min(99,Math.round(item.percent??0)));
+ if(item.total&&item.total>0){
+  const shownLoaded=Math.min(item.loaded??0,item.total);
+  return `上传中 ${pct}%（${formatBytes(shownLoaded)} / ${formatBytes(item.total)}）`;
+ }
+ return `上传中 ${pct}%`;
 }
 
 function suffixOf(name:string):string{
@@ -88,7 +118,7 @@ async function findMissingCompositeRefs(files:File[]):Promise<string[]>{
  return missing;
 }
 
-export function UploadModal({open,theme,busy=false,items,getContainer,onClose,onUpload,onOpenUploaded}:UploadModalProps){
+export function UploadModal({open,theme,busy=false,items,getContainer,onClose,onUpload,onOpenUploaded,onCancelUpload,canCancelUpload=false}:UploadModalProps){
  const [missingRefs,setMissingRefs]=useState<string[]>([]);
  const batchQueue=useRef<File[]>([]);
  const batchTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -153,11 +183,7 @@ export function UploadModal({open,theme,busy=false,items,getContainer,onClose,on
 
  const fileList:UploadFile[]=items.map(item=>({
   uid:item.id||item.asset_id||item.name,
-  name:item.status==='failed'
-   ?`${item.name} · 上传失败${item.error?` · ${item.error}`:''}`
-   :item.status==='opened'
-    ?`${item.name}${item.blocks?`（${item.blocks} 块）`:''} · 已打开`
-    :item.name,
+  name:formatUploadItemName(item),
   status:item.status==='failed'?'error':item.status==='uploading'?'uploading':'done',
   percent:item.percent,
   response:item.error,
@@ -177,6 +203,7 @@ export function UploadModal({open,theme,busy=false,items,getContainer,onClose,on
    closable={!busy&&!hasUploading}
    onCancel={onClose}
    footer={<Flex justify="flex-end" gap={8}>
+    {hasUploading&&onCancelUpload&&<Button danger disabled={!canCancelUpload} onClick={onCancelUpload}>取消上传</Button>}
     <Button disabled={busy||hasUploading} onClick={onClose}>关闭</Button>
    </Flex>}
   >
@@ -227,6 +254,12 @@ export function UploadModal({open,theme,busy=false,items,getContainer,onClose,on
      showUploadList={{showRemoveIcon:false,showDownloadIcon:false}}
      itemRender={(originNode,file)=>{
       const raw=items.find(it=>(it.id||it.asset_id||it.name)===file.uid);
+      if(raw&&raw.status==='uploading'){
+       return <Flex align="center" justify="space-between" gap={8}>
+        <div style={{flex:1,minWidth:0}}>{originNode}</div>
+        <Typography.Text type="secondary" style={{fontSize:12,flexShrink:0,fontVariantNumeric:'tabular-nums'}}>{formatUploadProgressText(raw)}</Typography.Text>
+       </Flex>;
+      }
       if(raw&&raw.status==='done'&&raw.asset_id){
        return <Flex align="center" justify="space-between" gap={8}>
         <div style={{flex:1,minWidth:0}}>{originNode}</div>
