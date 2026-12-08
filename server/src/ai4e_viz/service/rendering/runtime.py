@@ -17,6 +17,7 @@ class RenderRuntime:
         self.server, self.workbench = server, workbench
         self.scene = workbench.scene
         workbench.view_renderer = self.renderer_for_view
+        workbench.render_capture = self.capture_png
         self.app = vtkWebApplication()
         self.app.SetImageEncoding(0)
         self.views = {}
@@ -342,6 +343,90 @@ class RenderRuntime:
         from ai4e_viz.modules.visPhysField.rendering import install_local_serializers
         install_local_serializers()
 
+    def capture_png(self, *, view_id=None, width=1280, height=720, transparent=False, camera=None, direction=None) -> bytes:
+        """从活跃会话内存窗口无头抓帧返回 PNG，严格复原尺寸、透明通道与临时相机，不触碰场景修订。"""
+        from vtk.util.numpy_support import vtk_to_numpy
+        from ai4e_viz.modules.visPhysField.modules.fieldVisualization.view import camera_spec, set_camera
+
+        width, height = int(width), int(height)
+        if not 64 <= width <= 8192 or not 64 <= height <= 8192:
+            raise ValueError('export_size_out_of_range')
+        if not isinstance(transparent, bool):
+            raise ValueError('invalid_transparent_background')
+
+        if view_id is not None:
+            entry = self.views.get(view_id)
+            if entry is None:
+                raise ValueError('render_view_missing')
+            window = entry['window']
+            primary = entry['renderer']
+            renderers = [entry['renderer'], *entry['overlays']]
+        else:
+            window = self.scene.window
+            primary = self.scene.renderers[0] if self.scene.renderers else None
+            renderers = [*self.scene.renderers, *self.scene.decorations]
+
+        orig_size = tuple(window.GetSize())
+        orig_alpha_planes = window.GetAlphaBitPlanes()
+        orig_bg_alphas = [(ren, ren.GetBackgroundAlpha()) for ren in renderers]
+        active_cam = primary.GetActiveCamera() if primary is not None else None
+        orig_cam = camera_spec(active_cam) if (active_cam is not None and (camera or direction)) else None
+
+        try:
+            window.MakeCurrent()
+            if active_cam is not None and (camera or direction):
+                if direction:
+                    vectors = {
+                        '+x': (1, 0, 0), '-x': (-1, 0, 0),
+                        '+y': (0, 1, 0), '-y': (0, -1, 0),
+                        '+z': (0, 0, 1), '-z': (0, 0, -1),
+                        'iso': (1, 1, 1),
+                    }
+                    delta = vectors.get(direction)
+                    if delta is None:
+                        raise ValueError('invalid_camera_direction')
+                    focal = active_cam.GetFocalPoint()
+                    distance = max(active_cam.GetDistance(), 1.0)
+                    active_cam.SetPosition([focal[i] + delta[i] * distance for i in range(3)])
+                    active_cam.SetViewUp(0, 0, 1) if direction.endswith(('x', 'y')) else active_cam.SetViewUp(0, 1, 0)
+                    primary.ResetCamera()
+                if camera:
+                    set_camera(active_cam, camera)
+
+            window.SetSize(width, height)
+            window.SetAlphaBitPlanes(1 if transparent else 0)
+            for ren in renderers:
+                ren.SetBackgroundAlpha(0.0 if transparent else 1.0)
+            if primary is not None:
+                sync_shadow_camera_aspect(primary)
+            window.Render()
+
+            image = vtk.vtkWindowToImageFilter()
+            image.SetInput(window)
+            if transparent:
+                image.SetInputBufferTypeToRGBA()
+            image.ReadFrontBufferOff()
+            image.Update()
+            writer = vtk.vtkPNGWriter()
+            writer.WriteToMemoryOn()
+            writer.SetInputConnection(image.GetOutputPort())
+            writer.Write()
+            raw = writer.GetResult()
+            if raw is None or raw.GetNumberOfTuples() == 0:
+                raise ValueError('image_export_failed')
+            return bytes(vtk_to_numpy(raw).tobytes())
+        finally:
+            if active_cam is not None and orig_cam is not None:
+                set_camera(active_cam, orig_cam)
+            for ren, alpha in orig_bg_alphas:
+                ren.SetBackgroundAlpha(alpha)
+            window.SetAlphaBitPlanes(orig_alpha_planes)
+            if orig_size[0] > 0 and orig_size[1] > 0:
+                window.SetSize(*orig_size)
+            if primary is not None:
+                sync_shadow_camera_aspect(primary)
+            self.app.InvalidateCache(window)
+
     def close(self):
         """释放本会话全部协议窗口，原科学场景由所属业务关闭。"""
         for entry in self.views.values():
@@ -352,6 +437,8 @@ class RenderRuntime:
         self.views.clear()
         if getattr(self.workbench.view_renderer, '__self__', None) is self:
             self.workbench.view_renderer = None
+        if getattr(self.workbench.render_capture, '__self__', None) is self:
+            self.workbench.render_capture = None
         if getattr(self.workbench.render_connections, '__self__', None) is self:
             self.workbench.render_connections = None
         self.protocol_parts.clear()

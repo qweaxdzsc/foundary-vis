@@ -274,7 +274,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 列出当前上下文的存活工作区
+         * @description 按上下文列出存活物理场会话摘要，供外部接入用户当前工作区。
+         */
+        get: operations["list_sessions_api_phys_sessions_get"];
         put?: never;
         /**
          * 创建可视化工作区
@@ -330,6 +334,26 @@ export interface paths {
          *     后续显式chart_update会再次统一该源全部图窗。换轴不重算采样点。
          */
         post: operations["command_api_phys_sessions__identity__commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phys/sessions/{identity}/commands/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 执行批处理事务命令
+         * @description 在单次事务中编排文件加载、三维对象构建与工作台界面更新，修订号按批合并递增。
+         */
+        post: operations["batch_commands_api_phys_sessions__identity__commands_batch_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -456,6 +480,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/phys/sessions/{identity}/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 实时抓帧导出当前会话画面
+         * @description 只读无头抓帧接口，用于快速获取后端实时渲染画面，临时相机覆盖后自动恢复。
+         */
+        post: operations["render_session_image_api_phys_sessions__identity__render_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/phys/sessions/{identity}/render-connections": {
         parameters: {
             query?: never;
@@ -490,6 +534,26 @@ export interface paths {
          * @description 独立应用选择登记资产，宿主来源必须经过宿主控制通道。
          */
         post: operations["append_registered_api_phys_sessions__identity__sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phys/sessions/{identity}/workspace-ui": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 同步工作台布局与非三维数据窗口状态
+         * @description 独立界面状态同步通道，与三维渲染同步链物理隔离。
+         */
+        put: operations["update_workspace_ui_api_phys_sessions__identity__workspace_ui_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -838,6 +902,64 @@ export interface components {
             username: string;
         };
         /**
+         * ActiveSessionItem
+         * @description 当前授权上下文下的单个存活物理场会话摘要（不含渲染连接密钥）。
+         */
+        ActiveSessionItem: {
+            /**
+             * Last Active Seconds Ago
+             * @description 距离最近一次心跳或操作经过的秒数。
+             */
+            last_active_seconds_ago: number;
+            /**
+             * Presentation Revision
+             * @description 瞬态呈现修订号。
+             */
+            presentation_revision: number;
+            /**
+             * Scene Revision
+             * @description 科学场景修订号。
+             */
+            scene_revision: number;
+            /**
+             * Session Id
+             * @description 会话唯一标识。
+             */
+            session_id: string;
+            /**
+             * Source Count
+             * @description 当前场景已加载三维来源数量。
+             */
+            source_count: number;
+            /**
+             * Status
+             * @description 会话存活状态。
+             * @constant
+             */
+            status: "ready";
+            /**
+             * Ui Revision
+             * @description 工作台界面状态修订号。
+             */
+            ui_revision: number;
+            /**
+             * View Count
+             * @description 当前场景已打开三维/折线视图数量。
+             */
+            view_count: number;
+        };
+        /**
+         * ActiveSessionList
+         * @description 当前授权上下文下的存活会话列表。
+         */
+        ActiveSessionList: {
+            /**
+             * Items
+             * @description 按最近活跃时间倒序排列的存活会话摘要。
+             */
+            items?: components["schemas"]["ActiveSessionItem"][];
+        };
+        /**
          * ApplyCommand
          * @description 应用完整科学场景配置（apply）
          */
@@ -849,6 +971,48 @@ export interface components {
             operation: "apply";
             /** @description 完整科学场景配置。 */
             spec: components["schemas"]["SceneSpec"];
+        };
+        /**
+         * BatchCommandRequest
+         * @description v2 强类型批处理事务请求：支持步骤别名引用、默认值合并、幂等重放与原子回滚。
+         */
+        BatchCommandRequest: {
+            /**
+             * Atomicity
+             * @description 失败策略：rollback 任一步失败整批回滚且修订号不变；best_effort 保留已完成步骤。
+             * @default rollback
+             * @enum {string}
+             */
+            atomicity: "rollback" | "best_effort";
+            /**
+             * Commands
+             * @description 有序步骤列表（1~50 步）；每步含 operation、可选 as 别名及对应命令参数，支持 $alias.source_id/id/view_id/asset_key 引用。
+             */
+            commands: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[];
+            /**
+             * Context Id
+             * @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。
+             */
+            context_id: string;
+            /**
+             * Expected Scene Revision
+             * @description 可选预期科学场景修订号；不匹配时返回 409 冲突。
+             */
+            expected_scene_revision?: number | null;
+            /**
+             * Protocol Version
+             * @description 批处理仅支持 v2 协议，强制具备请求防重与修订校验能力。
+             * @default 2
+             * @constant
+             */
+            protocol_version: 2;
+            /**
+             * Request Id
+             * @description 调用方生成的稳定请求标识，重试时返回同一幂等结果。
+             */
+            request_id: string;
         };
         /** Body_upload_meshes_api_artifacts_post */
         Body_upload_meshes_api_artifacts_post: {
@@ -1436,15 +1600,20 @@ export interface components {
              * Parameters
              * @description 所属算法的参数映射，例如Slice的origin/normal、流线的种子与积分设置。
              */
-            parameters: {
+            parameters?: {
                 [key: string]: components["schemas"]["JsonValue"];
-            };
+            } | null;
             /**
              * Type
              * @description 分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。
              * @enum {string}
              */
             type: "surface" | "slice" | "clip" | "glyph" | "streamline" | "isosurface" | "contour" | "plot_over_line";
+            /**
+             * Use Defaults
+             * @description 为真时先基于输入数据集包围盒与物理量生成后端科学默认值，再合并显式传入的局部参数。
+             */
+            use_defaults?: boolean | null;
             /**
              * View
              * @description 业务视图编号；显隐及视图设置只作用于指定窗口。
@@ -1831,7 +2000,12 @@ export interface components {
              * Position
              * @description 三维世界坐标；用于相机时表示相机位置，用于Probe时表示采样点。
              */
-            position: number[];
+            position?: number[] | null;
+            /**
+             * Use Defaults
+             * @description 为真时先基于输入数据集包围盒与物理量生成后端科学默认值，再合并显式传入的局部参数。
+             */
+            use_defaults?: boolean | null;
             /**
              * View
              * @description 业务视图编号；显隐及视图设置只作用于指定窗口。
@@ -2518,6 +2692,47 @@ export interface components {
             query: components["schemas"]["Query"];
         };
         /**
+         * SessionRenderRequest
+         * @description 会话级无头实时抓帧请求，直接复用内存 VTK 场景，不落库且不修改会话状态。
+         */
+        SessionRenderRequest: {
+            /** @description 可选临时相机姿态覆盖；抓帧结束后自动恢复原相机。 */
+            camera?: components["schemas"]["Camera"] | null;
+            /**
+             * Context Id
+             * @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。
+             */
+            context_id: string;
+            /**
+             * Direction
+             * @description 可选临时标准视角覆盖；抓帧结束后自动恢复原相机。
+             */
+            direction?: ("+x" | "-x" | "+y" | "-y" | "+z" | "-z" | "iso") | null;
+            /**
+             * Height
+             * @description 输出 PNG 高度（像素）。
+             * @default 720
+             */
+            height: number;
+            /**
+             * Transparent
+             * @description 是否导出透明背景（RGBA）。
+             * @default false
+             */
+            transparent: boolean;
+            /**
+             * View Id
+             * @description 目标三维视图编号；省略时渲染整个多视口画布。
+             */
+            view_id?: number | null;
+            /**
+             * Width
+             * @description 输出 PNG 宽度（像素）。
+             * @default 1280
+             */
+            width: number;
+        };
+        /**
          * SnapshotCommand
          * @description 读取场景快照（snapshot）
          */
@@ -2649,6 +2864,19 @@ export interface components {
              * @constant
              */
             status: "ready";
+            /**
+             * Ui Revision
+             * @description 工作台界面状态（布局与非三维数据窗口）独立修订号，不触发三维渲染重绘。
+             * @default 0
+             */
+            ui_revision: number;
+            /**
+             * Workspace Ui
+             * @description 工作台布局与非三维数据窗口同步状态，与科学场景独立。
+             */
+            workspace_ui?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * UploadedAsset
@@ -2854,6 +3082,149 @@ export interface components {
              * @description 当前对象在目标视图中的可见状态，不向父子对象传播。
              */
             visible: boolean;
+        };
+        /**
+         * WorkspaceDataAsset
+         * @description 工作台左侧登记的非三维数据资产条目，用于前后端界面同步。
+         */
+        WorkspaceDataAsset: {
+            /**
+             * Display Path
+             * @description 右侧属性展示的完整路径或 OSS 键。
+             */
+            display_path?: string | null;
+            /**
+             * File Name
+             * @description 原始文件名（用于类型推导与简短标题）。
+             */
+            file_name?: string | null;
+            /**
+             * Job Id
+             * @description 所属作业标识（作业产物可选）。
+             */
+            job_id?: string | null;
+            /**
+             * Key
+             * @description 数据资产唯一键，通常为 root_id:path 或 result:node_id。
+             */
+            key: string;
+            /**
+             * Name
+             * @description 数据资产展示名称。
+             */
+            name: string;
+            /**
+             * Path
+             * @description 授权根内的相对路径或资产标识。
+             */
+            path: string;
+            /**
+             * Result
+             * @description 分析结果表描述（探针或线段提取可选）。
+             */
+            result?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
+             * Root Id
+             * @description 授权目录根标识（如 _uploads、_examples 或作业根）。
+             * @default
+             */
+            root_id: string;
+            /**
+             * Version Id
+             * @description 所属版本标识（作业产物可选）。
+             */
+            version_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WorkspaceDataWindow
+         * @description 工作台舞台上打开的非三维数据窗口描述。
+         */
+        WorkspaceDataWindow: {
+            /**
+             * Assets
+             * @description 当前窗口展示的数据资产键列表。
+             */
+            assets?: string[];
+            /**
+             * Key
+             * @description 数据窗口唯一键。
+             */
+            key: string;
+            /**
+             * Mode
+             * @description 数据视图展示模式。
+             * @enum {string}
+             */
+            mode: "table" | "text" | "chart" | "tensor";
+            /**
+             * View State
+             * @description 可选视图内部状态（如折线 X/Y 列、张量轴切片配置）。
+             */
+            view_state?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WorkspaceUiState
+         * @description 工作台布局与非三维数据窗口状态，与三维科学场景和渲染修订相互独立。
+         */
+        WorkspaceUiState: {
+            /**
+             * Active Target
+             * @description 当前焦点窗口标识（如 view:0 或 data:data-1）。
+             */
+            active_target?: string | null;
+            /**
+             * Data Assets
+             * @description 已登记的非三维数据资产列表。
+             */
+            data_assets?: components["schemas"]["WorkspaceDataAsset"][] | null;
+            /**
+             * Data Windows
+             * @description 已打开的非三维数据窗口列表。
+             */
+            data_windows?: components["schemas"]["WorkspaceDataWindow"][] | null;
+            /**
+             * Layout
+             * @description 舞台排列模式。
+             */
+            layout?: ("single" | "columns" | "rows" | "focus") | null;
+            /**
+             * Updated By
+             * @description 最近一次更新该状态的客户端标识，用于前端回音过滤。
+             */
+            updated_by?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WorkspaceUiUpdateRequest
+         * @description 独立更新工作台布局与非三维数据窗口状态，不触发三维渲染重绘。
+         */
+        WorkspaceUiUpdateRequest: {
+            /**
+             * Client Id
+             * @description 发起方客户端标识；原样写入 updated_by 以便发起方过滤回音。
+             */
+            client_id?: string | null;
+            /**
+             * Context Id
+             * @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。
+             */
+            context_id: string;
+            /**
+             * Expected Ui Revision
+             * @description 可选预期界面修订号；不匹配时返回 409 冲突。
+             */
+            expected_ui_revision?: number | null;
+            /** @description 需要合并更新的工作台界面状态片段。 */
+            workspace_ui: components["schemas"]["WorkspaceUiState"];
         };
     };
     responses: never;
@@ -3278,6 +3649,38 @@ export interface operations {
             };
         };
     };
+    list_sessions_api_phys_sessions_get: {
+        parameters: {
+            query: {
+                /** @description 可信上下文标识。由启动配置或受控登记取得；仅列出该上下文下的存活会话。 */
+                context_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按最近活跃时间返回当前上下文存活会话摘要（不含渲染连接密钥）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveSessionList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_session_api_phys_sessions_post: {
         parameters: {
             query?: never;
@@ -3400,6 +3803,42 @@ export interface operations {
         };
         responses: {
             /** @description 返回更新后的会话状态和操作结果；v2错误保留request_id及实际错误状态。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_commands_api_phys_sessions__identity__commands_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description 单次事务顺序执行多步声明式命令，支持受控加载、别名引用、默认值合并、幂等重放与原子回滚。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3634,6 +4073,43 @@ export interface operations {
             };
         };
     };
+    render_session_image_api_phys_sessions__identity__render_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description PNG 二进制图像；响应头携带 X-VIS-Scene-Revision、X-VIS-Presentation-Revision 与 X-VIS-Ui-Revision。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     render_connection_api_phys_sessions__identity__render_connections_post: {
         parameters: {
             query?: never;
@@ -3689,6 +4165,42 @@ export interface operations {
         };
         responses: {
             /** @description 返回追加资产后的场景快照；保留原对象和相机。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_workspace_ui_api_phys_sessions__identity__workspace_ui_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceUiUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 合并更新 workspace_ui 并仅递增 ui_revision，不改变三维场景修订也不触发三维重绘。 */
             200: {
                 headers: {
                     [name: string]: unknown;

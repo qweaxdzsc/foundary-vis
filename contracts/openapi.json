@@ -73,6 +73,79 @@
         "title": "AccessContextResponse",
         "type": "object"
       },
+      "ActiveSessionItem": {
+        "description": "当前授权上下文下的单个存活物理场会话摘要（不含渲染连接密钥）。",
+        "properties": {
+          "last_active_seconds_ago": {
+            "description": "距离最近一次心跳或操作经过的秒数。",
+            "title": "Last Active Seconds Ago",
+            "type": "number"
+          },
+          "presentation_revision": {
+            "description": "瞬态呈现修订号。",
+            "title": "Presentation Revision",
+            "type": "integer"
+          },
+          "scene_revision": {
+            "description": "科学场景修订号。",
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "会话唯一标识。",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source_count": {
+            "description": "当前场景已加载三维来源数量。",
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "status": {
+            "const": "ready",
+            "description": "会话存活状态。",
+            "title": "Status",
+            "type": "string"
+          },
+          "ui_revision": {
+            "description": "工作台界面状态修订号。",
+            "title": "Ui Revision",
+            "type": "integer"
+          },
+          "view_count": {
+            "description": "当前场景已打开三维/折线视图数量。",
+            "title": "View Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "status",
+          "scene_revision",
+          "presentation_revision",
+          "ui_revision",
+          "source_count",
+          "view_count",
+          "last_active_seconds_ago"
+        ],
+        "title": "ActiveSessionItem",
+        "type": "object"
+      },
+      "ActiveSessionList": {
+        "description": "当前授权上下文下的存活会话列表。",
+        "properties": {
+          "items": {
+            "description": "按最近活跃时间倒序排列的存活会话摘要。",
+            "items": {
+              "$ref": "#/components/schemas/ActiveSessionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "ActiveSessionList",
+        "type": "object"
+      },
       "ApplyCommand": {
         "additionalProperties": false,
         "description": "应用完整科学场景配置（apply）",
@@ -93,6 +166,74 @@
           "spec"
         ],
         "title": "ApplyCommand",
+        "type": "object"
+      },
+      "BatchCommandRequest": {
+        "additionalProperties": false,
+        "description": "v2 强类型批处理事务请求：支持步骤别名引用、默认值合并、幂等重放与原子回滚。",
+        "properties": {
+          "atomicity": {
+            "default": "rollback",
+            "description": "失败策略：rollback 任一步失败整批回滚且修订号不变；best_effort 保留已完成步骤。",
+            "enum": [
+              "rollback",
+              "best_effort"
+            ],
+            "title": "Atomicity",
+            "type": "string"
+          },
+          "commands": {
+            "description": "有序步骤列表（1~50 步）；每步含 operation、可选 as 别名及对应命令参数，支持 $alias.source_id/id/view_id/asset_key 引用。",
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Commands",
+            "type": "array"
+          },
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "expected_scene_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选预期科学场景修订号；不匹配时返回 409 冲突。",
+            "title": "Expected Scene Revision"
+          },
+          "protocol_version": {
+            "const": 2,
+            "default": 2,
+            "description": "批处理仅支持 v2 协议，强制具备请求防重与修订校验能力。",
+            "title": "Protocol Version",
+            "type": "integer"
+          },
+          "request_id": {
+            "description": "调用方生成的稳定请求标识，重试时返回同一幂等结果。",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_id",
+          "request_id",
+          "commands"
+        ],
+        "title": "BatchCommandRequest",
         "type": "object"
       },
       "Body_upload_meshes_api_artifacts_post": {
@@ -1093,12 +1234,19 @@
             "type": "string"
           },
           "parameters": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "所属算法的参数映射，例如Slice的origin/normal、流线的种子与积分设置。",
-            "title": "Parameters",
-            "type": "object"
+            "title": "Parameters"
           },
           "type": {
             "description": "分析对象类型，例如slice切面、clip剖切、glyph矢量、streamline流线、isosurface等值面、contour等高线。",
@@ -1114,6 +1262,18 @@
             ],
             "title": "Type",
             "type": "string"
+          },
+          "use_defaults": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "为真时先基于输入数据集包围盒与物理量生成后端科学默认值，再合并显式传入的局部参数。",
+            "title": "Use Defaults"
           },
           "view": {
             "anyOf": [
@@ -1131,8 +1291,7 @@
         "required": [
           "operation",
           "input",
-          "type",
-          "parameters"
+          "type"
         ],
         "title": "ObjectCreateCommand",
         "type": "object"
@@ -1805,12 +1964,31 @@
             "type": "string"
           },
           "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "三维世界坐标；用于相机时表示相机位置，用于Probe时表示采样点。",
-            "items": {
-              "type": "number"
-            },
-            "title": "Position",
-            "type": "array"
+            "title": "Position"
+          },
+          "use_defaults": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "为真时先基于输入数据集包围盒与物理量生成后端科学默认值，再合并显式传入的局部参数。",
+            "title": "Use Defaults"
           },
           "view": {
             "anyOf": [
@@ -1842,8 +2020,7 @@
         },
         "required": [
           "operation",
-          "input",
-          "position"
+          "input"
         ],
         "title": "ProbeCreateCommand",
         "type": "object"
@@ -3067,6 +3244,89 @@
         "title": "SessionQuery",
         "type": "object"
       },
+      "SessionRenderRequest": {
+        "additionalProperties": false,
+        "description": "会话级无头实时抓帧请求，直接复用内存 VTK 场景，不落库且不修改会话状态。",
+        "properties": {
+          "camera": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Camera"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选临时相机姿态覆盖；抓帧结束后自动恢复原相机。"
+          },
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "+x",
+                  "-x",
+                  "+y",
+                  "-y",
+                  "+z",
+                  "-z",
+                  "iso"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选临时标准视角覆盖；抓帧结束后自动恢复原相机。",
+            "title": "Direction"
+          },
+          "height": {
+            "default": 720,
+            "description": "输出 PNG 高度（像素）。",
+            "maximum": 8192.0,
+            "minimum": 64.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "transparent": {
+            "default": false,
+            "description": "是否导出透明背景（RGBA）。",
+            "title": "Transparent",
+            "type": "boolean"
+          },
+          "view_id": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标三维视图编号；省略时渲染整个多视口画布。",
+            "title": "View Id"
+          },
+          "width": {
+            "default": 1280,
+            "description": "输出 PNG 宽度（像素）。",
+            "maximum": 8192.0,
+            "minimum": 64.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "context_id"
+        ],
+        "title": "SessionRenderRequest",
+        "type": "object"
+      },
       "SnapshotCommand": {
         "additionalProperties": false,
         "description": "读取场景快照（snapshot）",
@@ -3256,6 +3516,18 @@
             "description": "当前状态，具体可选值见枚举。",
             "title": "Status",
             "type": "string"
+          },
+          "ui_revision": {
+            "default": 0,
+            "description": "工作台界面状态（布局与非三维数据窗口）独立修订号，不触发三维渲染重绘。",
+            "title": "Ui Revision",
+            "type": "integer"
+          },
+          "workspace_ui": {
+            "additionalProperties": true,
+            "description": "工作台布局与非三维数据窗口同步状态，与科学场景独立。",
+            "title": "Workspace Ui",
+            "type": "object"
           }
         },
         "required": [
@@ -3759,6 +4031,285 @@
           "visible"
         ],
         "title": "VisibilityCommand",
+        "type": "object"
+      },
+      "WorkspaceDataAsset": {
+        "additionalProperties": true,
+        "description": "工作台左侧登记的非三维数据资产条目，用于前后端界面同步。",
+        "properties": {
+          "display_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "右侧属性展示的完整路径或 OSS 键。",
+            "title": "Display Path"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "原始文件名（用于类型推导与简短标题）。",
+            "title": "File Name"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所属作业标识（作业产物可选）。",
+            "title": "Job Id"
+          },
+          "key": {
+            "description": "数据资产唯一键，通常为 root_id:path 或 result:node_id。",
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "description": "数据资产展示名称。",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "授权根内的相对路径或资产标识。",
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "分析结果表描述（探针或线段提取可选）。",
+            "title": "Result"
+          },
+          "root_id": {
+            "default": "",
+            "description": "授权目录根标识（如 _uploads、_examples 或作业根）。",
+            "title": "Root Id",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "所属版本标识（作业产物可选）。",
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "path"
+        ],
+        "title": "WorkspaceDataAsset",
+        "type": "object"
+      },
+      "WorkspaceDataWindow": {
+        "additionalProperties": true,
+        "description": "工作台舞台上打开的非三维数据窗口描述。",
+        "properties": {
+          "assets": {
+            "description": "当前窗口展示的数据资产键列表。",
+            "items": {
+              "type": "string"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "key": {
+            "description": "数据窗口唯一键。",
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "mode": {
+            "description": "数据视图展示模式。",
+            "enum": [
+              "table",
+              "text",
+              "chart",
+              "tensor"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "view_state": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选视图内部状态（如折线 X/Y 列、张量轴切片配置）。",
+            "title": "View State"
+          }
+        },
+        "required": [
+          "key",
+          "mode"
+        ],
+        "title": "WorkspaceDataWindow",
+        "type": "object"
+      },
+      "WorkspaceUiState": {
+        "additionalProperties": true,
+        "description": "工作台布局与非三维数据窗口状态，与三维科学场景和渲染修订相互独立。",
+        "properties": {
+          "active_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前焦点窗口标识（如 view:0 或 data:data-1）。",
+            "title": "Active Target"
+          },
+          "data_assets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkspaceDataAsset"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "已登记的非三维数据资产列表。",
+            "title": "Data Assets"
+          },
+          "data_windows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkspaceDataWindow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "已打开的非三维数据窗口列表。",
+            "title": "Data Windows"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "enum": [
+                  "single",
+                  "columns",
+                  "rows",
+                  "focus"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "舞台排列模式。",
+            "title": "Layout"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近一次更新该状态的客户端标识，用于前端回音过滤。",
+            "title": "Updated By"
+          }
+        },
+        "title": "WorkspaceUiState",
+        "type": "object"
+      },
+      "WorkspaceUiUpdateRequest": {
+        "additionalProperties": false,
+        "description": "独立更新工作台布局与非三维数据窗口状态，不触发三维渲染重绘。",
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "发起方客户端标识；原样写入 updated_by 以便发起方过滤回音。",
+            "title": "Client Id"
+          },
+          "context_id": {
+            "description": "可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。",
+            "title": "Context Id",
+            "type": "string"
+          },
+          "expected_ui_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选预期界面修订号；不匹配时返回 409 冲突。",
+            "title": "Expected Ui Revision"
+          },
+          "workspace_ui": {
+            "$ref": "#/components/schemas/WorkspaceUiState",
+            "description": "需要合并更新的工作台界面状态片段。"
+          }
+        },
+        "required": [
+          "context_id",
+          "workspace_ui"
+        ],
+        "title": "WorkspaceUiUpdateRequest",
         "type": "object"
       }
     }
@@ -4328,6 +4879,49 @@
       }
     },
     "/api/phys/sessions": {
+      "get": {
+        "description": "按上下文列出存活物理场会话摘要，供外部接入用户当前工作区。",
+        "operationId": "list_sessions_api_phys_sessions_get",
+        "parameters": [
+          {
+            "description": "可信上下文标识。由启动配置或受控登记取得；仅列出该上下文下的存活会话。",
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "description": "可信上下文标识。由启动配置或受控登记取得；仅列出该上下文下的存活会话。",
+              "title": "Context Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveSessionList"
+                }
+              }
+            },
+            "description": "按最近活跃时间返回当前上下文存活会话摘要（不含渲染连接密钥）。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出当前上下文的存活工作区",
+        "tags": [
+          "物理场会话"
+        ]
+      },
       "post": {
         "description": "建立独立工作区，可显式提供配置或使用受控来源。",
         "operationId": "create_session_api_phys_sessions_post",
@@ -4535,6 +5129,60 @@
           }
         },
         "summary": "执行统一业务命令",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/commands/batch": {
+      "post": {
+        "description": "在单次事务中编排文件加载、三维对象构建与工作台界面更新，修订号按批合并递增。",
+        "operationId": "batch_commands_api_phys_sessions__identity__commands_batch_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCommandRequest",
+                "description": "v2 批处理请求：包含 request_id、atomicity 与有序命令列表。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "单次事务顺序执行多步声明式命令，支持受控加载、别名引用、默认值合并、幂等重放与原子回滚。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "执行批处理事务命令",
         "tags": [
           "物理场会话"
         ]
@@ -4868,6 +5516,61 @@
         ]
       }
     },
+    "/api/phys/sessions/{identity}/render": {
+      "post": {
+        "description": "只读无头抓帧接口，用于快速获取后端实时渲染画面，临时相机覆盖后自动恢复。",
+        "operationId": "render_session_image_api_phys_sessions__identity__render_post",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRenderRequest",
+                "description": "抓帧参数：支持指定单视口、分辨率、透明背景及临时视角覆盖。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/png": {}
+            },
+            "description": "PNG 二进制图像；响应头携带 X-VIS-Scene-Revision、X-VIS-Presentation-Revision 与 X-VIS-Ui-Revision。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "实时抓帧导出当前会话画面",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
     "/api/phys/sessions/{identity}/render-connections": {
       "post": {
         "description": "只对验证过的上下文、会话和业务视图发连接资料。",
@@ -4975,6 +5678,60 @@
           }
         },
         "summary": "加载已上传网格",
+        "tags": [
+          "物理场会话"
+        ]
+      }
+    },
+    "/api/phys/sessions/{identity}/workspace-ui": {
+      "put": {
+        "description": "独立界面状态同步通道，与三维渲染同步链物理隔离。",
+        "operationId": "update_workspace_ui_api_phys_sessions__identity__workspace_ui_put",
+        "parameters": [
+          {
+            "description": "工作区会话标识，创建工作区时返回。",
+            "in": "path",
+            "name": "identity",
+            "required": true,
+            "schema": {
+              "description": "工作区会话标识，创建工作区时返回。",
+              "title": "Identity",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceUiUpdateRequest",
+                "description": "工作台布局、焦点窗口与非三维数据窗口同步载荷。"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "合并更新 workspace_ui 并仅递增 ui_revision，不改变三维场景修订也不触发三维重绘。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "同步工作台布局与非三维数据窗口状态",
         "tags": [
           "物理场会话"
         ]

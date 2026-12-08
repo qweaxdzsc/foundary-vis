@@ -27,7 +27,10 @@ class SessionCommand(StrictModel):
             raise ValueError('v2_request_id_required')
         if self.protocol_version == 1 and (self.request_id is not None or self.expected_scene_revision is not None):
             raise ValueError('revision_requires_protocol_v2')
-        if self.command.get('operation') in {'append_sources', 'session_command', 'render_connection'}:
+        if self.command.get('operation') in {
+            'append_sources', 'session_command', 'render_connection',
+            'session_batch', 'batch_preflight', 'render_image', 'workspace_ui_update',
+        }:
             raise ValueError('trusted_internal_operation')
         return self
 
@@ -86,9 +89,11 @@ class SessionState(BaseModel):
     snapshot: dict = Field(description='权威科学场景快照，包含配置、数据画像和提取结果。')
     scene_revision: int = Field(description='科学场景修订号；相机实时帧和临时预览不逐帧增加此值。')
     presentation_revision: int = Field(description='瞬态呈现状态修订号，与科学场景独立。')
+    ui_revision: int = Field(default=0, description='工作台界面状态（布局与非三维数据窗口）独立修订号，不触发三维渲染重绘。')
     event_seq: int = Field(description='事件序号；发现缺口后读取权威快照恢复。')
     status: Literal['ready'] = Field(description='当前状态，具体可选值见枚举。')
     presentation: dict = Field(description='临时呈现状态，不替代已保存的科学配置。')
+    workspace_ui: dict = Field(default_factory=dict, description='工作台布局与非三维数据窗口同步状态，与科学场景独立。')
 
 # 科学配置允许显式的扩展参数映射，核心结构只在后端定义并生成给前端。
 from typing import Annotated, Union
@@ -248,18 +253,19 @@ _COMMON = {
     'display': (dict[str, JsonValue], ...), 'visible': (bool, ...), 'label': (bool, ...), 'cascade': (bool, ...),
     'origin': (list[float], ...), 'normal': (list[float], ...), 'bounds': (list[float], ...),
     'start': (PickRay, ...), 'end': (PickRay, ...), 'handle': (str, ...),
+    'use_defaults': (bool, ...),
 }
 _OPERATIONS = {
     'apply': ({'spec': (SceneSpec, ...)}, []),
     'snapshot': ({}, []),
-    'object_create': ({'input': _COMMON['input'], 'type': (Literal['surface','slice','clip','glyph','streamline','isosurface','contour','plot_over_line'], ...), 'parameters': _COMMON['parameters']}, ['id','name','view','display','chart']),
+    'object_create': ({'input': _COMMON['input'], 'type': (Literal['surface','slice','clip','glyph','streamline','isosurface','contour','plot_over_line'], ...)}, ['parameters','use_defaults','id','name','view','display','chart']),
     'object_update': ({'id': _COMMON['id'], 'parameters': _COMMON['parameters']}, ['view','display','chart']),
     'object_rename': ({'id': _COMMON['id'], 'name': _COMMON['name']}, []),
     'object_copy': ({'id': _COMMON['id']}, []),
     'delete_preview': ({'id': _COMMON['id']}, []),
     'object_delete': ({'id': _COMMON['id']}, ['cascade']),
     'source_remove': ({'id': _COMMON['id']}, ['cascade']),
-    'probe_create': ({'input': _COMMON['input'], 'position': _COMMON['position']}, ['id','name','fields','views','view']),
+    'probe_create': ({'input': _COMMON['input']}, ['position','use_defaults','id','name','fields','views','view']),
     'probe_update': ({'id': _COMMON['id']}, ['position','fields','views']),
     'probe_visibility': ({'id': _COMMON['id'], 'view': _COMMON['view']}, ['visible','label']),
     'display': ({'id': _COMMON['id'], 'view': _COMMON['view']}, ['field','color','style','helpers','visible']),
@@ -326,7 +332,8 @@ _FIELD_DESCRIPTIONS = {'name': '对象或文件的显示名称。',
  'direction': '相机标准方向、窗口分割方向或播放方向，取值见当前操作枚举。',
  'view_type': '新窗口类型：render三维渲染，line_chart折线图。',
  'settings': '目标视图或瞬态呈现的设置映射。',
- 'action': '播放动作：play播放、pause暂停、stop停止、step单步。'}
+ 'action': '播放动作：play播放、pause暂停、stop停止、step单步。',
+ 'use_defaults': '为真时先基于输入数据集包围盒与物理量生成后端科学默认值，再合并显式传入的局部参数。'}
 _OPERATION_NAMES = {'apply': '应用完整科学场景配置',
  'snapshot': '读取场景快照',
  'object_create': '创建分析对象',
@@ -371,7 +378,161 @@ for _operation, (_required, _optional) in _OPERATIONS.items():
     _model = create_model(_name, __base__=StrictModel, __doc__=_OPERATION_NAMES[_operation] + '（' + _operation + '）', **_fields)
     globals()[_name] = _model
     COMMAND_MODELS.append(_model)
+COMMAND_MODEL_BY_OP = {
+    op: globals()[''.join(part.title() for part in op.split('_')) + 'Command']
+    for op in _OPERATIONS
+}
 Command = Annotated[Union[tuple(COMMAND_MODELS)], Field(discriminator='operation')]
+
+
+class WorkspaceDataAsset(PublicModel):
+    """工作台左侧登记的非三维数据资产条目，用于前后端界面同步。"""
+    key: str = Field(min_length=1, description='数据资产唯一键，通常为 root_id:path 或 result:node_id。')
+    name: str = Field(min_length=1, description='数据资产展示名称。')
+    file_name: str | None = Field(default=None, description='原始文件名（用于类型推导与简短标题）。')
+    display_path: str | None = Field(default=None, description='右侧属性展示的完整路径或 OSS 键。')
+    version_id: str | None = Field(default=None, description='所属版本标识（作业产物可选）。')
+    job_id: str | None = Field(default=None, description='所属作业标识（作业产物可选）。')
+    root_id: str = Field(default='', description='授权目录根标识（如 _uploads、_examples 或作业根）。')
+    path: str = Field(min_length=1, description='授权根内的相对路径或资产标识。')
+    result: dict[str, JsonValue] | None = Field(default=None, description='分析结果表描述（探针或线段提取可选）。')
+
+
+class WorkspaceDataWindow(PublicModel):
+    """工作台舞台上打开的非三维数据窗口描述。"""
+    key: str = Field(min_length=1, description='数据窗口唯一键。')
+    mode: Literal['table', 'text', 'chart', 'tensor'] = Field(description='数据视图展示模式。')
+    assets: list[str] = Field(default_factory=list, description='当前窗口展示的数据资产键列表。')
+    view_state: dict[str, JsonValue] | None = Field(default=None, description='可选视图内部状态（如折线 X/Y 列、张量轴切片配置）。')
+
+
+class WorkspaceUiState(PublicModel):
+    """工作台布局与非三维数据窗口状态，与三维科学场景和渲染修订相互独立。"""
+    layout: Literal['single', 'columns', 'rows', 'focus'] | None = Field(default=None, description='舞台排列模式。')
+    active_target: str | None = Field(default=None, description='当前焦点窗口标识（如 view:0 或 data:data-1）。')
+    data_assets: list[WorkspaceDataAsset] | None = Field(default=None, description='已登记的非三维数据资产列表。')
+    data_windows: list[WorkspaceDataWindow] | None = Field(default=None, description='已打开的非三维数据窗口列表。')
+    updated_by: str | None = Field(default=None, description='最近一次更新该状态的客户端标识，用于前端回音过滤。')
+
+
+class WorkspaceUiUpdateRequest(StrictModel):
+    """独立更新工作台布局与非三维数据窗口状态，不触发三维渲染重绘。"""
+    context_id: str = Field(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')
+    client_id: str | None = Field(default=None, max_length=128, description='发起方客户端标识；原样写入 updated_by 以便发起方过滤回音。')
+    expected_ui_revision: int | None = Field(default=None, ge=0, description='可选预期界面修订号；不匹配时返回 409 冲突。')
+    workspace_ui: WorkspaceUiState = Field(description='需要合并更新的工作台界面状态片段。')
+
+
+class SessionRenderRequest(StrictModel):
+    """会话级无头实时抓帧请求，直接复用内存 VTK 场景，不落库且不修改会话状态。"""
+    context_id: str = Field(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')
+    view_id: int | None = Field(default=None, ge=0, strict=True, description='目标三维视图编号；省略时渲染整个多视口画布。')
+    width: int = Field(default=1280, ge=64, le=8192, description='输出 PNG 宽度（像素）。')
+    height: int = Field(default=720, ge=64, le=8192, description='输出 PNG 高度（像素）。')
+    transparent: bool = Field(default=False, description='是否导出透明背景（RGBA）。')
+    camera: Camera | None = Field(default=None, description='可选临时相机姿态覆盖；抓帧结束后自动恢复原相机。')
+    direction: Literal['+x', '-x', '+y', '-y', '+z', '-z', 'iso'] | None = Field(default=None, description='可选临时标准视角覆盖；抓帧结束后自动恢复原相机。')
+
+
+class ActiveSessionItem(BaseModel):
+    """当前授权上下文下的单个存活物理场会话摘要（不含渲染连接密钥）。"""
+    session_id: str = Field(description='会话唯一标识。')
+    status: Literal['ready'] = Field(description='会话存活状态。')
+    scene_revision: int = Field(description='科学场景修订号。')
+    presentation_revision: int = Field(description='瞬态呈现修订号。')
+    ui_revision: int = Field(description='工作台界面状态修订号。')
+    source_count: int = Field(description='当前场景已加载三维来源数量。')
+    view_count: int = Field(description='当前场景已打开三维/折线视图数量。')
+    last_active_seconds_ago: float = Field(description='距离最近一次心跳或操作经过的秒数。')
+
+
+class ActiveSessionList(BaseModel):
+    """当前授权上下文下的存活会话列表。"""
+    items: list[ActiveSessionItem] = Field(default_factory=list, description='按最近活跃时间倒序排列的存活会话摘要。')
+
+
+# 批处理扩展的声明式加载与界面命令（与既有强类型三维命令共享同一批处理入口）。
+class BatchOpenFileCommand(StrictModel):
+    """在批处理中按授权目录根与相对路径打开服务器文件（支持网格与数据文件）。"""
+    operation: Literal['open_file']
+    root_id: str = Field(description='授权目录根标识，留空取首个可用根。')
+    path: str = Field(min_length=1, description='授权根内的相对路径。')
+    block: int | None = Field(default=None, ge=0, strict=True, description='复合网格块号（可选）。')
+
+
+class BatchOpenSourceCommand(StrictModel):
+    """在批处理中加载当前用户已上传的资产（网格追加到三维场景，数据文件登记到工作台）。"""
+    operation: Literal['open_source']
+    asset_id: str = Field(min_length=1, description='已上传资产标识。')
+    member: str = Field(default='', description='可选资产内成员路径。')
+
+
+class BatchOpenExampleCommand(StrictModel):
+    """在批处理中导入指定内置案例。"""
+    operation: Literal['open_example']
+    example_id: str = Field(min_length=1, description='内置案例标识。')
+
+
+class BatchImportJobResultsCommand(StrictModel):
+    """在批处理中按作业产物标识批量导入受控作业结果。"""
+    operation: Literal['import_job_results']
+    artifact_ids: list[str] = Field(min_length=1, description='从授权作业清单选择的产物标识列表。')
+
+
+class BatchWorkspaceUiUpdateCommand(StrictModel):
+    """在批处理中更新工作台布局与非三维数据窗口配置。"""
+    operation: Literal['workspace_ui_update']
+    client_id: str | None = Field(default=None, max_length=128, description='可选发起方标识，供前端回音过滤。')
+    workspace_ui: WorkspaceUiState = Field(description='待合并更新的工作台界面状态。')
+
+
+BATCH_EXTRA_MODELS = {
+    'open_file': BatchOpenFileCommand,
+    'open_source': BatchOpenSourceCommand,
+    'open_example': BatchOpenExampleCommand,
+    'import_job_results': BatchImportJobResultsCommand,
+    'workspace_ui_update': BatchWorkspaceUiUpdateCommand,
+}
+
+# 批处理严格白名单：仅允许确定性、可重放的声明式命令，排除实时手势与交互预览命令。
+BATCH_SCENE_OPERATIONS = frozenset({
+    'apply', 'object_create', 'object_update', 'object_rename', 'object_copy',
+    'object_delete', 'source_remove', 'probe_create', 'probe_update', 'probe_visibility',
+    'display', 'camera', 'view_create', 'view_close', 'view_layout', 'view_update',
+    'link_views', 'time', 'chart_update',
+})
+BATCH_ALLOWED_OPERATIONS = BATCH_SCENE_OPERATIONS | frozenset(BATCH_EXTRA_MODELS)
+BATCH_LOAD_OPERATIONS = frozenset({'open_file', 'open_source', 'open_example', 'import_job_results'})
+
+
+class BatchCommandRequest(StrictModel):
+    """v2 强类型批处理事务请求：支持步骤别名引用、默认值合并、幂等重放与原子回滚。"""
+    context_id: str = Field(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')
+    protocol_version: Literal[2] = Field(default=2, description='批处理仅支持 v2 协议，强制具备请求防重与修订校验能力。')
+    request_id: str = Field(min_length=1, max_length=128, description='调用方生成的稳定请求标识，重试时返回同一幂等结果。')
+    expected_scene_revision: int | None = Field(default=None, ge=0, description='可选预期科学场景修订号；不匹配时返回 409 冲突。')
+    atomicity: Literal['rollback', 'best_effort'] = Field(default='rollback', description='失败策略：rollback 任一步失败整批回滚且修订号不变；best_effort 保留已完成步骤。')
+    commands: list[dict[str, JsonValue]] = Field(min_length=1, max_length=50, description='有序步骤列表（1~50 步）；每步含 operation、可选 as 别名及对应命令参数，支持 $alias.source_id/id/view_id/asset_key 引用。')
+
+    @model_validator(mode='after')
+    def validate_steps(self):
+        """在入队前拦截非法操作名、禁止的交互命令与重复别名。"""
+        import re
+        seen_aliases: set[str] = set()
+        for idx, step in enumerate(self.commands):
+            if not isinstance(step, dict):
+                raise ValueError(f'batch_step_invalid:{idx}')
+            op = step.get('operation')
+            if not isinstance(op, str) or op not in BATCH_ALLOWED_OPERATIONS:
+                raise ValueError(f'batch_operation_not_allowed:{op}')
+            alias = step.get('as')
+            if alias is not None:
+                if not isinstance(alias, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,63}', alias):
+                    raise ValueError(f'batch_invalid_alias:{alias}')
+                if alias in seen_aliases:
+                    raise ValueError(f'batch_duplicate_alias:{alias}')
+                seen_aliases.add(alias)
+        return self
 
 
 class Version2SessionCommand(StrictModel):

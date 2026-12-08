@@ -39,11 +39,17 @@ CLI的 `--ssl-certfile` / `--ssl-keyfile`（或 `AI4E_VIS_SSL_CERTFILE` / `AI4E_
 唯一传输模型为 `server/src/ai4e_viz/modules/visPhysField/contracts.py`；HTTP快照由 `scripts/contract-check.py` 生成至 [openapi.json](../../contracts/openapi.json)，渲染能力来自同一后端装配生成至 [rendering.json](../../contracts/rendering.json)。修改后执行 `--write` 并生成前端类型；检查使用 `--check`，检查不会覆盖文件。生成文件不能代替真实协议测试。
 
 - `GET /api/capabilities`：业务、渲染模式、视口上限及导出限制。
-- `GET /api/phys/sessions/{identity}?context_id=…`：权威科学快照、scene_revision、presentation_revision、event_seq。
-- `POST /api/phys/sessions/{identity}/commands`：v2包裹 `context_id`、`protocol_version:2`、`request_id`、可选 `expected_scene_revision` 和判别联合 `command`；同身份同请求防重，不同请求或旧修订冲突明确失败。v1载荷保持独立兼容，不能伪装v2防重。
+- `GET /api/phys/sessions/{identity}?context_id=…`：权威科学快照、`scene_revision`、`presentation_revision`、`ui_revision`、`event_seq` 与 `workspace_ui`。
+- `GET /api/phys/sessions?context_id=…`：按最近活跃时间列出当前授权上下文下存活的物理场会话摘要（不含渲染连接密钥 `secret`），供外部接入用户正在查看的同一会话。
+- `POST /api/phys/sessions/{identity}/commands`：v2包裹 `context_id`、`protocol_version:2`、`request_id`、可选 `expected_scene_revision` 和判别联合 `command`；同身份同请求防重，不同请求或旧修订冲突明确失败。`object_create` 与 `probe_create` 支持可选 `use_defaults: true` 自动合并后端默认科学参数；v1载荷保持独立兼容，不能伪装v2防重。
+- `POST /api/phys/sessions/{identity}/commands/batch`：v2强类型批处理事务入口，支持 1~50 步有序声明式命令（含受控加载 `open_file` / `open_source` / `open_example` / `import_job_results`、既有确定性三维命令及 `workspace_ui_update`，拒绝 `preview_update`/`plane_drag` 等实时手势命令）。支持步骤别名 `as` 与 4 类白名单引用（`$alias.source_id` / `id` / `view_id` / `asset_key` 及 `[N]` 下标）、`use_defaults`、`request_id` 幂等重放、`expected_scene_revision` 乐观锁以及 `atomicity: "rollback" | "best_effort"`（默认 `rollback` 全量回滚且修订号不变）。整批成功后每种修订最多递增 1 次；失败返回 `failed_index`、`operation`、`error` 及可选 `available_fields`/`defaults` 诊断提示。
+- `POST /api/phys/sessions/{identity}/render`：只读无头实时抓帧，直接复用活跃会话内存 VTK 场景返回 `image/png` 二进制响应，并在响应头携带 `X-VIS-Scene-Revision`、`X-VIS-Presentation-Revision`、`X-VIS-Ui-Revision`。支持 `view_id`、`width`/`height`（64~8192）、`transparent` 及临时 `camera`/`direction` 覆盖（抓帧结束后在 `finally` 自动复原）；不落库、不递增任何修订号。
+- `PUT /api/phys/sessions/{identity}/workspace-ui`：独立同步工作台舞台布局（`layout`）、当前焦点（`active_target`）与非三维数据资产/窗口（`data_assets`/`data_windows`），支持可选 `client_id` 回音过滤与 `expected_ui_revision` 乐观锁（冲突返回 409）。仅递增 `ui_revision` 与 `event_seq`，与三维渲染同步链（`scene_revision`/`presentation_revision`）物理隔离，不触发后端三维重算或前端 WebGL 重绘。
 - `POST …/queries`：`context_id`与受限`query`，提供默认值、字段、拾取、Probe、线段和图表查询。瞬态提取/查询不改正式科学配置。temporal保持原rows，并附同一组有效数值生成的chart.headers/body，缺帧保留缺失，不填0。
-- `WS …/events?context_id=…`：仅发送变化计数；断线或缺口通过权威快照恢复，不作为持久消息账本。
+- `WS …/events?context_id=…`：仅发送变化计数（含 `ui_revision` 变更通知）；由会话变更即时唤醒并保留 1s 播放兜底，断线或缺口通过权威快照恢复，不作为持久消息账本。
 - `POST …/render-connections`：`context_id`、数值`view_id`、`mode:local|remote`；只返回本会话受控WS地址、有效渲染窗口身份及短作用域连接凭据。Local同步几何、Remote消费图像；二者共用科学场景与相机。
+
+前端工作台根容器 `.vis-workbench` 额外暴露纯观测渲染就绪栅栏属性：`data-scene-revision`、`data-rendered-scene-revision`、`data-ui-revision`、`data-rendered-ui-revision` 与 `data-render-busy`（`"true"` / `"false"`），供外部页面截图工具在 `local` / `remote` 渲染模式及非三维数据视图加载完成后精确等待，避免截到未完成同步的旧帧。外部修改触发 `scene_revision` 变更时，工作台自动清理已被外部删除对象的失效草稿，对仍存在对象的未应用草稿予以保留并给出温和提示，不静默覆盖用户输入。
 
 v2错误保留request_id和服务端实际HTTP状态；验证失败422、上下文错误403、资源缺失404、修订冲突409。浏览器不能自动重放有副作用的请求。事件、业务命令与渲染协议使用独立连接，业务操作只能经过统一业务门面。
 

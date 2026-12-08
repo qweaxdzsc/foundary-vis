@@ -113,9 +113,12 @@ function Histogram({edges,counts,range}:{edges:number[];counts:number[];range:[n
  return <svg className="vis-tensor-hist" viewBox={`0 0 ${counts.length} 40`} preserveAspectRatio="none" role="img" aria-label="全局直方图">{counts.map((n,i)=><rect key={i} x={i+.1} width={.8} y={40-n/peak*40} height={n/peak*40} data-out={edges[i+1]<range[0]||edges[i]>range[1]||undefined}/>)}</svg>;
 }
 
-export function TensorView({client,source}:{client:VisClient;source:{root_id:string;path:string;name:string}}){
+export function TensorView({client,source,onLoadingChange}:{client:VisClient;source:{root_id:string;path:string;name:string};onLoadingChange?:(loading:boolean)=>void}){
  const [member,setMember]=useState(''),[mapping,setMapping]=useState<Mapping|null>(null),[display,setDisplay]=useState<TensorDisplay>('heatmap');
- const [data,setData]=useState<TensorSlice|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+ const [data,setData]=useState<TensorSlice|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+ const loadingCb=useRef(onLoadingChange);loadingCb.current=onLoadingChange;
+ useEffect(()=>{loadingCb.current?.(loading);},[loading,source.root_id,source.path]);
+ useEffect(()=>()=>{loadingCb.current?.(false);},[]);
  const [map,setMap]=useState<Colormap>('viridis'),[rangeMode,setRangeMode]=useState<Range>('slice'),[custom,setCustom]=useState<[number,number]>([0,1]),[playing,setPlaying]=useState<number|null>(null);
  const shape=data?.shape||[];
 

@@ -2,12 +2,13 @@
 
 全部二级业务共用此Router，由 ``server.api`` 统一注册，禁止二级模块重复建立路由。
 """
+from contextlib import suppress
 from typing import Annotated
 from fastapi import Path, Query, Body
 
 import asyncio
 from starlette.websockets import WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,7 +36,35 @@ from fastapi import Request, WebSocket
 from ai4e_viz.infrastructure.web.proxy import http_proxy, websocket_proxy
 
 from . import default_spec
-from .contracts import SessionCommand, SessionQuery, RenderConnectionRequest, RenderConnection, SessionState, Version2SessionCommand, TypedSessionState
+from .contracts import (
+    ActiveSessionList,
+    BatchCommandRequest,
+    RenderConnection,
+    RenderConnectionRequest,
+    SessionCommand,
+    SessionQuery,
+    SessionRenderRequest,
+    SessionState,
+    TypedSessionState,
+    Version2SessionCommand,
+    WorkspaceUiUpdateRequest,
+)
+
+
+@router.get(
+    "/api/phys/sessions",
+    response_model=ActiveSessionList,
+    summary='列出当前上下文的存活工作区',
+    response_description='按最近活跃时间返回当前上下文存活会话摘要（不含渲染连接密钥）。',
+)
+def list_sessions(
+    request: Request,
+    context_id: Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；仅列出该上下文下的存活会话。')],
+):
+    """按上下文列出存活物理场会话摘要，供外部接入用户当前工作区。"""
+    runtime = request.app.state.runtime
+    runtime.context(context_id)
+    return {'items': runtime.sessions.list_for_context(context_id)}
 
 
 @router.post("/api/phys/sessions", summary='创建可视化工作区', response_description='返回工作区标识、连接资料和初始快照；没有spec时为空场景。')
@@ -71,6 +100,100 @@ def command(identity: Annotated[str, Path(description='工作区会话标识，�
         status = 403 if isinstance(exc, PermissionError) or code == 'phys_session_context_mismatch' else 404 if isinstance(exc, (KeyError, FileNotFoundError)) else 409 if 'conflict' in code else 422
         return JSONResponse({'protocol_version': 2, 'request_id': body.request_id,
                              'error': {'code': code, 'message': code}}, status_code=status)
+
+
+@router.post(
+    "/api/phys/sessions/{identity}/commands/batch",
+    summary='执行批处理事务命令',
+    response_description='单次事务顺序执行多步声明式命令，支持受控加载、别名引用、默认值合并、幂等重放与原子回滚。',
+)
+def batch_commands(
+    identity: Annotated[str, Path(description='工作区会话标识，创建工作区时返回。')],
+    request: Request,
+    body: Annotated[BatchCommandRequest, Body(description='v2 批处理请求：包含 request_id、atomicity 与有序命令列表。')],
+):
+    """在单次事务中编排文件加载、三维对象构建与工作台界面更新，修订号按批合并递增。"""
+    from .application import _batch_error_status, execute_batch_commands
+
+    try:
+        result = execute_batch_commands(request.app.state.runtime, identity, body)
+    except (ValueError, KeyError, FileNotFoundError, PermissionError) as exc:
+        code, message, status = _batch_error_status(exc)
+        return JSONResponse(
+            {
+                'protocol_version': 2,
+                'request_id': body.request_id,
+                'atomicity': body.atomicity,
+                'rolled_back': True,
+                'error': {'code': code, 'message': message},
+            },
+            status_code=status,
+        )
+    if result.get('batch_error'):
+        status = int(result.pop('http_status', 422))
+        return JSONResponse(result, status_code=status)
+    return result
+
+
+@router.post(
+    "/api/phys/sessions/{identity}/render",
+    summary='实时抓帧导出当前会话画面',
+    response_description='直接从活跃会话内存 VTK 场景渲染 PNG 二进制图像，不落库且不修改会话修订号。',
+    responses={
+        200: {
+            'content': {'image/png': {}},
+            'description': 'PNG 二进制图像；响应头携带 X-VIS-Scene-Revision、X-VIS-Presentation-Revision 与 X-VIS-Ui-Revision。',
+        }
+    },
+)
+def render_session_image(
+    identity: Annotated[str, Path(description='工作区会话标识，创建工作区时返回。')],
+    request: Request,
+    body: Annotated[SessionRenderRequest, Body(description='抓帧参数：支持指定单视口、分辨率、透明背景及临时视角覆盖。')],
+):
+    """只读无头抓帧接口，用于快速获取后端实时渲染画面，临时相机覆盖后自动恢复。"""
+    payload = {
+        'operation': 'render_image',
+        'view_id': body.view_id,
+        'width': body.width,
+        'height': body.height,
+        'transparent': body.transparent,
+        'camera': body.camera.model_dump(exclude_none=True) if body.camera is not None else None,
+        'direction': body.direction,
+    }
+    result = request.app.state.runtime.sessions.command(identity, body.context_id, payload)
+    headers = {
+        'X-VIS-Scene-Revision': str(result['scene_revision']),
+        'X-VIS-Presentation-Revision': str(result['presentation_revision']),
+        'X-VIS-Ui-Revision': str(result.get('ui_revision', 0)),
+        'Cache-Control': 'no-store',
+    }
+    return Response(content=result['png'], media_type='image/png', headers=headers)
+
+
+@router.put(
+    "/api/phys/sessions/{identity}/workspace-ui",
+    summary='同步工作台布局与非三维数据窗口状态',
+    response_description='合并更新 workspace_ui 并仅递增 ui_revision，不改变三维场景修订也不触发三维重绘。',
+)
+def update_workspace_ui(
+    identity: Annotated[str, Path(description='工作区会话标识，创建工作区时返回。')],
+    request: Request,
+    body: Annotated[WorkspaceUiUpdateRequest, Body(description='工作台布局、焦点窗口与非三维数据窗口同步载荷。')],
+):
+    """独立界面状态同步通道，与三维渲染同步链物理隔离。"""
+    payload = {
+        'operation': 'workspace_ui_update',
+        'client_id': body.client_id,
+        'expected_ui_revision': body.expected_ui_revision,
+        'workspace_ui': body.workspace_ui.model_dump(exclude_none=True),
+    }
+    try:
+        return request.app.state.runtime.sessions.command(identity, body.context_id, payload)
+    except ValueError as exc:
+        if str(exc) == 'ui_revision_conflict':
+            return JSONResponse({'error': {'code': 'ui_revision_conflict', 'message': 'ui_revision_conflict'}}, status_code=409)
+        raise
 
 
 @router.get('/api/capabilities', summary='查询业务与渲染能力', response_description='返回协议、分析工具、渲染模式、窗口及输出限制；不等于GPU健康检查。')
@@ -111,31 +234,56 @@ def render_connection(identity: Annotated[str, Path(description='工作区会话
 
 @router.websocket('/api/phys/sessions/{identity}/events')
 async def events(identity: str, websocket: WebSocket, context_id: str):
-    """事件只通知修订；断线或缺口后调用快照恢复，不冒充永久账本。"""
+    """事件只通知修订；由会话变更即时唤醒并保留 1s 兜底，断线或缺口后调用快照恢复。"""
     sessions = websocket.app.state.runtime.sessions
     try:
-        sessions.get(identity, context_id)
+        waiter = sessions.subscribe_events(identity, context_id)
     except (ValueError, KeyError):
         await websocket.close(code=1008)
         return
-    await websocket.accept()
-    previous = -1
+    _, wake = waiter
+    recv_task: asyncio.Task | None = None
     try:
+        await websocket.accept()
+        previous = -1
+        recv_task = asyncio.create_task(websocket.receive())
         while True:
+            # 先清空唤醒标志再读取 worker 状态，避免读取期间的并发变更遗漏。
+            wake.clear()
             state = await asyncio.to_thread(sessions.command, identity, context_id, {'operation': 'event_state'})
             if state['event_seq'] != previous:
-                await websocket.send_json({'type': 'state_changed', 'event_seq': state['event_seq'], 'scene_revision': state['scene_revision'], 'presentation_revision': state['presentation_revision']})
+                payload = {
+                    'type': 'state_changed',
+                    'event_seq': state['event_seq'],
+                    'scene_revision': state['scene_revision'],
+                    'presentation_revision': state['presentation_revision'],
+                }
+                if state.get('ui_revision', 0) > 0:
+                    payload['ui_revision'] = state['ui_revision']
+                await websocket.send_json(payload)
                 previous = state['event_seq']
-            try:
-                incoming = await asyncio.wait_for(websocket.receive(), timeout=.2)
+            if wake.is_set():
+                continue
+            wake_task = asyncio.create_task(wake.wait())
+            done, _ = await asyncio.wait({wake_task, recv_task}, timeout=1.0, return_when=asyncio.FIRST_COMPLETED)
+            if wake_task not in done:
+                wake_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await wake_task
+            if recv_task in done:
+                incoming = recv_task.result()
                 if incoming['type'] == 'websocket.disconnect':
                     return
-            except asyncio.TimeoutError:
-                pass
+                recv_task = asyncio.create_task(websocket.receive())
     except (WebSocketDisconnect, RuntimeError, ValueError, KeyError):
-        from contextlib import suppress
         with suppress(RuntimeError, WebSocketDisconnect):
             await websocket.close(code=1011)
+    finally:
+        sessions.unsubscribe_events(identity, waiter)
+        if recv_task is not None and not recv_task.done():
+            recv_task.cancel()
+            with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError):
+                await recv_task
 
 
 @router.delete("/api/phys/sessions/{identity}", summary='关闭可视化工作区', response_description='关闭会话并释放其工作进程和渲染资源。')

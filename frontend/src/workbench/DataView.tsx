@@ -1,5 +1,5 @@
 /** 数据视图：服务器上的 CSV/TXT/NPY/NPZ/PT 以表格、文本或折线查看。只读，按页取数，不进入三维场景。 */
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Boxes,ChartLine,ChevronLeft,ChevronRight,FileText,Table2} from 'lucide-react';
 import type {VisClient} from '../api/client';
 import type {DataPreview} from '../api/types';
@@ -43,14 +43,19 @@ export function columnLetter(index:number){let text='',n=index+1;while(n>0){cons
 const show=(value:unknown)=>value===null||value===undefined?'—':typeof value==='number'?formatNumber(value):String(value);
 const MODES:{value:DataMode;label:string;icon:typeof Table2}[]=[{value:'tensor',label:'张量',icon:Boxes},{value:'table',label:'表格',icon:Table2},{value:'text',label:'文本',icon:FileText},{value:'chart',label:'折线',icon:ChartLine}];
 
-export function DataView({client,source,onMode}:{client:VisClient;source:DataSource;onMode:(mode:DataMode)=>void}){
- const [member,setMember]=useState(''),[offset,setOffset]=useState(0),[page,setPage]=useState<DataPreview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+export function DataView({client,source,onMode,onLoadingChange}:{client:VisClient;source:DataSource;onMode:(mode:DataMode)=>void;onLoadingChange?:(loading:boolean)=>void}){
+ const [member,setMember]=useState(''),[offset,setOffset]=useState(0),[page,setPage]=useState<DataPreview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(()=>source.mode!=='tensor'),[chartLoading,setChartLoading]=useState(()=>source.mode==='chart'),[tensorLoading,setTensorLoading]=useState(()=>source.mode==='tensor');
  const [cell,setCell]=useState<[number,number]|null>(null),[chartPage,setChartPage]=useState<DataPreview|null>(null),[xChoice,setXColumn]=useState<number|null>(null),[yColumns,setYColumns]=useState<number[]|null>(null);
  const mode=source.mode;
+ const loadingCb=useRef(onLoadingChange);loadingCb.current=onLoadingChange;
+ const viewBusy=mode==='tensor'?tensorLoading:(loading||(mode==='chart'&&chartLoading));
+ /** 纯观测加载态汇报：不改变数据视图原有请求逻辑，仅供工作台就绪栅栏聚合。 */
+ useEffect(()=>{loadingCb.current?.(viewBusy);},[viewBusy,mode,source.root_id,source.path]);
+ useEffect(()=>()=>{loadingCb.current?.(false);},[]);
  /** 换文件、换成员或翻页都重新取这一页；迟到响应被丢弃。 */
- useEffect(()=>{if(mode==='tensor')return;const abort=new AbortController();setLoading(true);setError('');client.filePreview({root_id:source.root_id,path:source.path,member,offset,limit:PAGE},abort.signal).then(value=>{setPage(value);setLoading(false);}).catch(exc=>{if(!abort.signal.aborted){setError((exc as Error).message);setLoading(false);}});return()=>abort.abort();},[client,source.root_id,source.path,member,offset,mode==='tensor']);
+ useEffect(()=>{if(mode==='tensor'){setLoading(false);return;}const abort=new AbortController();setLoading(true);setError('');client.filePreview({root_id:source.root_id,path:source.path,member,offset,limit:PAGE},abort.signal).then(value=>{setPage(value);setLoading(false);}).catch(exc=>{if(!abort.signal.aborted){setError((exc as Error).message);setLoading(false);}});return()=>abort.abort();},[client,source.root_id,source.path,member,offset,mode==='tensor']);
  /** 折线需要更多行：单独取前 5000 行，不影响表格翻页。 */
- useEffect(()=>{if(mode!=='chart')return;const abort=new AbortController();client.filePreview({root_id:source.root_id,path:source.path,member,offset:0,limit:CHART_ROWS},abort.signal).then(setChartPage).catch(exc=>{if(!abort.signal.aborted)setError((exc as Error).message);});return()=>abort.abort();},[client,source.root_id,source.path,member,mode]);
+ useEffect(()=>{if(mode!=='chart'){setChartLoading(false);return;}const abort=new AbortController();setChartLoading(true);client.filePreview({root_id:source.root_id,path:source.path,member,offset:0,limit:CHART_ROWS},abort.signal).then(value=>{setChartPage(value);setChartLoading(false);}).catch(exc=>{if(!abort.signal.aborted){setError((exc as Error).message);setChartLoading(false);}});return()=>abort.abort();},[client,source.root_id,source.path,member,mode]);
  const columns=page?.columns||[],rows=page?.rows||[],total=page?.total_rows||0;
  const numericColumns=useMemo(()=>(chartPage?.columns||[]).map((_,i)=>i).filter(i=>(chartPage?.rows||[]).some(row=>typeof row[i]==='number')),[chartPage]);
  /** 默认 X：第一列严格递增的数值列（时间、迭代步），没有就用行号；默认 Y：其后两列数值。 */
@@ -70,7 +75,7 @@ export function DataView({client,source,onMode}:{client:VisClient;source:DataSou
    <span className="vis-topbar-spacer"/>
    {mode!=='tensor'&&<span className="vis-data-meta">{loading?'读取中…':page?`只读 · ${total.toLocaleString()} 行${page.shape?` · ${page.shape.join('×')} ${page.dtype}`:''}`:''}</span>}
   </div>
-  {mode==='tensor'?<TensorView client={client} source={source}/>:<>
+  {mode==='tensor'?<TensorView client={client} source={source} onLoadingChange={setTensorLoading}/>:<>
   {error&&<p role="alert" className="vis-data-error">{error}</p>}
   {mode==='table'&&<>
    <div className="vis-formula-bar"><span className="vis-cell-ref">{cell?`${columnLetter(cell[1])}${offset+cell[0]+1}`:'—'}</span><span className="vis-fx">fx</span><span className="vis-cell-value">{cell?String(selectedValue??''):''}</span></div>
@@ -96,9 +101,13 @@ export function DataView({client,source,onMode}:{client:VisClient;source:DataSou
 
 const OVERLAY_ROWS=5000;
 /** 多个文件叠加成一张折线：每个文件取自动 X（严格递增的数值列，没有就用行号）和一列 Y；不重采样，各自的点原样画出。 */
-export function OverlayChart({client,sources}:{client:VisClient;sources:DataAsset[]}){
+export function OverlayChart({client,sources,onLoadingChange}:{client:VisClient;sources:DataAsset[];onLoadingChange?:(loading:boolean)=>void}){
  const [pages,setPages]=useState<Record<string,DataPreview|string>>({}),[choices,setChoices]=useState<Record<string,number>>({});
  const keys=sources.map(item=>item.key).join('|');
+ const loadingCb=useRef(onLoadingChange);loadingCb.current=onLoadingChange;
+ const overlayBusy=sources.some(item=>!(item.key in pages));
+ useEffect(()=>{loadingCb.current?.(overlayBusy);},[overlayBusy,keys]);
+ useEffect(()=>()=>{loadingCb.current?.(false);},[]);
  useEffect(()=>{const abort=new AbortController();for(const item of sources)client.filePreview({root_id:item.root_id,path:item.path,offset:0,limit:OVERLAY_ROWS},abort.signal).then(value=>setPages(previous=>({...previous,[item.key]:value}))).catch(exc=>{if(!abort.signal.aborted)setPages(previous=>({...previous,[item.key]:(exc as Error).message}));});return()=>abort.abort();},[client,keys]);
  const series=sources.map(item=>{const page=pages[item.key];if(!page||typeof page==='string')return {item,page,numeric:[] as number[],x:-1,y:-1};const rows=page.rows||[];const numeric=(page.columns||[]).map((_,i)=>i).filter(i=>rows.some(row=>typeof row[i]==='number'));const x=numeric.find(i=>rows.length>1&&rows.every((row,r)=>typeof row[i]==='number'&&(r===0||(row[i] as number)>(rows[r-1][i] as number))))??-1;const y=choices[item.key]??numeric.find(i=>i!==x)??-1;return {item,page,numeric,x,y};});
  const data=useMemo(()=>{const ready=series.filter(entry=>entry.page&&typeof entry.page!=='string'&&entry.y>=0);const headers=['X',...ready.map(entry=>`${entry.item.name} · ${(entry.page as DataPreview).columns[entry.y]}`)];const body:(number|null)[][]=[];ready.forEach((entry,j)=>{(entry.page as DataPreview).rows.forEach((row,r)=>{const x=entry.x<0?r:row[entry.x],y=row[entry.y];if(typeof x!=='number'||typeof y!=='number')return;const line:(number|null)[]=new Array(ready.length+1).fill(null);line[0]=x;line[j+1]=y;body.push(line);});});body.sort((a,b)=>(a[0] as number)-(b[0] as number));return {headers,body};},[pages,choices,keys]);

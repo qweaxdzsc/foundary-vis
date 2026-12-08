@@ -5,11 +5,56 @@ from copy import deepcopy
 import hashlib
 import json
 import math
+import re
 import time
 
 
 QUERY_OPERATIONS = {'snapshot', 'object_defaults', 'field_info', 'scene_pick', 'chart_data', 'probe', 'temporal', 'entity', 'pick', 'delete_preview', 'plot_over_line'}
 PRESENTATION_OPERATIONS = {'camera', 'presentation_update', 'preview_update', 'preview_clear', 'plane_drag', 'visibility', 'playback'}
+_ALIAS_REF_PATTERN = re.compile(r'^\$([A-Za-z_][A-Za-z0-9_-]{0,63})\.(source_id|id|view_id|asset_key|source_ids|asset_keys)(?:\[(\d+)\])?$')
+
+
+class _BatchResolveError(Exception):
+    """批处理预解析阶段的授权/资源错误载体，供 execute_batch 按原语义回滚或部分提交。"""
+
+    def __init__(self, code: str, message: str, status: int = 422):
+        """记录错误码、说明与对应 HTTP 状态码。"""
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+def _resolve_alias_refs(value, aliases: dict):
+    """安全解析批处理步骤中的白名单别名引用（仅支持 $alias.source_id/id/view_id/asset_key 及下标）。"""
+    if isinstance(value, str):
+        prefix = ''
+        candidate = value
+        if value.startswith('view:$') or value.startswith('data:$'):
+            prefix, candidate = value[:5], value[5:]
+        match = _ALIAS_REF_PATTERN.match(candidate)
+        if not match:
+            return value
+        alias, field, idx_text = match.group(1), match.group(2), match.group(3)
+        entry = aliases.get(alias)
+        if entry is None:
+            raise ValueError(f'batch_unresolved_reference:{value}')
+        target = entry.get(field)
+        if idx_text is not None:
+            idx = int(idx_text)
+            if not isinstance(target, list) or idx >= len(target):
+                raise ValueError(f'batch_unresolved_reference:{value}')
+            resolved = target[idx]
+        else:
+            if target is None:
+                raise ValueError(f'batch_unresolved_reference:{value}')
+            resolved = target
+        return f'{prefix}{resolved}' if prefix else resolved
+    if isinstance(value, list):
+        return [_resolve_alias_refs(item, aliases) for item in value]
+    if isinstance(value, dict):
+        return {k: _resolve_alias_refs(v, aliases) for k, v in value.items()}
+    return value
 
 
 class WorkbenchSession:
@@ -20,14 +65,17 @@ class WorkbenchSession:
         self.scene = scene
         self.scene_revision = 0
         self.presentation_revision = 0
+        self.ui_revision = 0
         self.event_seq = 0
         self.presentation = {'visible': True, 'maximized_view': None, 'playing': False}
+        self.workspace_ui = {}
         self.requests = OrderedDict()
         self.retired_requests = {}
         self.next_frame = 0.0
         self.play_direction = 1
         self.render_connections = None
         self.view_renderer = None
+        self.render_capture = None
         self.preview_owner = None
 
     def live_camera(self, identity, declaration):
@@ -59,16 +107,464 @@ class WorkbenchSession:
     def state(self):
         """返回权威快照及独立修订，临时消息缺口可据此恢复。"""
         return {'snapshot': self.scene.snapshot(), 'scene_revision': self.scene_revision,
-                'presentation_revision': self.presentation_revision, 'event_seq': self.event_seq,
-                'status': 'ready', 'presentation': deepcopy(self.presentation)}
+                'presentation_revision': self.presentation_revision, 'ui_revision': self.ui_revision,
+                'event_seq': self.event_seq, 'status': 'ready',
+                'presentation': deepcopy(self.presentation), 'workspace_ui': deepcopy(self.workspace_ui)}
+
+    def summary(self):
+        """返回不含网格画像和密钥的轻量会话摘要，供按上下文列举活跃会话使用。"""
+        spec = self.scene.spec
+        return {
+            'scene_revision': self.scene_revision,
+            'presentation_revision': self.presentation_revision,
+            'ui_revision': self.ui_revision,
+            'source_count': len(spec.get('sources') or []),
+            'view_count': len(spec.get('views') or []),
+        }
+
+    def render_png(self, *, view_id=None, width=1280, height=720, transparent=False, camera=None, direction=None) -> dict:
+        """基于当前内存 VTK 场景无头抓帧返回 PNG，不修改场景状态、不递增修订号。"""
+        if self.render_capture is not None:
+            png = self.render_capture(
+                view_id=view_id, width=width, height=height,
+                transparent=transparent, camera=camera, direction=direction,
+            )
+        else:
+            import vtk
+            from vtk.util.numpy_support import vtk_to_numpy
+            from .modules.fieldVisualization.view import camera_spec, set_camera
+
+            width, height = int(width), int(height)
+            if not 64 <= width <= 8192 or not 64 <= height <= 8192:
+                raise ValueError('export_size_out_of_range')
+            if not isinstance(transparent, bool):
+                raise ValueError('invalid_transparent_background')
+            window = self.scene.window
+            renderers = list(self.scene.renderers)
+            decorations = list(self.scene.decorations)
+            target_index = None
+            if view_id is not None:
+                matches = [i for i, v in enumerate(self.scene.spec['views']) if v['id'] == view_id and v.get('type', 'render') == 'render']
+                if not matches:
+                    raise ValueError('render_view_missing')
+                target_index = matches[0]
+            primary = renderers[target_index] if target_index is not None else (renderers[0] if renderers else None)
+            orig_size = tuple(window.GetSize())
+            orig_alpha = window.GetAlphaBitPlanes()
+            orig_states = [(r, r.GetDraw(), tuple(r.GetViewport()), r.GetBackgroundAlpha()) for r in renderers]
+            orig_dec = [(r, r.GetBackgroundAlpha()) for r in decorations]
+            active_cam = primary.GetActiveCamera() if primary is not None else None
+            orig_cam = camera_spec(active_cam) if (active_cam is not None and (camera or direction)) else None
+            try:
+                if active_cam is not None and (camera or direction):
+                    if direction:
+                        vectors = {'+x': (1, 0, 0), '-x': (-1, 0, 0), '+y': (0, 1, 0), '-y': (0, -1, 0), '+z': (0, 0, 1), '-z': (0, 0, -1), 'iso': (1, 1, 1)}
+                        delta = vectors.get(direction)
+                        if delta is None:
+                            raise ValueError('invalid_camera_direction')
+                        focal = active_cam.GetFocalPoint()
+                        distance = max(active_cam.GetDistance(), 1.0)
+                        active_cam.SetPosition([focal[i] + delta[i] * distance for i in range(3)])
+                        active_cam.SetViewUp(0, 0, 1) if direction.endswith(('x', 'y')) else active_cam.SetViewUp(0, 1, 0)
+                        primary.ResetCamera()
+                    if camera:
+                        set_camera(active_cam, camera)
+                window.SetSize(width, height)
+                window.SetAlphaBitPlanes(1 if transparent else 0)
+                for i, r in enumerate(renderers):
+                    if target_index is not None:
+                        r.SetDraw(i == target_index)
+                        if i == target_index:
+                            r.SetViewport(0, 0, 1, 1)
+                    r.SetBackgroundAlpha(0.0 if transparent else 1.0)
+                for r in decorations:
+                    r.SetBackgroundAlpha(0.0 if transparent else 1.0)
+                window.Render()
+                image = vtk.vtkWindowToImageFilter()
+                image.SetInput(window)
+                if transparent:
+                    image.SetInputBufferTypeToRGBA()
+                image.ReadFrontBufferOff()
+                image.Update()
+                writer = vtk.vtkPNGWriter()
+                writer.WriteToMemoryOn()
+                writer.SetInputConnection(image.GetOutputPort())
+                writer.Write()
+                raw = writer.GetResult()
+                if raw is None or raw.GetNumberOfTuples() == 0:
+                    raise ValueError('image_export_failed')
+                png = bytes(vtk_to_numpy(raw).tobytes())
+            finally:
+                if active_cam is not None and orig_cam is not None:
+                    set_camera(active_cam, orig_cam)
+                for r, draw, vp, alpha in orig_states:
+                    r.SetDraw(draw)
+                    r.SetViewport(*vp)
+                    r.SetBackgroundAlpha(alpha)
+                for r, alpha in orig_dec:
+                    r.SetBackgroundAlpha(alpha)
+                window.SetAlphaBitPlanes(orig_alpha)
+                if orig_size[0] > 0 and orig_size[1] > 0:
+                    window.SetSize(*orig_size)
+        return {
+            'png': png,
+            'scene_revision': self.scene_revision,
+            'presentation_revision': self.presentation_revision,
+            'ui_revision': self.ui_revision,
+        }
+
+    def _merge_workspace_ui(self, patch: dict, client_id: str | None = None):
+        """合并工作台布局与非三维数据窗口状态，仅保留显式传入的非空键。"""
+        merged = deepcopy(self.workspace_ui)
+        for key in ('layout', 'active_target', 'data_assets', 'data_windows', 'updated_by'):
+            if key in patch and patch[key] is not None:
+                merged[key] = deepcopy(patch[key])
+        if client_id is not None:
+            merged['updated_by'] = client_id
+        self.workspace_ui = merged
+        return deepcopy(self.workspace_ui)
+
+    def _register_ui_data_assets(self, data_files: list[dict]) -> list[str]:
+        """将批处理打开的非三维数据文件同步登记到 workspace_ui.data_assets（按 key 去重）。"""
+        existing = list(deepcopy(self.workspace_ui.get('data_assets') or []))
+        index_by_key = {item.get('key'): idx for idx, item in enumerate(existing) if isinstance(item, dict)}
+        keys: list[str] = []
+        for item in data_files:
+            key = item.get('key') or f"{item.get('root_id', '')}:{item.get('path', '')}"
+            entry = {
+                'key': key,
+                'name': item.get('name') or item.get('file_name') or item.get('path', key),
+                'file_name': item.get('file_name') or item.get('name'),
+                'display_path': item.get('display_path'),
+                'version_id': item.get('version_id'),
+                'job_id': item.get('job_id'),
+                'root_id': item.get('root_id', ''),
+                'path': item.get('path', ''),
+            }
+            entry = {k: v for k, v in entry.items() if v is not None}
+            if key in index_by_key:
+                existing[index_by_key[key]] = {**existing[index_by_key[key]], **entry}
+            else:
+                index_by_key[key] = len(existing)
+                existing.append(entry)
+            keys.append(key)
+        self.workspace_ui = {**self.workspace_ui, 'data_assets': existing}
+        return keys
+
+    def _prepare_create_command(self, body: dict) -> dict:
+        """为 object_create / probe_create 处理 use_defaults 自动合并，未启用时保持既有必填校验。"""
+        op = body.get('operation')
+        if op not in ('object_create', 'probe_create'):
+            return body
+        use_defaults = bool(body.get('use_defaults', False))
+        cleaned = {k: v for k, v in body.items() if k != 'use_defaults'}
+        if op == 'object_create':
+            explicit_params = cleaned.get('parameters')
+            if not use_defaults:
+                if explicit_params is None:
+                    raise ValueError('object_create_requires_parameters')
+                return cleaned
+            info = self.defaults(cleaned['input'], cleaned['type'])
+            if info.get('available') is False:
+                raise ValueError(info.get('reason') or 'object_tool_unavailable')
+            merged_params = {**deepcopy(info.get('parameters') or {}), **deepcopy(explicit_params or {})}
+            cleaned['parameters'] = merged_params
+            return cleaned
+        # probe_create
+        explicit_pos = cleaned.get('position')
+        if not use_defaults:
+            if explicit_pos is None:
+                raise ValueError('probe_create_requires_position')
+            return cleaned
+        info = self.defaults(cleaned['input'], 'probe')
+        if explicit_pos is None:
+            cleaned['position'] = deepcopy(info.get('position') or [0.0, 0.0, 0.0])
+        if cleaned.get('fields') is None and info.get('parameters', {}).get('fields'):
+            cleaned['fields'] = deepcopy(info['parameters']['fields'])
+        return cleaned
+
+    def _diagnostic_hint(self, cmd: dict) -> dict:
+        """在批处理失败时提取可选物理量清单或默认参数，帮助调用方单轮定位修正。"""
+        hint: dict = {}
+        inp = cmd.get('input')
+        if isinstance(inp, str) and inp in self.scene.datasets:
+            try:
+                from ai4e_viz.modules.visDatasets import describe_physical
+                profile = describe_physical(self.scene.datasets[inp])
+                hint['available_fields'] = [
+                    {'name': f['name'], 'association': f['association'], 'components': f['components'], 'range': f['range']}
+                    for f in profile.get('fields', [])
+                ]
+            except Exception:
+                pass
+            if cmd.get('operation') == 'object_create' and cmd.get('type'):
+                try:
+                    hint['defaults'] = self.defaults(inp, cmd['type'])
+                except Exception:
+                    pass
+        return hint
+
+    def batch_preflight(self, body: dict) -> dict:
+        """批处理预检：在执行任何磁盘授权解析前先核验 request_id 幂等与预期修订冲突。"""
+        request_id = body['request_id']
+        atomicity = body.get('atomicity', 'rollback')
+        fingerprint_payload = body.get('fingerprint_payload') or []
+        fingerprint = hashlib.sha256(
+            json.dumps({'atomicity': atomicity, 'commands': fingerprint_payload}, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+        if request_id in self.retired_requests:
+            if self.retired_requests[request_id] != fingerprint:
+                raise ValueError('request_id_conflict')
+            raise ValueError('request_result_expired_conflict')
+        if request_id in self.requests:
+            stored = self.requests[request_id]
+            if stored['fingerprint'] != fingerprint:
+                raise ValueError('request_id_conflict')
+            return {'cached': True, 'response': deepcopy(stored['response'])}
+        expected = body.get('expected_scene_revision')
+        if expected is not None and expected != self.scene_revision:
+            raise ValueError('scene_revision_conflict')
+        return {
+            'cached': False,
+            'ui_data_asset_keys': [
+                item.get('key') for item in (self.workspace_ui.get('data_assets') or [])
+                if isinstance(item, dict) and item.get('key')
+            ],
+        }
+
+    def execute_batch(self, body: dict) -> dict:
+        """在单次事务中执行批处理命令，支持别名引用、默认值合并、幂等重放与原子回滚。"""
+        from pydantic import ValidationError
+        from .contracts import BATCH_EXTRA_MODELS, BATCH_LOAD_OPERATIONS, COMMAND_MODEL_BY_OP
+
+        request_id = body['request_id']
+        atomicity = body.get('atomicity', 'rollback')
+        steps = body.get('steps') or []
+        fingerprint_payload = body.get('fingerprint_payload', steps)
+        fingerprint = hashlib.sha256(
+            json.dumps({'atomicity': atomicity, 'commands': fingerprint_payload}, sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+
+        if request_id in self.retired_requests:
+            if self.retired_requests[request_id] != fingerprint:
+                raise ValueError('request_id_conflict')
+            raise ValueError('request_result_expired_conflict')
+        if request_id in self.requests:
+            stored = self.requests[request_id]
+            if stored['fingerprint'] != fingerprint:
+                raise ValueError('request_id_conflict')
+            return deepcopy(stored['response'])
+
+        expected = body.get('expected_scene_revision')
+        if expected is not None and expected != self.scene_revision:
+            raise ValueError('scene_revision_conflict')
+
+        # 保存执行前完整快照，用于 rollback 原子回滚。
+        before_spec = deepcopy(self.scene.snapshot()['spec'])
+        before_bindings = deepcopy(self.scene.bindings)
+        before_presentation = deepcopy(self.presentation)
+        before_ui = deepcopy(self.workspace_ui)
+        before_preview_owner = deepcopy(self.preview_owner)
+
+        aliases: dict[str, dict] = {}
+        step_results: list[dict] = []
+        added_bindings: list[dict] = []
+        touched_scene = False
+        touched_presentation = False
+        touched_ui = False
+
+        for step in steps:
+            idx = step['index']
+            alias = step.get('alias')
+            raw_cmd = deepcopy(step['command'])
+            op = raw_cmd.get('operation')
+            resolved_cmd = raw_cmd
+            try:
+                resolved_cmd = _resolve_alias_refs(raw_cmd, aliases)
+                if op in BATCH_LOAD_OPERATIONS:
+                    # 权限与路径绑定已在 HTTP 应用层完成预解析，先检查预解析错误与模型结构。
+                    resolve_err = step.get('_resolve_error')
+                    if resolve_err:
+                        raise _BatchResolveError(resolve_err['code'], resolve_err['message'], resolve_err.get('status', 422))
+                    BATCH_EXTRA_MODELS[op].model_validate(resolved_cmd)
+                    loaded = step.get('_resolved_load') or {}
+                    load_sources = deepcopy(loaded.get('sources') or [])
+                    load_bindings = deepcopy(loaded.get('bindings') or [])
+                    load_data_files = deepcopy(loaded.get('data_files') or [])
+                    source_ids: list[str] = []
+                    asset_keys: list[str] = []
+                    if load_sources:
+                        self.scene.command({'operation': 'append_sources', 'sources': load_sources, 'bindings': load_bindings})
+                        added_bindings.extend(load_bindings)
+                        source_ids = [s['id'] for s in load_sources]
+                        touched_scene = True
+                    if load_data_files:
+                        asset_keys = self._register_ui_data_assets(load_data_files)
+                        touched_ui = True
+                    outputs = {
+                        'source_ids': source_ids,
+                        'asset_keys': asset_keys,
+                        **({'source_id': source_ids[0]} if source_ids else {}),
+                        **({'asset_key': asset_keys[0]} if asset_keys else {}),
+                    }
+                    if alias:
+                        aliases[alias] = outputs
+                    step_results.append({'index': idx, 'operation': op, 'status': 'ok', **({'as': alias} if alias else {}), 'outputs': outputs})
+                elif op == 'workspace_ui_update':
+                    validated = BATCH_EXTRA_MODELS[op].model_validate(resolved_cmd)
+                    patch = validated.workspace_ui.model_dump(exclude_none=True)
+                    ui = self._merge_workspace_ui(patch, client_id=validated.client_id)
+                    touched_ui = True
+                    outputs = {'workspace_ui': ui}
+                    if alias:
+                        aliases[alias] = outputs
+                    step_results.append({'index': idx, 'operation': op, 'status': 'ok', **({'as': alias} if alias else {}), 'outputs': outputs})
+                else:
+                    model_cls = COMMAND_MODEL_BY_OP.get(op)
+                    if model_cls is None:
+                        raise ValueError(f'batch_operation_not_allowed:{op}')
+                    validated = model_cls.model_validate(resolved_cmd)
+                    dumped = validated.model_dump(exclude_none=True, exclude_unset=True)
+                    prepared = self._prepare_create_command(dumped)
+
+                    before_views = {v['id'] for v in self.scene.spec['views']}
+                    before_pipeline = {n['id'] for n in self.scene.spec['pipeline']}
+                    before_probes = {p['id'] for p in (self.scene.spec.get('probes') or [])}
+                    self._mutate(prepared)
+                    if op in PRESENTATION_OPERATIONS:
+                        touched_presentation = True
+                    else:
+                        touched_scene = True
+
+                    outputs = {}
+                    if op in ('object_create', 'object_copy'):
+                        new_nodes = [n['id'] for n in self.scene.spec['pipeline'] if n['id'] not in before_pipeline]
+                        node_id = prepared.get('id') if op == 'object_create' and prepared.get('id') else (new_nodes[-1] if new_nodes else None)
+                        if node_id is not None:
+                            outputs['id'] = node_id
+                    elif op == 'probe_create':
+                        new_probes = [p['id'] for p in (self.scene.spec.get('probes') or []) if p['id'] not in before_probes]
+                        probe_id = prepared.get('id') or (new_probes[-1] if new_probes else None)
+                        if probe_id is not None:
+                            outputs['id'] = probe_id
+                    elif op == 'view_create':
+                        new_views = [v['id'] for v in self.scene.spec['views'] if v['id'] not in before_views]
+                        if new_views:
+                            outputs['view_id'] = new_views[-1]
+                    if alias:
+                        aliases[alias] = outputs
+                    step_results.append({'index': idx, 'operation': op, 'status': 'ok', **({'as': alias} if alias else {}), 'outputs': outputs})
+            except Exception as exc:
+                if isinstance(exc, _BatchResolveError):
+                    code, err_message, err_status = exc.code, exc.message, exc.status
+                elif isinstance(exc, ValidationError):
+                    code, err_message, err_status = 'validation_error', str(exc), 422
+                else:
+                    code, err_message = str(exc).strip("'"), str(exc)
+                    err_status = 403 if isinstance(exc, PermissionError) else 404 if isinstance(exc, (KeyError, FileNotFoundError)) else 422
+                hint = self._diagnostic_hint(resolved_cmd if isinstance(resolved_cmd, dict) else {})
+                if atomicity == 'rollback':
+                    self.scene.bindings = before_bindings
+                    self.scene.apply(before_spec)
+                    self.presentation = before_presentation
+                    self.workspace_ui = before_ui
+                    self.preview_owner = before_preview_owner
+                    return {
+                        'batch_error': True,
+                        'http_status': err_status,
+                        'protocol_version': 2,
+                        'request_id': request_id,
+                        'atomicity': atomicity,
+                        'rolled_back': True,
+                        'failed_index': idx,
+                        'operation': op,
+                        'error': {'code': code, 'message': err_message},
+                        **hint,
+                    }
+                # best_effort：已成功的步骤一次性提交修订，并报告当前失败步骤。
+                if touched_scene:
+                    self.scene_revision += 1
+                if touched_presentation:
+                    self.presentation_revision += 1
+                if touched_ui:
+                    self.ui_revision += 1
+                if touched_scene or touched_presentation or touched_ui:
+                    self.event_seq += 1
+                public_response = {
+                    **self.state(),
+                    'batch_error': True,
+                    'http_status': err_status,
+                    'protocol_version': 2,
+                    'request_id': request_id,
+                    'atomicity': atomicity,
+                    'rolled_back': False,
+                    'failed_index': idx,
+                    'operation': op,
+                    'error': {'code': code, 'message': err_message},
+                    'aliases': aliases,
+                    'step_results': step_results,
+                    'applied_count': len(step_results),
+                    **hint,
+                }
+                self.requests[request_id] = {'fingerprint': fingerprint, 'response': deepcopy(public_response)}
+                return {**public_response, '_added_bindings': added_bindings}
+
+        # 全部成功：每种修订最多递增 1 次，触发 1 次渲染同步。
+        if touched_scene:
+            self.scene_revision += 1
+        if touched_presentation:
+            self.presentation_revision += 1
+        if touched_ui:
+            self.ui_revision += 1
+        if touched_scene or touched_presentation or touched_ui:
+            self.event_seq += 1
+
+        public_response = {
+            **self.state(),
+            'protocol_version': 2,
+            'request_id': request_id,
+            'atomicity': atomicity,
+            'aliases': aliases,
+            'step_results': step_results,
+            'applied_count': len(step_results),
+        }
+        self.requests[request_id] = {'fingerprint': fingerprint, 'response': deepcopy(public_response)}
+        while len(self.requests) > 128:
+            expired_id, expired = self.requests.popitem(last=False)
+            self.retired_requests[expired_id] = expired['fingerprint']
+        return {**public_response, '_added_bindings': added_bindings}
 
     def execute(self, body):
         """兼容旧命令，显式 v2 才启用请求身份与预期场景修订。"""
         operation = body.get('operation')
         if operation == 'session_state':
             return self.state()
+        if operation == 'session_summary':
+            return self.summary()
         if operation == 'event_state':
-            return {'event_seq': self.event_seq, 'scene_revision': self.scene_revision, 'presentation_revision': self.presentation_revision}
+            return {'event_seq': self.event_seq, 'scene_revision': self.scene_revision,
+                    'presentation_revision': self.presentation_revision, 'ui_revision': self.ui_revision}
+        if operation == 'render_image':
+            return self.render_png(
+                view_id=body.get('view_id'),
+                width=body.get('width', 1280),
+                height=body.get('height', 720),
+                transparent=body.get('transparent', False),
+                camera=body.get('camera'),
+                direction=body.get('direction'),
+            )
+        if operation == 'workspace_ui_update':
+            expected_ui = body.get('expected_ui_revision')
+            if expected_ui is not None and expected_ui != self.ui_revision:
+                raise ValueError('ui_revision_conflict')
+            ui = self._merge_workspace_ui(body.get('workspace_ui') or {}, client_id=body.get('client_id'))
+            self.ui_revision += 1
+            self.event_seq += 1
+            return {'ui_revision': self.ui_revision, 'event_seq': self.event_seq, 'workspace_ui': ui}
+        if operation == 'batch_preflight':
+            return self.batch_preflight(body)
+        if operation == 'session_batch':
+            return self.execute_batch(body)
         if operation == 'render_connection':
             if self.render_connections is None:
                 raise ValueError('render_protocol_not_ready')
@@ -102,7 +598,8 @@ class WorkbenchSession:
             return {**deepcopy(item['response']), 'status': 'completed'} if item else {'status': 'expired' if body['request_id'] in self.retired_requests else 'unknown'}
         if operation in QUERY_OPERATIONS:
             return self.query(body)
-        result = self._mutate(body)
+        prepared = self._prepare_create_command(body)
+        result = self._mutate(prepared)
         if operation in PRESENTATION_OPERATIONS:
             self.presentation_revision += 1
         else:

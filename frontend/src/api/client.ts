@@ -1,5 +1,5 @@
 /** 统一HTTP客户端；控制令牌永不进入浏览器，命令超时不盲目重放。 */
-import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, TensorSlice, Asset, ExportJob, Spec,PublicAssetList,UploadedAssetList} from './types';
+import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, TensorSlice, Asset, ExportJob, Spec, PublicAssetList, UploadedAssetList, ActiveSessionList, SessionRenderRequest, WorkspaceUiState} from './types';
 /** 内置案例：网格案例进三维场景（openExample），数据类案例带 root_id/path，用数据视图接口读取。 */
 /** resources/formats.json 的一个大类：界面顺序、名称、图标、打开视图与后缀都以它为准。 */
 export interface FormatCategory {id:string;label:string;icon:string;view:'mesh'|'tensor'|'table'|'chart'|'text';opens:string;suffixes:string[]}
@@ -82,10 +82,25 @@ export function createVisClient(options:ClientOptions){
   context:()=>request<Data>(`/api/contexts/${encodeURIComponent(contextId)}`),
   capabilities:()=>request<Data>(`/api/capabilities?context_id=${encodeURIComponent(contextId)}`),
   createSession:(mode:ViewMode='local',spec?:Spec)=>post<SessionState & {session_id:string;secret:string}>('/api/phys/sessions',{context_id:contextId,renderer:mode,...(spec?{spec}:{})}),
+  listSessions:()=>request<ActiveSessionList>(`/api/phys/sessions?context_id=${encodeURIComponent(contextId)}`),
   state:(id:string,signal?:AbortSignal)=>request<SessionState>(`${sessionPath(id)}?context_id=${encodeURIComponent(contextId)}`,{signal}),
   heartbeat:(id:string)=>post(sessionPath(id,'/heartbeat'),{context_id:contextId}),
   close:(id:string)=>request(`${sessionPath(id)}?context_id=${encodeURIComponent(contextId)}`,{method:'DELETE',keepalive:true}),
   command:(id:string,command:Command,revision?:number,requestId:string=crypto.randomUUID())=>post<SessionState & {result:any}>(sessionPath(id,'/commands'),{context_id:contextId,protocol_version:2,request_id:requestId,...(revision===undefined?{}:{expected_scene_revision:revision}),command}),
+  commandBatch:(id:string,commands:Data[],options?:{atomicity?:'rollback'|'best_effort';expectedSceneRevision?:number;requestId?:string})=>post<SessionState & {aliases:Data;step_results:Data[];applied_count:number}>(sessionPath(id,'/commands/batch'),{context_id:contextId,protocol_version:2,request_id:options?.requestId||crypto.randomUUID(),atomicity:options?.atomicity||'rollback',...(options?.expectedSceneRevision===undefined?{}:{expected_scene_revision:options.expectedSceneRevision}),commands}),
+  renderImage:async(id:string,options:Partial<Omit<SessionRenderRequest,'context_id'>>={},signal?:AbortSignal)=>{
+   const headers=new Headers({'Content-Type':'application/json'});
+   if(contextId)headers.set('X-VIS-Context',encodeURIComponent(contextId));
+   const response=await transport(url(sessionPath(id,'/render')),{method:'POST',credentials:'same-origin',headers,body:JSON.stringify({context_id:contextId,...options}),signal});
+   if(!response.ok){await parseResponse(response);}
+   return {
+    blob:await response.blob(),
+    sceneRevision:Number(response.headers.get('X-VIS-Scene-Revision')??'0'),
+    presentationRevision:Number(response.headers.get('X-VIS-Presentation-Revision')??'0'),
+    uiRevision:Number(response.headers.get('X-VIS-Ui-Revision')??'0'),
+   };
+  },
+  updateWorkspaceUi:(id:string,workspaceUi:WorkspaceUiState,options?:{clientId?:string;expectedUiRevision?:number})=>request<{ui_revision:number;event_seq:number;workspace_ui:WorkspaceUiState}>(sessionPath(id,'/workspace-ui'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({context_id:contextId,...(options?.clientId?{client_id:options.clientId}:{}),...(options?.expectedUiRevision===undefined?{}:{expected_ui_revision:options.expectedUiRevision}),workspace_ui:workspaceUi})}),
   query:<T=Data>(id:string,query:Query,signal?:AbortSignal)=>post<T>(sessionPath(id,'/queries'),{context_id:contextId,query},signal),
   connectRender:(id:string,view:number,mode:ViewMode)=>{const request=post<RenderConnection>(sessionPath(id,'/render-connections'),{context_id:contextId,view_id:view,mode});renderRequests.add(request);void request.finally(()=>renderRequests.delete(request)).catch(()=>{});return request;},
   files:(rootId='',directory='',offset=0,signal?:AbortSignal)=>request<DirectoryPage>(`/api/server-files?${new URLSearchParams({context_id:contextId,root_id:rootId,directory,offset:String(offset)})}`,{signal}),

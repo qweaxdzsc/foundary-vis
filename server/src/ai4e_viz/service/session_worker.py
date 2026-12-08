@@ -29,6 +29,7 @@ def run(connection, bindings: list, spec: dict, port: int, secret: str) -> None:
                         before = (session.scene_revision, session.presentation_revision)
                         result = session.execute(request['body'])
                         operation = request['body'].get('command', request['body']).get('operation')
+                        # 仅科学修订或渲染呈现修订变化时同步三维窗口；ui_revision（布局/数据窗）和 render_image 抓帧不触发三维重绘。
                         if before != (session.scene_revision, session.presentation_revision) or operation == 'temporal':
                             rendering.sync()
                             rendering.publish()
