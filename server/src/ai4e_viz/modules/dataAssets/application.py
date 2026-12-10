@@ -261,9 +261,21 @@ async def register_uploaded_batch(
     return results
 
 
-def resolve_data_asset_file(asset_id, *, owner=None):
-    """将已登记身份解析为工作台内部可读路径。"""
+def resolve_data_asset_file(asset_id, *, owner=None, project_id=None, task_id=None):
+    """将已登记身份解析为工作台内部可读路径；传入任务上下文时放行同任务 OSS 上传共享。"""
+    from .upload_storage import resolve_task_upload_path
+
     if owner is not None and upload_owner(asset_id) != owner:
+        # 非上传本人时，仅当资产属于当前已授权任务的 OSS 上传前缀内才允许同任务协作者只读访问。
+        if project_id and task_id:
+            try:
+                item = get_artifact(asset_id)
+            except KeyError as exc:
+                raise PermissionError("upload_not_authorized") from exc
+            oss_key = str((item.get("profile") or {}).get("oss_key") or "")
+            task_path = resolve_task_upload_path(oss_key, project_id=project_id, task_id=task_id) if oss_key else None
+            if task_path is not None:
+                return public_asset(item), str(task_path)
         raise PermissionError("upload_not_authorized")
     item = get_artifact(asset_id)
     return public_asset(item), item["file_path"]

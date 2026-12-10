@@ -9,7 +9,7 @@ PACKAGE = ROOT / "src/ai4e_viz"
 
 
 def test_business_and_kernel_do_not_import_interface_or_service():
-    """业务不反向导入界面/服务，纯内核不导入Trame/HTTP。"""
+    """业务不反向导入界面/服务，纯内核不导入Trame/HTTP，且七模块保持单向依赖边界。"""
     for path in (PACKAGE / "modules").rglob("*.py"):
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
@@ -18,6 +18,17 @@ def test_business_and_kernel_do_not_import_interface_or_service():
                 assert not name.startswith(("ai4e_viz.trameUI", "ai4e_viz.service")), path
                 if "visEngine" in path.parts:
                     assert not name.startswith(("trame", "fastapi", "sqlite3")), path
+                if "visTaskManage" in path.parts:
+                    assert not name.startswith(("ai4e_viz.modules.visSession", "ai4e_viz.modules.visPhysField")), path
+                if "visSession" in path.parts:
+                    assert not name.startswith(("ai4e_viz.modules.visPhysField", "ai4e_viz.modules.visIO")), path
+    oss_path = PACKAGE / "infrastructure/storage/oss.py"
+    assert oss_path.is_file()
+    tree = ast.parse(oss_path.read_text())
+    for node in ast.walk(tree):
+        names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [v.name for v in node.names] if isinstance(node, ast.Import) else []
+        for name in names:
+            assert not name.startswith(("ai4e_viz.modules", "ai4e_viz.service")), (oss_path, name)
 
 
 def test_standard_package_has_all_runtime_assets():

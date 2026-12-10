@@ -1,6 +1,6 @@
 /** 完整React物理场工作台：具名表单和统一业务接口替代旧PythonUI。 */
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Box,Boxes,ChartLine,ChevronsLeft,ChevronsRight,ChevronUp,FileText,Film,Maximize2,Minimize2,Plus,X,CircleDot,ChartNoAxesCombined,ChevronDown,Columns2,Copy,Crosshair,Download,Eye,EyeOff,FolderOpen,Hand,Maximize,MousePointer2,Pause,Pin,Play,RefreshCw,Rewind,RotateCcw,Rows2,Search,SkipBack,SkipForward,Square,Tag,Trash2,ZoomIn,ArrowRight,MoreHorizontal,Pencil,RectangleHorizontal,LayoutPanelTop,Table2,Palette,Grid3x3,Image as ImageIcon,Axis3d} from 'lucide-react';
+import {Box,Boxes,ChartLine,ChevronsLeft,ChevronsRight,ChevronUp,FileText,Film,Lock,Maximize2,Minimize2,Plus,X,CircleDot,ChartNoAxesCombined,ChevronDown,Columns2,Copy,Crosshair,Download,Eye,EyeOff,FolderOpen,Hand,Maximize,MousePointer2,Pause,Pin,Play,RefreshCw,Rewind,RotateCcw,Rows2,Search,SkipBack,SkipForward,Square,Tag,Trash2,ZoomIn,ArrowRight,MoreHorizontal,Pencil,RectangleHorizontal,LayoutPanelTop,Table2,Palette,Grid3x3,Image as ImageIcon,Axis3d,Check as CheckIcon} from 'lucide-react';
 import {AnalysisTool,ToolButton,analysisIcon} from './WorkbenchChrome';
 import {DataView,OverlayChart,MODE_LABEL,MODE_MAX,assetFits,defaultDataMode,formatLabel,isDataFile,type DataAsset,type DataMode,type DataWindow} from './DataView';
 import {AssetInfoPanel} from './AssetInfoPanel';
@@ -13,6 +13,7 @@ import {AllFeatures,Menu,PinnedTools,SidePanel,usePanels,usePins,useOutsideClose
 import type {ExampleItem,FormatCategory,VisClient} from '../api/client';
 import type {Asset,Command,Data,ExportJob,Layer,Node,Snapshot,Spec,View,ViewMode,WorkspaceUiState} from '../api/types';
 import {useVisSession,type SessionOptions} from '../session/useSession';
+import {AutoSaveController,classifyFrontendOperation,type AutoSaveCategory,type AutoSaveStatus} from '../session/autoSave';
 import {clearDraft,finishDraftView,type Draft} from '../session/state';
 import type {CaptureSource} from '../render/capture';
 import {RenderViewport,type ProbeOverlayItem} from '../render/RenderViewport';
@@ -139,13 +140,28 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  const assetsRef=useRef<DataAsset[]>([]),windowsRef=useRef<DataWindow[]>([]),activeDataRef=useRef<string|null>(null),viewLayoutRef=useRef<StageLayoutMode>('columns'),activeViewRef=useRef<number>(0),windowSeq=useRef(0),flashTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);activeDataRef.current=activeData;viewLayoutRef.current=viewLayout;
  const uiClientIdRef=useRef<string>(typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():`vis-ui-${Math.random().toString(36).slice(2)}`);
  const lastAppliedUiRevRef=useRef<number>(-1),hydratingUiRef=useRef(false),uiPushTimerRef=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
- /** 独立工作台界面状态防抖回写：静默失败不干扰交互，不触发三维渲染重绘。 */
- const scheduleUiSync=useCallback(()=>{
+ const pendingUiKindRef=useRef<AutoSaveCategory>('readonly');
+ const autoSaveRef=useRef<AutoSaveController|null>(null);
+ const [isWritable,setIsWritable]=useState(true);
+ const isWritableRef=useRef(true);isWritableRef.current=isWritable;
+ const [autoSaveStatus,setAutoSaveStatus]=useState<AutoSaveStatus>({state:'idle',dirty:false,lastSavedRevision:0,lastSavedAt:null,lastError:''});
+ const uiSyncCallbacksRef=useRef<{getToken:()=>number|undefined;onLockError:(exc:unknown)=>void;onToken:(token:number,rev?:number)=>void;onError:(msg:string)=>void}>({
+  getToken:()=>undefined,onLockError:()=>{},onToken:()=>{},onError:()=>{},
+ });
+ /** 独立工作台界面状态防抖回写：区分纯切窗（免锁）、改布局（微调防抖）与增删资产/窗口（关键点 0s 落盘）。 */
+ const scheduleUiSync=useCallback((changeKind:AutoSaveCategory='readonly')=>{
   if(hydratingUiRef.current)return;
+  if(changeKind==='milestone'||(changeKind==='debounced'&&pendingUiKindRef.current==='readonly')){
+   pendingUiKindRef.current=changeKind;
+  }
   clearTimeout(uiPushTimerRef.current);
   uiPushTimerRef.current=setTimeout(()=>{
+   const kind=pendingUiKindRef.current;
+   pendingUiKindRef.current='readonly';
    const sid=identityRef.current;
    if(!sid||typeof client.updateWorkspaceUi!=='function')return;
+   // 处于他人持锁或只读复查模式时，纯焦点切换（readonly）仅留本地浏览，不回写服务端
+   if(kind==='readonly'&&(!isWritableRef.current||(lockRefInWorkbench.current?.locked&&!lockRefInWorkbench.current?.is_owner)))return;
    const resultKeys=new Set(assetsRef.current.filter(a=>!!a.result).map(a=>a.key));
    const active_target=activeDataRef.current&&windowsRef.current.some(w=>w.key===activeDataRef.current)?`data:${activeDataRef.current}`:`view:${activeViewRef.current}`;
    const payload:WorkspaceUiState={
@@ -160,17 +176,84 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
     })),
     data_windows:windowsRef.current.map(w=>({key:w.key,mode:w.mode,assets:w.assets.filter(k=>!resultKeys.has(k))})),
    };
-   void client.updateWorkspaceUi(sid,payload,{clientId:uiClientIdRef.current}).then(res=>{
+   const token=uiSyncCallbacksRef.current.getToken();
+   void client.updateWorkspaceUi(sid,payload,{clientId:uiClientIdRef.current,...(token!==undefined?{fencingToken:token}:{})}).then(res=>{
     if(res&&typeof res.ui_revision==='number')lastAppliedUiRevRef.current=Math.max(lastAppliedUiRevRef.current,res.ui_revision);
-   }).catch(()=>{});
+    if(res&&typeof res.fencing_token==='number'&&res.fencing_token>0){
+     uiSyncCallbacksRef.current.onToken(res.fencing_token,res.workspace_revision);
+    }
+    if(isWritableRef.current){
+     if(kind==='milestone'){
+      autoSaveRef.current?.markSaved(res?.workspace_revision);
+     }else if(kind==='debounced'){
+      autoSaveRef.current?.markDirty();
+     }
+    }
+   }).catch(exc=>{
+    if((exc as {status?:number})?.status===423){
+     uiSyncCallbacksRef.current.onLockError(exc);
+     uiSyncCallbacksRef.current.onError((exc as Error).message);
+    }
+   });
   },150);
  },[client]);
- const selectLayout=(next:StageLayoutMode)=>{viewLayoutRef.current=next;setViewLayout(next);if(next!=='single')lastMultiLayout.current=next;scheduleUiSync();};
- const commitAssets=(next:DataAsset[])=>{assetsRef.current=next;setDataAssets(next);scheduleUiSync();},commitWindows=(next:DataWindow[])=>{windowsRef.current=next;setDataWindows(next);scheduleUiSync();},focusData=(key:string|null)=>{activeDataRef.current=key;setActiveData(key);scheduleUiSync();};
+ const selectLayout=(next:StageLayoutMode)=>{viewLayoutRef.current=next;setViewLayout(next);if(next!=='single')lastMultiLayout.current=next;scheduleUiSync('debounced');};
+ const commitAssets=(next:DataAsset[])=>{assetsRef.current=next;setDataAssets(next);scheduleUiSync('milestone');},commitWindows=(next:DataWindow[])=>{windowsRef.current=next;setDataWindows(next);scheduleUiSync('milestone');},focusData=(key:string|null)=>{activeDataRef.current=key;setActiveData(key);scheduleUiSync('readonly');};
  /** 快速提示：两秒后自动消失，不打断操作。 */
  const quick=(text:string,kind:'warn'|'info'='warn')=>{clearTimeout(flashTimer.current);setFlash({text,kind});flashTimer.current=setTimeout(()=>setFlash(null),2200);};
  useEffect(()=>()=>clearTimeout(flashTimer.current),[]);const [scrub,setScrub]=useState<number|null>(null);
  const [preferredMode,setPreferredMode]=useState(initialViewMode);const workspace=useVisSession(client,session,preferredMode,initialSpec);const {id,state,status,error,setError,busy:sessionBusy,run,refresh,command:sessionCommand}=workspace;const connected=status==='ready'&&!!state,busy=sessionBusy||!connected;const snapshot=state?.snapshot||emptyWorkspace,spec=snapshot.spec;
+ const connectedRef=useRef(false);connectedRef.current=connected;
+ const lockRefInWorkbench=useRef(workspace.lock);lockRefInWorkbench.current=workspace.lock;
+ uiSyncCallbacksRef.current={
+  getToken:()=>workspace.fencingTokenRef?.current,
+  onLockError:exc=>workspace.syncLockFromError?.(exc),
+  onToken:(token,rev)=>{
+   const newlyAcquired=!lockRefInWorkbench.current?.is_owner;
+   if(workspace.fencingTokenRef)workspace.fencingTokenRef.current=token;
+   if(typeof rev==='number'&&rev>0)autoSaveRef.current?.markSaved(rev);
+   if(newlyAcquired&&identityRef.current)void refresh().catch(()=>{});
+  },
+  onError:msg=>setError(msg),
+ };
+ /** 初始化四重混合自动保存控制器：仅可写会话生效，只读用户零落盘、零锁请求。 */
+ useEffect(()=>{
+  const controller=new AutoSaveController({
+   enabled:()=>connectedRef.current&&isWritableRef.current&&!!identityRef.current&&(!lockRefInWorkbench.current?.locked||!!lockRefInWorkbench.current?.is_owner),
+   onSave:(reason,opts)=>workspace.saveWorkspace?workspace.saveWorkspace(reason,opts):Promise.resolve(),
+   onStatusChange:next=>setAutoSaveStatus(next),
+  });
+  autoSaveRef.current=controller;
+  const flushOnHide=()=>{if(document.hidden&&controller.isDirty()&&isWritableRef.current)void controller.flush('visibility_hidden',{keepalive:true});};
+  const flushOnUnload=()=>{if(controller.isDirty()&&isWritableRef.current)void controller.flush('pagehide',{keepalive:true});};
+  document.addEventListener('visibilitychange',flushOnHide);
+  window.addEventListener('pagehide',flushOnUnload);
+  return()=>{
+   document.removeEventListener('visibilitychange',flushOnHide);
+   window.removeEventListener('pagehide',flushOnUnload);
+   controller.dispose();
+   if(autoSaveRef.current===controller)autoSaveRef.current=null;
+  };
+ },[workspace.saveWorkspace]);
+ /** 查询当前授权上下文的可写权限，识别只读复查模式。 */
+ useEffect(()=>{
+  let canceled=false;
+  if(status!=='ready')return;
+  if(typeof client.context==='function'){
+   void Promise.resolve().then(()=>client.context()).then(ctx=>{
+    if(!canceled&&ctx&&typeof ctx.target?.writable==='boolean')setIsWritable(ctx.target.writable);
+   }).catch(()=>{});
+  }
+  return()=>{canceled=true;};
+ },[client,status,id]);
+ /** 会话恢复或新建后将自动保存基准修订号对齐当前 OSS 修订。 */
+ useEffect(()=>{
+  if(workspace.workspaceRevision>0&&!autoSaveRef.current?.isDirty()){
+   autoSaveRef.current?.markSaved(workspace.workspaceRevision);
+  }
+ },[workspace.workspaceRevision]);
+ /** 切会话时重置自动保存脏标记，避免跨会话串保存。 */
+ useEffect(()=>{autoSaveRef.current?.reset(0);},[id]);
  const [selected,setSelected]=useState('');const [activeView,setActiveView]=useState(0);activeViewRef.current=activeView;const [drafts,setDrafts]=useState<Record<string,Draft>>({});const draftsRef=useRef<Record<string,Draft>>({});draftsRef.current=drafts;const ownSceneRevsRef=useRef<Set<number>>(new Set());const ownMutationActiveRef=useRef(0);const prevSceneRevRef=useRef<number|undefined>(undefined);
  /** 渲染就绪栅栏观测状态：汇总三维视口与非三维数据视图的完成态，不改变原渲染主流程。 */
  const [settledViews,setSettledViews]=useState<Record<number,{scene:number;pres:number}>>({});
@@ -225,11 +308,13 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
    }
    ownMutationActiveRef.current++;
    try{
-    const receipt=await workspace.enqueue(sid=>client.post<Receipt>(`/api/phys/sessions/${encodeURIComponent(sid)}/job-imports`,{context_id:client.contextId,request_id:requestId,artifact_ids:artifactIds}));
+    const token=workspace.fencingTokenRef?.current;
+    const receipt=await workspace.enqueue(sid=>client.post<Receipt & {workspace_revision?:number}>(`/api/phys/sessions/${encodeURIComponent(sid)}/job-imports`,{context_id:client.contextId,request_id:requestId,artifact_ids:artifactIds,...(token===undefined?{}:{fencing_token:token})}));
+    if(receipt&&typeof receipt.workspace_revision==='number'&&receipt.workspace_revision>0)autoSaveRef.current?.markSaved(receipt.workspace_revision);
     return openFiles(receipt);
    }finally{ownMutationActiveRef.current=Math.max(0,ownMutationActiveRef.current-1);}
   },jobImportReceipt:requestId=>workspace.enqueue(sid=>client.request<Receipt>(`/api/phys/sessions/${encodeURIComponent(sid)}/job-imports/${encodeURIComponent(requestId)}?context_id=${encodeURIComponent(client.contextId)}`)).then(openFiles)};onControllerReady?.(controller);return()=>onControllerReady?.(null);},[id,status,client,workspace.enqueue,onControllerReady]);
- useEffect(()=>{onDirtyChange?.(!!dirty.length||!!spec?.sources.length&&canonical(spec)!==savedSpec);},[spec,savedSpec,dirty.length,onDirtyChange]);
+ useEffect(()=>{onDirtyChange?.(!!dirty.length||autoSaveStatus.dirty||(!!spec?.sources.length&&!workspace.workspaceRevision&&canonical(spec)!==savedSpec));},[spec,savedSpec,dirty.length,autoSaveStatus.dirty,workspace.workspaceRevision,onDirtyChange]);
  const [cameraLinks]=useState(()=>new CameraLinks());cameraLinks.configure(spec?.link_groups||[]);
  /** 拾取只属于发起时的目标、会话、视图和相机；回到相同值也不能复用已过期请求。 */
  const planeDragGeneration=useRef(0);
@@ -241,9 +326,9 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  /** 父回调自身也持有代次；视口取消不能只在await之后才阻止草稿副作用。 */
  function invalidatePlaneDrag(){planeDragGeneration.current++;}
  /** 画面上的任何新按下都先结束旧拾取所属的交互代次。 */
- function activateView(identity:number){invalidatePick();if(identity!==activeView)invalidatePlaneDrag();activeViewRef.current=identity;setActiveView(identity);activeDataRef.current=null;setActiveData(null);setSelectedDataAsset(null);scheduleUiSync();}
- /** 只记录本次LIC过渡的原子提交回执；不会从另一次回读猜测需回退的修订。 */
- const command=useCallback((body:Data,revision=true)=>{if(!['preview_update','preview_clear','plane_drag','visibility'].includes(body.operation))invalidatePick();if(!['preview_update','plane_drag'].includes(body.operation))invalidatePlaneDrag();return sessionCommand(body,revision,(receipt,previous)=>{if(typeof receipt.scene_revision==='number'&&receipt.scene_revision>(previous?.scene_revision??-1)&&!['preview_update','preview_clear','plane_drag','visibility','presentation_update','playback','camera'].includes(body.operation))ownSceneRevsRef.current.add(receipt.scene_revision);if(!previous)return;const display=body.operation==='display'?body:body.display;if(!display?.style?.mode)return;const viewId=Number(body.view??previous.snapshot.spec.views[0]?.id??0);if(display.style.mode!=='surface_lic'){renderTransitions.current.delete(viewId);return;}const layer=previous.snapshot.spec.layers.find(value=>value.input===body.id&&value.view===viewId);if(layer?.style?.mode==='surface_lic')return;renderTransitions.current.set(viewId,{sessionId:identityRef.current,revision:receipt.scene_revision,id:body.id,layer:layer?structuredClone(layer):undefined,spec:structuredClone(previous.snapshot.spec)});});},[sessionCommand]);
+ function activateView(identity:number){const changed=identity!==activeViewRef.current||activeDataRef.current!==null;invalidatePick();if(identity!==activeView)invalidatePlaneDrag();activeViewRef.current=identity;setActiveView(identity);activeDataRef.current=null;setActiveData(null);setSelectedDataAsset(null);if(changed)scheduleUiSync('readonly');}
+ /** 只记录本次LIC过渡的原子提交回执；同时按操作三分类驱动四重混合自动保存。 */
+ const command=useCallback((body:Data,revision=true)=>{if(!['preview_update','preview_clear','plane_drag','visibility'].includes(body.operation))invalidatePick();if(!['preview_update','plane_drag'].includes(body.operation))invalidatePlaneDrag();return sessionCommand(body,revision,(receipt,previous)=>{const category=classifyFrontendOperation(body.operation);if(isWritableRef.current){if(category==='milestone')autoSaveRef.current?.markSaved(receipt.workspace_revision);else if(category==='debounced')autoSaveRef.current?.markDirty();}if(typeof receipt.scene_revision==='number'&&receipt.scene_revision>(previous?.scene_revision??-1)&&!['preview_update','preview_clear','plane_drag','visibility','presentation_update','playback','camera'].includes(body.operation))ownSceneRevsRef.current.add(receipt.scene_revision);if(!previous)return;const display=body.operation==='display'?body:body.display;if(!display?.style?.mode)return;const viewId=Number(body.view??previous.snapshot.spec.views[0]?.id??0);if(display.style.mode!=='surface_lic'){renderTransitions.current.delete(viewId);return;}const layer=previous.snapshot.spec.layers.find(value=>value.input===body.id&&value.view===viewId);if(layer?.style?.mode==='surface_lic')return;renderTransitions.current.set(viewId,{sessionId:identityRef.current,revision:receipt.scene_revision,id:body.id,layer:layer?structuredClone(layer):undefined,spec:structuredClone(previous.snapshot.spec)});});},[sessionCommand]);
  /** 握手/首帧失败仅补偿仍停留在该次LIC提交的场景；后续修订绝不覆盖。 */
  async function renderFailed(viewId:number,message:string){const pending=renderTransitions.current.get(viewId);if(!pending||pending.sessionId!==identityRef.current){setError(message);return;}renderTransitions.current.delete(viewId);const before=pending.layer;const body:Command=before?{operation:'display',id:pending.id,view:viewId,field:before.field??null,color:before.color||{},style:before.style||{},helpers:before.helpers||{}}:{operation:'apply',spec:pending.spec};try{await client.command(pending.sessionId,body,pending.revision);await refresh();setError(`${message}；已恢复进入LIC前的显示和渲染模式`);}catch(error){await refresh().catch(()=>{});setError(`${message}；自动回退未执行：${(error as Error).message}`);}}
  useEffect(()=>{if(id&&status==='ready')onSessionReady?.(id);},[id,status,onSessionReady]);
@@ -415,7 +500,8 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
    openDataFile({root_id:item.root_id||'_uploads',path:item.path||item.asset_id,name:item.name,file_name:item.name,display_path:item.oss_key},item.view as DataMode,true);
    return;
   }
-  await opened(()=>client.appendAsset(id,item.asset_id!));
+  const token=workspace.fencingTokenRef?.current;
+  await opened(()=>token!==undefined?client.appendAsset(id,item.asset_id!,undefined,token):client.appendAsset(id,item.asset_id!));
  }
  function cancelUpload(){uploadAbortRef.current?.abort();}
  function isAbortError(error:unknown):boolean{return (error instanceof DOMException&&error.name==='AbortError')||(error as {name?:string})?.name==='AbortError';}
@@ -448,7 +534,8 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
     openDataFile({root_id:uploaded.root_id||'_uploads',path:uploaded.path||uploaded.artifact_id,name:next.name,file_name:next.name,display_path:uploaded.oss_key},view as DataMode,true,true);
     return {...next,status:'opened'};
    }
-   await run(()=>client.appendAsset(sid,uploaded.artifact_id));
+   const token=workspace.fencingTokenRef?.current;
+   await run(()=>token!==undefined?client.appendAsset(sid,uploaded.artifact_id,undefined,token):client.appendAsset(sid,uploaded.artifact_id));
    openedMesh=true;
    return {...next,status:'opened'};
   };
@@ -539,7 +626,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
   if(openedMesh){const next=await refresh();setSelected(next.snapshot.spec.pipeline.at(-1)?.id||'');}
   if(outcomes.length>0&&outcomes.every(value=>value.status==='opened'))closeDialog();
  }
- async function opened(action:()=>Promise<any>){requireSourceAccess();const max=limitsRef.current.maxSessionAssets;if(sourcesCountRef.current+assetsRef.current.length>=max){const message=`单个会话最多只能加载 ${max} 个可视化资产，请先移除部分资产后再添加`;quick(message);throw new Error(message);}const request=fileGeneration.current,sid=id;ownMutationActiveRef.current++;try{await run(action);if(request!==fileGeneration.current||sid!==identityRef.current)return;setDrafts({});setAsset(undefined);setSavedSpec('');setActiveData(null);closeDialog();setNotice('已打开，原始资源保持原位');const next=await refresh();if(typeof next.scene_revision==='number')ownSceneRevsRef.current.add(next.scene_revision);setSelected(next.snapshot.spec.pipeline.at(-1)?.id||next.snapshot.spec.sources.at(-1)?.id||'');}finally{ownMutationActiveRef.current=Math.max(0,ownMutationActiveRef.current-1);}}
+ async function opened(action:()=>Promise<any>){requireSourceAccess();const max=limitsRef.current.maxSessionAssets;if(sourcesCountRef.current+assetsRef.current.length>=max){const message=`单个会话最多只能加载 ${max} 个可视化资产，请先移除部分资产后再添加`;quick(message);throw new Error(message);}const request=fileGeneration.current,sid=id;ownMutationActiveRef.current++;try{const result=await run(action);if(request!==fileGeneration.current||sid!==identityRef.current)return;if(result&&typeof result.workspace_revision==='number'&&result.workspace_revision>0)autoSaveRef.current?.markSaved(result.workspace_revision);setDrafts({});setAsset(undefined);setSavedSpec('');setActiveData(null);closeDialog();setNotice('已打开，原始资源保持原位');const next=await refresh();if(typeof next.scene_revision==='number')ownSceneRevsRef.current.add(next.scene_revision);setSelected(next.snapshot.spec.pipeline.at(-1)?.id||next.snapshot.spec.sources.at(-1)?.id||'');}finally{ownMutationActiveRef.current=Math.max(0,ownMutationActiveRef.current-1);}}
  async function save(newAsset=false){const request=fileGeneration.current,sid=id;if(!spec)throw new Error('场景尚未就绪');await workspace.whenIdle();const latest=await refresh();const saved=await run(()=>client.save(name,latest.snapshot.spec,newAsset?undefined:asset),false);if(request!==fileGeneration.current||sid!==identityRef.current)return;setAsset(saved);setSavedSpec(canonical(latest.snapshot.spec));closeDialog();setNotice(`已保存 ${saved.name} · r${saved.revision}`);}
  async function openSaved(){const request=fileGeneration.current,sid=id;const value=await client.asset(selectedItem);if(request!==fileGeneration.current||sid!==identityRef.current)return;if(!value.spec)throw new Error('保存配置缺少固定spec');await command({operation:'apply',spec:value.spec});if(request!==fileGeneration.current||sid!==identityRef.current)return;setAsset(value);setName(value.name);setSavedSpec(canonical(value.spec));setDrafts({});closeDialog();}
  async function remove(identity=selected){invalidatePick();if(drafts[identity]?.isNew){if(identity===selected)await cancelDraft();return;}const value=await client.query<Data>(id,{operation:'delete_preview',id:identity});setSelected(identity);setItems(value.affected||[]);setDialog('delete');}
@@ -602,7 +689,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  /** 从资产中移除：同时从所有窗口撤下，窗口本身保留为空白。 */
  function removeAsset(key:string){const asset=assetsRef.current.find(a=>a.key===key);commitAssets(assetsRef.current.filter(a=>a.key!==key));commitWindows(windowsRef.current.map(w=>({...w,assets:w.assets.filter(k=>k!==key)})));if(selectedDataAsset===key)setSelectedDataAsset(null);if(asset)quick(`已从资产中移除「${parseDataAssetMeta(asset).displayName}」，并从所有视图撤下`,'info');}
  /** 案例按类别分流：网格进三维场景，其余在对应数据视图打开，统一登记到左侧可视化资产。 */
- function openExample(identity:string){const item=(items as ExampleItem[]).find(value=>value.id===identity);if(!item)return;if(item.view!=='mesh'&&item.root_id&&item.path){openDataFile({root_id:item.root_id,path:item.path,name:item.name},item.view);setNotice(`已在${{tensor:'张量',table:'表格',chart:'折线',text:'文本',image:'图片',video:'视频'}[item.view]}视图打开案例`);return;}safe(()=>opened(()=>client.openExample(id,identity)));}
+ function openExample(identity:string){const item=(items as ExampleItem[]).find(value=>value.id===identity);if(!item)return;if(item.view!=='mesh'&&item.root_id&&item.path){openDataFile({root_id:item.root_id,path:item.path,name:item.name},item.view);setNotice(`已在${{tensor:'张量',table:'表格',chart:'折线',text:'文本',image:'图片',video:'视频'}[item.view]}视图打开案例`);return;}const token=workspace.fencingTokenRef?.current;safe(()=>opened(()=>token!==undefined?client.openExample(id,identity,token):client.openExample(id,identity)));}
  /** 探针/线段结果在数据区开一个表格视图；同一对象只开一个，再点就切过去。 */
  function openResultView(identity:string){const target=[...(spec?.pipeline||[]),...(spec?.probes||[])].find(n=>n.id===identity);if(!target)return;const key=`result:${identity}`,name=target.name||target.id;const asset:DataAsset={key,name:`${name} 表格`,root_id:'',path:`${name} 的提取结果`,result:{node:identity,kind:target.type?'plot_over_line':'probe'}};if(!assetsRef.current.some(a=>a.key===key))commitAssets([...assetsRef.current,asset]);showAsset(asset,'table');}
  /** 关闭窗口不影响资产；没有三维视图时焦点落到剩下的最后一个数据窗口。 */
@@ -651,8 +738,33 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
   {name:'视图',items:[{label:'左右分割',icon:Columns2,disabled:busy||spec.views.length>=4,run:()=>safe(()=>createSceneView({view_type:'render',direction:'horizontal',blank:true}))},{label:'上下分割',icon:Rows2,disabled:busy||spec.views.length>=4,run:()=>safe(()=>createSceneView({view_type:'render',direction:'vertical',blank:true}))},{label:'新建折线图窗',icon:ChartNoAxesCombined,disabled:busy||spec.views.length>=4,run:()=>safe(()=>createSceneView({view_type:'line_chart'}))},{label:'适窗',icon:Maximize,disabled:!viewArg.view&&viewArg.view!==0,run:()=>safe(()=>command({operation:'camera',view:activeView}))}]},
   {name:'播放',items:[{label:'正放',icon:Play,disabled:!activeTimeline.length||busy,run:()=>safe(()=>command({operation:'playback',action:'play',direction:1},false))},{label:'暂停',icon:Pause,disabled:!activeTimeline.length||busy,run:()=>safe(()=>command({operation:'playback',action:'pause'},false))},{label:'停止',icon:Square,disabled:!activeTimeline.length||busy,run:()=>safe(()=>command({operation:'playback',action:'stop'},false))}]},
  ];
+ const lockState=workspace.lock??null;
+ const restoreWarnings=workspace.restoreWarnings??[];
+ const lockedByOther=isWritable&&Boolean(lockState?.locked&&!lockState.is_owner);
+ const isLockOwner=isWritable&&Boolean(lockState?.is_owner);
+ const lockHolderName=lockState?.holder_username||lockState?.holder_user_id||'其他成员';
+ const savedRevDisplay=Math.max(workspace.workspaceRevision??0,autoSaveStatus.lastSavedRevision,lockState?.is_owner?(lockState.saved_revision||0):0);
+ const lockMode:'readonly'|'locked'|'editing'|'browsing'=!isWritable?'readonly':lockedByOther?'locked':isLockOwner?'editing':'browsing';
+ async function finishEditing(){
+  const res=await workspace.releaseLock();
+  if(res&&res.workspace_revision>0)autoSaveRef.current?.markSaved(res.workspace_revision);
+  else autoSaveRef.current?.reset(savedRevDisplay);
+  setNotice('已保存并释放编辑锁，其他成员现在可以编辑');
+ }
+ async function confirmTakeover(){
+  const res=await workspace.takeoverLock();
+  closeDialog();
+  if(res?.synced_revision)autoSaveRef.current?.markSaved(res.synced_revision);
+  else autoSaveRef.current?.reset(workspace.workspaceRevision);
+  setNotice('已同步原编辑者最新改动并接管编辑锁');
+ }
+ async function loadLatestRevision(){
+  const res=await workspace.restoreWorkspace();
+  if(res?.workspace_revision)autoSaveRef.current?.markSaved(res.workspace_revision);
+  setNotice(`已加载任务工作区最新版本 r${res?.workspace_revision??workspace.workspaceRevision}`);
+ }
  const importBadge=jobImportCount?<span className="vis-count-badge">{jobImportCount} 个可导入</span>:null;
- return <div className="vis-workbench" data-embedded={embedded||undefined} data-vis-theme={appliedTheme} ref={root} data-session-id={id} data-session-status={status} data-scene-revision={state?.scene_revision} data-rendered-scene-revision={renderedSceneRevision!==undefined&&renderedSceneRevision>=0?renderedSceneRevision:undefined} data-ui-revision={state?.ui_revision??0} data-rendered-ui-revision={connected?settledUiRev:undefined} data-render-busy={String(renderBusy)} style={{'--vis-left-w':panels.left?`${leftWidth}px`:undefined,'--vis-right-w':panels.right?`${rightWidth}px`:undefined} as React.CSSProperties}>
+ return <div className="vis-workbench" data-embedded={embedded||undefined} data-vis-theme={appliedTheme} ref={root} data-session-id={id} data-session-status={status} data-lock-mode={lockMode} data-workspace-revision={savedRevDisplay} data-scene-revision={state?.scene_revision} data-rendered-scene-revision={renderedSceneRevision!==undefined&&renderedSceneRevision>=0?renderedSceneRevision:undefined} data-ui-revision={state?.ui_revision??0} data-rendered-ui-revision={connected?settledUiRev:undefined} data-render-busy={String(renderBusy)} style={{'--vis-left-w':panels.left?`${leftWidth}px`:undefined,'--vis-right-w':panels.right?`${rightWidth}px`:undefined} as React.CSSProperties}>
  <header className="vis-topbar">
   {!embedded&&<h1 className="vis-title">三维物理场可视化</h1>}
   <nav className="vis-topbar-menus" data-aligned={panels.left&&embedded||undefined} aria-label="菜单"><details className="vis-file-menu" ref={fileMenu}><summary>文件<ChevronDown size={12} aria-hidden="true"/></summary><nav>{onJobImport&&<button disabled={!connected} onClick={()=>{if(fileMenu.current)fileMenu.current.open=false;onJobImport();}}>{jobImportLabel}</button>}{[['server','打开服务器文件'],['upload','上传文件并打开'],['artifact','打开已上传资源'],['example','选择案例导入'],['open','打开保存配置'],['json','场景JSON'],['save','保存配置'],['export','导出结果']].map(([key,label])=><button disabled={!connected||!sourceAccess&&["server","upload","artifact","example"].includes(key)} aria-label={label} key={key} onClick={()=>{if(fileMenu.current)fileMenu.current.open=false;beforeFile(()=>fileAction(key));}}>{label}</button>)}<button onClick={()=>{if(fileMenu.current)fileMenu.current.open=false;safe(record);}}>{recording?'停止录制':'录制实际视口'}</button></nav></details>
@@ -667,6 +779,12 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
   </div>
   {!embedded&&<><span className="vis-header-status">{connected?(busy?'处理中…':`r${state?.scene_revision}`):'—'}</span><ToolButton icon={RefreshCw} label="刷新状态" onClick={()=>safe(()=>refresh())}/></>}
  </header>
+ {connected&&(lockedByOther||workspace.peerSaved||workspace.lockNotice||restoreWarnings.length>0)&&<div className="vis-collab-strip">
+  {lockedByOther&&<div className="vis-collab-banner" data-state="locked" role="status"><Lock size={14} aria-hidden="true"/><span>只读浏览 · <strong>{lockHolderName}</strong> 正在编辑（视口旋转与播放不受影响）</span><button type="button" className="vis-collab-action" disabled={busy} onClick={()=>setDialog('takeover')}>接管编辑</button></div>}
+  {!lockedByOther&&workspace.peerSaved&&workspace.peerSaved.revision>savedRevDisplay&&<div className="vis-collab-banner" data-state="update" role="status"><RefreshCw size={14} aria-hidden="true"/><span>有新版本 <strong>r{workspace.peerSaved.revision}</strong>{workspace.peerSaved.updatedBy?`（由 ${workspace.peerSaved.updatedBy} 保存）`:''}</span><button type="button" className="vis-collab-action" disabled={busy} onClick={()=>safe(loadLatestRevision)}>加载最新</button><button type="button" className="vis-collab-dismiss" aria-label="忽略新版本提示" onClick={workspace.dismissPeerSaved}>×</button></div>}
+  {workspace.lockNotice&&<div className="vis-collab-banner" data-state="info" role="status"><span>{workspace.lockNotice}</span><button type="button" className="vis-collab-dismiss" aria-label="关闭锁状态提示" onClick={workspace.clearLockNotice}>×</button></div>}
+  {restoreWarnings.length>0&&<div className="vis-collab-banner" data-state="warn" role="status"><span>恢复提示：{restoreWarnings.join('；')}</span><button type="button" className="vis-collab-dismiss" aria-label="关闭恢复告警" onClick={workspace.clearRestoreWarnings}>×</button></div>}
+ </div>}
  {error&&state&&<div role="alert" className="vis-error">{error}{(status==='failed'||status==='lost')&&<button onClick={()=>void workspace.reconnect()}>重新连接</button>}<button aria-label="关闭错误" onClick={()=>setError('')}>×</button></div>}{notice&&<div role="status" className="vis-notice">{notice}<button aria-label="关闭通知" onClick={()=>setNotice('')}>×</button></div>}
  <div className="vis-body">
  <SidePanel side="left" open={panels.left} onToggle={()=>togglePanel('left')} onResize={setLeftWidth} label="资产面板" className="vis-pipeline" defaultWidth={268}>
@@ -683,13 +801,14 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
   <div className="vis-panel-heading"><h2>属性</h2><button type="button" className="vis-icon-button" aria-label="收起属性面板" title="收起" onClick={()=>togglePanel('right')}><ChevronsRight size={15} aria-hidden="true"/></button></div><div className="vis-property-content">{inspectedDataAsset?(()=>{const meta=parseDataAssetMeta(inspectedDataAsset);const mode=inspectedDataAsset.result?'table':defaultDataMode(inspectedDataAsset.file_name||inspectedDataAsset.path);const Icon=mode==='tensor'?Boxes:mode==='chart'?ChartLine:mode==='text'?FileText:mode==='image'?ImageIcon:mode==='video'?Film:Table2;return <><div className="vis-object-card"><span className="vis-object-icon"><Icon size={16} strokeWidth={1.7} aria-hidden="true"/></span><p className="vis-current-object"><strong title={meta.displayName}>{meta.displayName}</strong><span className="vis-asset-type">{meta.shortType}</span></p><p className="vis-object-meta"><span>{meta.suffix?`${meta.fullType} (${meta.suffix})`:meta.fullType}</span></p></div><AssetInfoPanel meta={meta}/></>;})():node?(()=>{const rootSource=selectedSource||rootSourceOf(spec,node.id);const sourceMeta=rootSource?parseSourceMeta(rootSource):null;const cardName=selectedSource&&sourceMeta?sourceMeta.displayName:(node.name||node.id);const hasParameters=!!node.input&&kind!=='surface',hasDisplay=!selectedSource&&kind!=='probe',hasSource=!!sourceMeta;const tab=propertyTab==='source'&&hasSource?'source':propertyTab==='parameters'&&hasParameters?'parameters':propertyTab==='display'&&hasDisplay?'display':hasSource&&selectedSource?'source':hasParameters?'parameters':hasDisplay?'display':'source';return <><div className="vis-object-card">{(()=>{const Icon=selectedSource?Box:analysisIcon(kind);return <span className="vis-object-icon"><Icon size={16} strokeWidth={1.7} aria-hidden="true"/></span>;})()}<p className="vis-current-object"><strong title={cardName}>{cardName}</strong>{selectedSource&&sourceMeta&&<span className="vis-asset-type">{sourceMeta.shortType}</span>}{draft&&<span className="vis-draft-badge">未应用</span>}</p>{profile?<p className="vis-object-meta"><span>{profile.points} 点</span><span>{profile.cells} 单元</span><span>{view?.name||`RenderView${activeView+1}`}</span>{profile.points===0&&<span>结果为空</span>}</p>:sourceMeta?<p className="vis-object-meta"><span>{sourceMeta.suffix?`${sourceMeta.fullType} (${sourceMeta.suffix})`:sourceMeta.fullType}</span></p>:null}</div><div className="vis-property-tabs" role="tablist" aria-label="属性分类">{hasParameters&&<button type="button" role="tab" aria-selected={tab==='parameters'} onClick={()=>setPropertyTab('parameters')}>参数</button>}{hasDisplay&&<button type="button" role="tab" aria-selected={tab==='display'} onClick={()=>setPropertyTab('display')}>显示</button>}{hasSource&&<button type="button" role="tab" aria-selected={tab==='source'} onClick={()=>setPropertyTab('source')}>来源</button>}</div><div className="vis-property-page" hidden={tab!=='parameters'}>{node.input&&kind!=='surface'&&<fieldset disabled={dragging} className="vis-parameter-fieldset"><ParameterEditor key={selected} node={node} fields={snapshot.datasets[node.input]?.fields||fields} seedSurfaces={snapshot.seed_surfaces} range={range} rangeError={rangeError} previewVisible={previewVisible} canPreview={canPreview} onChange={editNode} onPreview={()=>safe(showPreview)} onHidePreview={()=>safe(hidePreview)} picking={pickEnabled} onPick={()=>{setPickEnabled(value=>!value);setInteraction(pickEnabled?'rotate':'select');}}/></fieldset>}{kind==='probe'&&<Check label="显示Probe注记" value={(node.views?.[String(activeView)] as Data|undefined)?.label??true} onChange={v=>safe(()=>command({operation:'probe_visibility',id:selected,view:activeView,label:v}))}/>}{['probe','plot_over_line'].includes(kind)&&<section><h3>提取结果</h3><button onClick={()=>safe(()=>query())}>{kind==='probe'?'当前数值':'重新取样'}</button>{kind==='probe'&&<button disabled={!snapshot.times.length} onClick={()=>safe(()=>query('temporal'))}>时间曲线</button>}<button disabled={draft?.isNew} onClick={()=>openResultView(selected)}>表格视图</button><button onClick={()=>beforeFile(()=>{setExportOptions(previous=>({...previous,format:'csv'}));setDialog('export');})}>导出 CSV</button>{chart.x_choices&&kind==='plot_over_line'&&(()=>{const selectedY:string[]=Array.isArray(chart.y_arrays)?chart.y_arrays:[],yChoices=(chart.y_choices||[]) as Data[];const toggleY=(value:string,checked:boolean)=>{const next=checked?(selectedY.includes(value)?selectedY:[...selectedY,value]):selectedY.filter(item=>item!==value);if(!next.length)return;safe(()=>chartUpdate({y_arrays:next}));};return <><SelectField label="X 轴" value={chart.x_array} options={chart.x_choices.map((x:Data)=>({value:x.value,label:x.text}))} onChange={v=>safe(()=>chartUpdate({x_array:v}))}/><div className="vis-y-picker" role="group" aria-label="Y 轴物理量"><div className="vis-y-head"><span>Y 轴物理量</span><small>已选 {selectedY.length} 项</small><span className="vis-topbar-spacer"/><button type="button" className="vis-y-action" disabled={!yChoices.length||selectedY.length===yChoices.length} onClick={()=>safe(()=>chartUpdate({y_arrays:yChoices.map(x=>String(x.value))}))}>全选</button><button type="button" className="vis-y-action" disabled={selectedY.length<=1} onClick={()=>safe(()=>chartUpdate({y_arrays:selectedY.slice(0,1)}))}>仅保留首项</button></div><div className="vis-y-list">{yChoices.map((x:Data)=>{const value=String(x.value),seriesIndex=selectedY.indexOf(value),checked=seriesIndex>=0,onlyOne=checked&&selectedY.length===1;return <label key={value} className="vis-y-option" data-checked={checked||undefined} data-series={checked?seriesIndex%6:undefined}><input type="checkbox" checked={checked} disabled={onlyOne} title={onlyOne?'至少保留一条 Y 轴曲线':undefined} onChange={event=>toggleY(value,event.target.checked)}/><i className="vis-y-swatch" aria-hidden="true"/><span>{x.text}</span></label>;})}</div></div></>;})()}{kind==='probe'&&history.headers&&<ChartView data={history} title="Probe 时间曲线"/>}<ResultTable data={queryResult}/></section>}</div><div className="vis-property-page" hidden={tab!=='display'}>{hasDisplay&&<DisplayEditor layer={display} fields={fields} kind={kind} mode={mode} planeVisible={previewVisible} automaticRange={fields.find(field=>field.name===display.field?.name&&field.association===(display.field?.association||'point'))?.range||undefined} rememberedRange={ranges.current.get(rangeIdentity(selected,activeView,display.field))} onChange={editDisplay}/>}</div>{sourceMeta&&<div className="vis-property-page" hidden={tab!=='source'}><AssetInfoPanel meta={sourceMeta} times={rootSource&&sourceTimesMap[rootSource.id]?sourceTimesMap[rootSource.id]:snapshot.times}/></div>}</>;})():<p className="vis-property-empty">选择对象查看属性。</p>}</div>{!inspectedDataAsset&&node&&!selectedSource&&<div className="vis-apply"><span className="vis-apply-state">{draft?`${Math.max(1,dirty.length)} 项修改未应用`:'没有未应用的修改'}</span><button disabled={!draft||busy} onClick={()=>safe(()=>applyDraft())}>{kind==='surface'?'应用属性':'应用'}</button><button disabled={!draft||busy} onClick={()=>safe(cancelDraft)}>{kind==='surface'?'取消属性':'取消修改'}</button></div>}
  </SidePanel>
  </div>
- <footer className="vis-statusbar" aria-label="状态"><span className="vis-status-dot" data-status={status}/>{connected?(busy?'处理中…':'会话已连接'):status==='failed'||status==='lost'?'会话已断开':'未连接'}<span>渲染：{preferredMode==='remote'?'远程':'本地'}</span><span>场景修订 r{state?.scene_revision??'—'}</span><span>视图 {windowKeys.length}</span><span className="vis-topbar-spacer"/>{profile&&<span>{profile.points.toLocaleString()} 点 · {profile.cells.toLocaleString()} 单元</span>}</footer>
+ <footer className="vis-statusbar" aria-label="状态"><span className="vis-status-dot" data-status={status}/>{connected?(busy?'处理中…':'会话已连接'):status==='failed'||status==='lost'?'会话已断开':'未连接'}<span>渲染：{preferredMode==='remote'?'远程':'本地'}</span><span>场景修订 r{state?.scene_revision??'—'}</span><span>视图 {windowKeys.length}</span>{connected&&<span className="vis-lock-pill" data-lock-mode={lockMode}>{lockMode==='readonly'?'只读复查':lockMode==='locked'?`只读浏览 · ${lockHolderName} 编辑中`:lockMode==='editing'?(autoSaveStatus.state==='saving'?'编辑中 · 正在保存…':autoSaveStatus.dirty?'编辑中 · 待自动保存':savedRevDisplay>0?`编辑中 · 已自动保存 r${savedRevDisplay}`:'编辑中（你持有锁）'):(savedRevDisplay>0?`浏览中 · 已保存 r${savedRevDisplay}`:'浏览中')}</span>}{connected&&isLockOwner&&<button type="button" className="vis-lock-release-btn" disabled={busy} onClick={()=>safe(finishEditing)}><CheckIcon size={12} aria-hidden="true"/>完成编辑</button>}<span className="vis-topbar-spacer"/>{profile&&<span>{profile.points.toLocaleString()} 点 · {profile.cells.toLocaleString()} 单元</span>}</footer>
  {job&&<section className="vis-output" aria-label="输出状态"><strong>{job.format} · {job.status}</strong><ExportProgress progress={job.progress}/>{outputPolling.error&&<span role="alert">{outputPolling.error}</span>}{outputPolling.canRetry&&<button onClick={outputPolling.retry}>重新查询输出状态</button>}{['running','queued'].includes(job.status)&&<button onClick={()=>safe(async()=>setJob(await client.cancelExport(job.visualization_id,job.export_id)))}>取消输出</button>}{job.status==='succeeded'&&job.files.map(file=><a key={file.name} href={client.downloadUrl(job,file.name)} download>{file.name} ({file.size} bytes · SHA256 {file.sha256})</a>)}{job.error&&<span role="alert">{job.error}</span>}</section>}
  {dialog==='upload'&&<UploadModal open theme={appliedTheme} busy={busy} items={uploadItems} onClose={closeDialog} onUpload={(files,relPaths)=>safe(()=>uploadFiles(files,relPaths))} onOpenUploaded={item=>safe(()=>openUploadedOutcome(item))} onCancelUpload={cancelUpload} canCancelUpload={canCancelUpload}/>}
- {dialog&&dialog!=='upload'&&<Dialog title={{server:'打开服务器文件',artifact:'打开已上传资源',example:'选择案例导入',open:'打开保存配置',json:'场景JSON',save:'保存配置',export:'导出结果',rename:'重命名对象',delete:'删除影响确认',drafts:'处理未应用草稿'}[dialog]||dialog} onClose={closeDialog}>
- {dialog==='server'&&<><ServerFileBrowser client={client} onSelect={item=>{if(renderedFileGeneration===fileGeneration.current&&fileBusy.current!==renderedFileGeneration)setFileSelection(item);}} assetsUrl={fileBrowserAssetsUrl}/><NumberField label="复合网格块编号（留空打开整体）" value={block} min={0} onChange={v=>setBlock(String(v))}/><button disabled={!fileSelection||busy} onClick={()=>{if(fileSelection&&isDataFile(fileSelection.path)){openDataFile(fileSelection);return;}safe(async()=>{const request=fileGeneration.current;fileBusy.current=request;try{await opened(()=>client.openServerFile(id,{...fileSelection!,...(block===''?{}:{block:Number(block)})}));}finally{if(fileBusy.current===request)fileBusy.current=null;}});}}>{fileSelection&&isDataFile(fileSelection.path)?'打开数据视图':'打开选中文件'}</button></>}
+ {dialog&&dialog!=='upload'&&<Dialog title={{server:'打开服务器文件',artifact:'打开已上传资源',example:'选择案例导入',open:'打开保存配置',json:'场景JSON',save:'保存配置',export:'导出结果',rename:'重命名对象',delete:'删除影响确认',drafts:'处理未应用草稿',takeover:'接管任务编辑'}[dialog]||dialog} onClose={closeDialog}>
+ {dialog==='takeover'&&<><p>当前由 <strong>{lockHolderName}</strong> 正在编辑该任务。点击确认后，后端会先自动将 {lockHolderName} 的全部未落盘改动保存至 OSS，再将你的工作区同步至最新版本并移交编辑锁。</p><div className="vis-dialog-actions"><button type="button" disabled={busy} onClick={()=>safe(confirmTakeover)}>确认接管编辑</button><button type="button" onClick={closeDialog}>取消</button></div></>}
+ {dialog==='server'&&<><ServerFileBrowser client={client} onSelect={item=>{if(renderedFileGeneration===fileGeneration.current&&fileBusy.current!==renderedFileGeneration)setFileSelection(item);}} assetsUrl={fileBrowserAssetsUrl}/><NumberField label="复合网格块编号（留空打开整体）" value={block} min={0} onChange={v=>setBlock(String(v))}/><button disabled={!fileSelection||busy} onClick={()=>{if(fileSelection&&isDataFile(fileSelection.path)){openDataFile(fileSelection);return;}safe(async()=>{const request=fileGeneration.current;fileBusy.current=request;try{const payload={...fileSelection!,...(block===''?{}:{block:Number(block)})};const token=workspace.fencingTokenRef?.current;await opened(()=>token!==undefined?client.openServerFile(id,payload,token):client.openServerFile(id,payload));}finally{if(fileBusy.current===request)fileBusy.current=null;}});}}>{fileSelection&&isDataFile(fileSelection.path)?'打开数据视图':'打开选中文件'}</button></>}
  {dialog==='example'&&<><ExamplePicker items={items as ExampleItem[]} formats={formats} value={selectedItem} onChange={setSelectedItem} onOpen={identity=>{if(!busy)openExample(identity);}}/><button disabled={!selectedItem||busy} onClick={()=>openExample(selectedItem)}>打开</button></>}
- {['artifact','open'].includes(dialog)&&<><SelectField label="选择项目" value={selectedItem} options={[{value:'',label:'请选择'},...items.map(item=>({value:item.visualization_id||item.asset_id||item.id,label:(item.name||item.filename||item.id)+(item.revision?` · r${item.revision}`:'')}))]} onChange={setSelectedItem}/>{dialog==='artifact'&&<Row label="集合成员（可选）"><input aria-label="集合成员（可选）" value={member} onChange={e=>setMember(e.target.value)}/></Row>}<button disabled={!selectedItem||busy} onClick={()=>safe(()=>{if(dialog==='open')return openSaved();const picked=items.find(item=>(item.artifact_id||item.id)===selectedItem);if(picked?.view&&picked.view!=='mesh'){openDataFile({root_id:'_uploads',path:selectedItem,name:picked.name||selectedItem,file_name:picked.name||selectedItem,display_path:picked.oss_key},picked.view as DataMode,true);return;}return opened(()=>client.appendAsset(id,selectedItem,member));})}>打开</button></>}
+ {['artifact','open'].includes(dialog)&&<><SelectField label="选择项目" value={selectedItem} options={[{value:'',label:'请选择'},...items.map(item=>({value:item.visualization_id||item.asset_id||item.id,label:(item.name||item.filename||item.id)+(item.revision?` · r${item.revision}`:'')}))]} onChange={setSelectedItem}/>{dialog==='artifact'&&<Row label="集合成员（可选）"><input aria-label="集合成员（可选）" value={member} onChange={e=>setMember(e.target.value)}/></Row>}<button disabled={!selectedItem||busy} onClick={()=>safe(()=>{if(dialog==='open')return openSaved();const picked=items.find(item=>(item.artifact_id||item.id)===selectedItem);if(picked?.view&&picked.view!=='mesh'){openDataFile({root_id:'_uploads',path:selectedItem,name:picked.name||selectedItem,file_name:picked.name||selectedItem,display_path:picked.oss_key},picked.view as DataMode,true);return;}const token=workspace.fencingTokenRef?.current;return opened(()=>token!==undefined?client.appendAsset(id,selectedItem,member,token):client.appendAsset(id,selectedItem,member));})}>打开</button></>}
  {dialog==='json'&&<><textarea aria-label="场景JSON编辑器" value={json} onChange={e=>setJson(e.target.value)} rows={20}/><button onClick={()=>safe(async()=>{await command({operation:'apply',spec:JSON.parse(json)});closeDialog();})}>应用场景JSON</button></>}
  {dialog==='save'&&<><Row label="配置名称"><input aria-label="配置名称" value={name} onChange={e=>setName(e.target.value)}/></Row><button disabled={busy} onClick={()=>safe(()=>save(false))}>{asset?'保存后续修订':'保存新配置'}</button>{asset&&<button onClick={()=>safe(()=>save(true))}>另存为新配置</button>}</>}
  {dialog==='rename'&&<><Row label="对象名称"><input aria-label="对象名称" value={name} onChange={e=>setName(e.target.value)}/></Row><button onClick={()=>safe(async()=>{if(draft?.isNew)editNode({...node!,name});else await command({operation:'object_rename',id:selected,name});closeDialog();})}>确认重命名</button></>}

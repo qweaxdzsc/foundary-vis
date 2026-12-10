@@ -701,3 +701,28 @@
 .vis-image-checker{background-color:var(--vis-well);background-image:linear-gradient(45deg,rgba(128,128,128,.16) 25%,transparent 25%),linear-gradient(-45deg,rgba(128,128,128,.16) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(128,128,128,.16) 75%),linear-gradient(-45deg,transparent 75%,rgba(128,128,128,.16) 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0}
 .vis-video-stage{flex:1;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#090d14;padding:12px}
 .vis-video-player{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;border-radius:6px;background:#000;outline:none}
+
+/* 任务级共享工作区持久化、单人锁四态提示与独立启动页续接卡片 */
+.vis-collab-strip{display:flex;flex-direction:column;gap:0;border-bottom:1px solid var(--vis-line);background:var(--vis-surface);z-index:12}
+.vis-collab-banner{display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:12px;line-height:1.4;color:var(--vis-ink);border-top:1px solid var(--vis-line-soft)}
+.vis-collab-banner:first-child{border-top:0}
+.vis-collab-banner[data-state=locked]{background:color-mix(in srgb,var(--vis-warn) 12%,var(--vis-surface));color:var(--vis-warn)}
+.vis-collab-banner[data-state=update]{background:color-mix(in srgb,var(--vis-accent) 10%,var(--vis-surface));color:var(--vis-accent)}
+.vis-collab-banner[data-state=warn]{background:color-mix(in srgb,var(--vis-warn) 10%,var(--vis-surface));color:var(--vis-warn)}
+.vis-collab-banner[data-state=info]{background:var(--vis-well);color:var(--vis-ink)}
+.vis-collab-banner>span{flex:1;min-width:0}
+.vis-workbench button.vis-collab-action{height:24px;padding:0 10px;border-radius:5px;border:1px solid currentColor;background:transparent;color:inherit;font-size:11.5px;font-weight:600;flex-shrink:0}
+.vis-workbench button.vis-collab-action:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.vis-workbench button.vis-collab-dismiss{border:0;background:transparent;color:inherit;padding:0 4px;font-size:15px;opacity:.75;flex-shrink:0}
+.vis-workbench button.vis-collab-dismiss:hover{opacity:1;background:transparent}
+.vis-lock-pill{display:inline-flex;align-items:center;gap:5px;height:18px;padding:0 8px;border-radius:999px;font-family:var(--vis-sans)!important;font-size:11px!important;font-weight:500;border:1px solid var(--vis-line);background:var(--vis-well);color:var(--vis-muted)}
+.vis-lock-pill[data-lock-mode=editing]{border-color:color-mix(in srgb,#22a06b 40%,transparent);background:color-mix(in srgb,#22a06b 12%,var(--vis-surface));color:#1f8a5b}
+.vis-workbench[data-vis-theme=dark] .vis-lock-pill[data-lock-mode=editing]{color:#4ade80}
+.vis-lock-pill[data-lock-mode=locked]{border-color:color-mix(in srgb,var(--vis-warn) 40%,transparent);background:color-mix(in srgb,var(--vis-warn) 12%,var(--vis-surface));color:var(--vis-warn)}
+.vis-lock-pill[data-lock-mode=readonly]{border-color:var(--vis-line);background:var(--vis-well);color:var(--vis-faint)}
+.vis-workbench button.vis-lock-release-btn{display:inline-flex;align-items:center;gap:3px;height:19px;padding:0 7px;border-radius:4px;font-size:11px;border:1px solid var(--vis-line);background:var(--vis-surface);color:var(--vis-ink)}
+.vis-workbench button.vis-lock-release-btn:hover{border-color:var(--vis-accent);color:var(--vis-accent)}
+.vis-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.vis-launcher-workspace{display:flex;flex-direction:column;gap:3px;padding:10px 14px;margin-bottom:14px;border-radius:8px;border:1px solid color-mix(in srgb,var(--vis-accent) 32%,var(--vis-line));background:color-mix(in srgb,var(--vis-accent) 7%,var(--vis-surface));font-size:12px;color:var(--vis-ink)}
+.vis-launcher-workspace strong{font-size:12.5px;color:var(--vis-accent)}
+.vis-launcher-lock-hint{color:var(--vis-warn);font-size:11.5px;margin-top:2px}

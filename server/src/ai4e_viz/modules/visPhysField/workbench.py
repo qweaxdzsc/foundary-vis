@@ -561,6 +561,20 @@ class WorkbenchSession:
             self.ui_revision += 1
             self.event_seq += 1
             return {'ui_revision': self.ui_revision, 'event_seq': self.event_seq, 'workspace_ui': ui}
+        if operation == 'restore_workspace_state':
+            # 受控恢复完整任务工作区：同步替换 bindings、应用三维继承树 spec 并恢复非三维 workspace_ui。
+            bindings = body.get('bindings')
+            if isinstance(bindings, list):
+                self.scene.bindings = [dict(b) for b in bindings]
+            spec = body.get('spec')
+            if isinstance(spec, dict):
+                self.scene.apply(spec)
+                self.scene_revision += 1
+            if isinstance(body.get('workspace_ui'), dict):
+                self.workspace_ui = deepcopy(body['workspace_ui'])
+                self.ui_revision += 1
+            self.event_seq += 1
+            return self.state()
         if operation == 'batch_preflight':
             return self.batch_preflight(body)
         if operation == 'session_batch':

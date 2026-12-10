@@ -1,57 +1,37 @@
-"""可视化独立上传存储：写入现有科学制品桶下的独立前缀 ai4e/vis/uploads/...，全程流式写盘不整文件读入内存。
+"""可视化独立上传存储：联合引用 infrastructure.storage.oss 写入科学制品桶独立前缀 ai4e/vis/uploads/...。
 
-存储解析优先级（与平台 Compute OSS 挂载约定一致）：
-1. 若显式配置 OSS HTTP 凭据（AI4E_VIS_UPLOAD_OSS_ENDPOINT/BUCKET/ACCESS_KEY_ID/ACCESS_KEY_SECRET）：
-   流式落本地只读缓存并通过标准阿里云 OSS REST 签名（PUT / 分片上传）写入独立前缀；
-2. 否则写入挂载的 OSS 科学制品桶独立前缀或显式目录：
-   AI4E_VIS_UPLOAD_ROOT -> ${OSS_MOUNT_PATH}/ai4e/vis/uploads -> ${AI4E_VIS_WORK_ROOT}/ai4e/vis/uploads -> runtime/objects/vis/uploads。
-   每次上传写入全新的不可变 {upload_id}/ 目录，遵循 OSSFS2 顺序直写约束（不依赖 rename/delete）。
+本模块仅保留上传业务规则（作用域前缀拼接、流式分块落盘与同任务上传定位），
+底层 OSSFS2 顺序直写与阿里云 OSS v1 HTTP 签名由公共 OSS 底座统一承担。
 """
 
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass
-from email.utils import formatdate
 import hashlib
-import hmac
 import os
 from pathlib import Path
-from pathlib import PurePosixPath
-import re
-from urllib.parse import quote, urlsplit
 from uuid import uuid4
-import xml.etree.ElementTree as ET
 
 from ai4e_viz.infrastructure.config import runtime_paths
+from ai4e_viz.infrastructure.storage.oss import (
+    CHUNK_SIZE,
+    MULTIPART_PART_SIZE,
+    MULTIPART_THRESHOLD,
+    OssHttpConfig,
+    oss_http_config as _common_oss_http_config,
+    oss_object_url as _oss_object_url,
+    resolve_oss_prefix_root,
+    safe_scope_segment as _safe_scope_segment,
+    sanitize_relative_path,
+    sign_oss_v1 as _sign_oss_v1,
+    upload_file_to_oss_http as _upload_file_to_oss_http,
+)
 
 DEFAULT_OSS_PREFIX = "ai4e/vis/uploads"
-CHUNK_SIZE = 1024 * 1024  # 1 MiB 流式分块
-MULTIPART_THRESHOLD = 32 * 1024 * 1024  # 32 MiB 以上切分片直传 OSS
-MULTIPART_PART_SIZE = 8 * 1024 * 1024
-_SEGMENT_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def _safe_scope_segment(value: str | None, fallback: str) -> str:
-    text = (value or "").strip()
-    if not text:
-        return fallback
-    cleaned = _SEGMENT_SAFE.sub("_", text).strip("._")
-    return cleaned[:96] or fallback
-
-
-def sanitize_relative_path(raw: str) -> str:
-    """规范化上传相对路径，保留子目录结构以支持 VTM/PVD，拒绝路径穿越。"""
-    normalized = (raw or "").replace("\\", "/").strip()
-    if not normalized:
-        raise ValueError("上传文件名不能为空")
-    parts = [p for p in PurePosixPath(normalized).parts if p not in ("", "/", ".")]
-    if not parts or any(p == ".." or ":" in p for p in parts):
-        raise ValueError("上传文件路径包含非法目录段")
-    return "/".join(parts)
 
 
 def upload_prefix() -> str:
+    """读取上传独立 OSS 前缀，默认 ai4e/vis/uploads。"""
     raw = os.getenv("AI4E_VIS_UPLOAD_OSS_PREFIX", DEFAULT_OSS_PREFIX).strip().strip("/")
     return raw or DEFAULT_OSS_PREFIX
 
@@ -78,40 +58,19 @@ def build_upload_scope_segments(
     return uid, segments
 
 
-@dataclass(frozen=True)
-class OssHttpConfig:
-    endpoint: str
-    bucket: str
-    access_key_id: str
-    access_key_secret: str
-    security_token: str | None
-    prefix: str
-
-
 def oss_http_config() -> OssHttpConfig | None:
-    """若显式配置 OSS HTTP 凭据，则启用 OSS SDK/REST 协议直写。"""
-    endpoint = os.getenv("AI4E_VIS_UPLOAD_OSS_ENDPOINT", "").strip().rstrip("/")
-    bucket = os.getenv("AI4E_VIS_UPLOAD_OSS_BUCKET", "").strip()
-    ak = os.getenv("AI4E_VIS_UPLOAD_OSS_ACCESS_KEY_ID", "").strip()
-    sk = os.getenv("AI4E_VIS_UPLOAD_OSS_ACCESS_KEY_SECRET", "").strip()
-    if not (endpoint and bucket and ak and sk):
-        return None
-    token = os.getenv("AI4E_VIS_UPLOAD_OSS_SECURITY_TOKEN", "").strip() or None
-    return OssHttpConfig(endpoint=endpoint, bucket=bucket, access_key_id=ak, access_key_secret=sk, security_token=token, prefix=upload_prefix())
+    """读取上传模块适用的 OSS HTTP 直传配置。"""
+    return _common_oss_http_config(default_prefix=DEFAULT_OSS_PREFIX, prefix_env="AI4E_VIS_UPLOAD_OSS_PREFIX")
 
 
 def resolved_upload_root() -> Path:
     """解析上传根目录（优先挂载的科学制品桶独立前缀，回落工作根或本地运行根）。"""
-    explicit = os.getenv("AI4E_VIS_UPLOAD_ROOT", "").strip()
-    if explicit:
-        return Path(explicit).expanduser().resolve()
-    oss_mount = os.getenv("OSS_MOUNT_PATH", "").strip()
-    if oss_mount:
-        return (Path(oss_mount).expanduser().resolve() / upload_prefix())
-    work_root = os.getenv("AI4E_VIS_WORK_ROOT", "").strip()
-    if work_root:
-        return (Path(work_root).expanduser().resolve() / upload_prefix())
-    return (runtime_paths().objects / "vis" / "uploads").resolve()
+    return resolve_oss_prefix_root(
+        explicit_env="AI4E_VIS_UPLOAD_ROOT",
+        prefix_env="AI4E_VIS_UPLOAD_OSS_PREFIX",
+        default_prefix=DEFAULT_OSS_PREFIX,
+        fallback_local_dir=runtime_paths().objects / "vis" / "uploads",
+    )
 
 
 def _oss_cache_root() -> Path:
@@ -121,102 +80,30 @@ def _oss_cache_root() -> Path:
     return (runtime_paths().derived / "upload-cache").resolve()
 
 
-def _sign_oss_v1(cfg: OssHttpConfig, method: str, object_key: str, *, content_type: str = "", date_hdr: str, subresource: str = "") -> str:
-    canonical_headers = f"x-oss-security-token:{cfg.security_token}\n" if cfg.security_token else ""
-    canonical_resource = f"/{cfg.bucket}/{object_key}{subresource}"
-    string_to_sign = f"{method}\n\n{content_type}\n{date_hdr}\n{canonical_headers}{canonical_resource}"
-    digest = hmac.new(cfg.access_key_secret.encode("utf-8"), string_to_sign.encode("utf-8"), hashlib.sha1).digest()
-    return f"OSS {cfg.access_key_id}:{base64.b64encode(digest).decode('ascii')}"
-
-
-def _oss_object_url(cfg: OssHttpConfig, object_key: str, query: str = "") -> str:
-    parsed = urlsplit(cfg.endpoint if "://" in cfg.endpoint else f"https://{cfg.endpoint}")
-    host = parsed.netloc or parsed.path
-    scheme = parsed.scheme or "https"
-    encoded_key = quote(object_key, safe="/-_.~")
-    base = f"{scheme}://{cfg.bucket}.{host}/{encoded_key}"
-    return f"{base}?{query}" if query else base
-
-
-def _upload_file_to_oss_http(cfg: OssHttpConfig, local_path: Path, object_key: str) -> None:
-    """使用标准阿里云 OSS v1 签名将文件流式上传到指定前缀（大文件自动分片）。"""
-    import httpx
-
-    size = local_path.stat().st_size
-    with httpx.Client(timeout=120.0) as client:
-        if size <= MULTIPART_THRESHOLD:
-            date_hdr = formatdate(usegmt=True)
-            content_type = "application/octet-stream"
-            headers = {
-                "Date": date_hdr,
-                "Content-Type": content_type,
-                "Authorization": _sign_oss_v1(cfg, "PUT", object_key, content_type=content_type, date_hdr=date_hdr),
-            }
-            if cfg.security_token:
-                headers["x-oss-security-token"] = cfg.security_token
-
-            def body_iter():
-                with local_path.open("rb") as fh:
-                    while chunk := fh.read(CHUNK_SIZE):
-                        yield chunk
-
-            resp = client.put(_oss_object_url(cfg, object_key), content=body_iter(), headers=headers)
-            if resp.status_code not in (200, 201):
-                raise RuntimeError(f"OSS 上传失败（HTTP {resp.status_code}）")
-            return
-
-        # Multipart upload for large scientific files
-        date_hdr = formatdate(usegmt=True)
-        init_headers = {
-            "Date": date_hdr,
-            "Authorization": _sign_oss_v1(cfg, "POST", object_key, date_hdr=date_hdr, subresource="?uploads"),
-        }
-        if cfg.security_token:
-            init_headers["x-oss-security-token"] = cfg.security_token
-        init_resp = client.post(_oss_object_url(cfg, object_key, "uploads"), headers=init_headers)
-        if init_resp.status_code != 200:
-            raise RuntimeError(f"OSS 初始化分片上传失败（HTTP {init_resp.status_code}）")
-        upload_id = ET.fromstring(init_resp.text).findtext(".//UploadId")
-        if not upload_id:
-            raise RuntimeError("OSS 未返回 UploadId")
-        parts: list[tuple[int, str]] = []
-        with local_path.open("rb") as fh:
-            part_number = 1
-            while data := fh.read(MULTIPART_PART_SIZE):
-                sub = f"?partNumber={part_number}&uploadId={upload_id}"
-                date_hdr = formatdate(usegmt=True)
-                p_headers = {
-                    "Date": date_hdr,
-                    "Authorization": _sign_oss_v1(cfg, "PUT", object_key, date_hdr=date_hdr, subresource=sub),
-                }
-                if cfg.security_token:
-                    p_headers["x-oss-security-token"] = cfg.security_token
-                p_resp = client.put(_oss_object_url(cfg, object_key, sub[1:]), content=data, headers=p_headers)
-                if p_resp.status_code != 200:
-                    raise RuntimeError(f"OSS 分片 {part_number} 上传失败（HTTP {p_resp.status_code}）")
-                parts.append((part_number, p_resp.headers.get("ETag", "").strip('"')))
-                part_number += 1
-        complete_xml = (
-            "<CompleteMultipartUpload>"
-            + "".join(f"<Part><PartNumber>{num}</PartNumber><ETag>\"{etag}\"</ETag></Part>" for num, etag in parts)
-            + "</CompleteMultipartUpload>"
-        ).encode("utf-8")
-        sub = f"?uploadId={upload_id}"
-        date_hdr = formatdate(usegmt=True)
-        c_headers = {
-            "Date": date_hdr,
-            "Content-Type": "application/xml",
-            "Authorization": _sign_oss_v1(cfg, "POST", object_key, content_type="application/xml", date_hdr=date_hdr, subresource=sub),
-        }
-        if cfg.security_token:
-            c_headers["x-oss-security-token"] = cfg.security_token
-        c_resp = client.post(_oss_object_url(cfg, object_key, sub[1:]), content=complete_xml, headers=c_headers)
-        if c_resp.status_code != 200:
-            raise RuntimeError(f"OSS 完成分片上传失败（HTTP {c_resp.status_code}）")
+def resolve_task_upload_path(oss_key: str, *, project_id: str | None, task_id: str | None) -> Path | None:
+    """按任务级授权范围将上传 oss_key 安全解析为本地/挂载路径，禁止跨任务越权访问。"""
+    if not oss_key or not project_id or not task_id:
+        return None
+    cleaned = sanitize_relative_path(oss_key)
+    prefix = upload_prefix()
+    rel = cleaned[len(prefix) + 1:] if cleaned.startswith(prefix + "/") else cleaned
+    proj_seg = _safe_scope_segment(project_id, "_project")
+    task_seg = _safe_scope_segment(task_id, "_task")
+    expected_head = f"{proj_seg}/{task_seg}/"
+    if not rel.startswith(expected_head):
+        return None
+    for base in (resolved_upload_root(), _oss_cache_root()):
+        base_resolved = base.resolve()
+        candidate = (base_resolved / rel).resolve()
+        if candidate.is_relative_to(base_resolved) and candidate.is_file():
+            return candidate
+    return None
 
 
 @dataclass(frozen=True)
 class StoredUploadFile:
+    """单次流式上传落盘后的文件描述。"""
+
     local_path: Path
     relative_path: str
     oss_key: str
@@ -297,3 +184,26 @@ def write_bytes_to_upload_dir(
         sha256=digest,
         size_bytes=len(content),
     )
+
+
+__all__ = [
+    "CHUNK_SIZE",
+    "DEFAULT_OSS_PREFIX",
+    "MULTIPART_PART_SIZE",
+    "MULTIPART_THRESHOLD",
+    "OssHttpConfig",
+    "StoredUploadFile",
+    "_oss_object_url",
+    "_safe_scope_segment",
+    "_sign_oss_v1",
+    "_upload_file_to_oss_http",
+    "build_upload_scope_segments",
+    "create_upload_batch_dir",
+    "oss_http_config",
+    "resolve_task_upload_path",
+    "resolved_upload_root",
+    "sanitize_relative_path",
+    "stream_upload_file_to_dir",
+    "upload_prefix",
+    "write_bytes_to_upload_dir",
+]

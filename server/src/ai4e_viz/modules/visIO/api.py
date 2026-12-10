@@ -5,7 +5,26 @@ from fastapi import APIRouter,Request
 from . import list_assets,read_asset
 from .application import save_scoped
 from .contracts import ExportJob
+from ai4e_viz.modules.visPhysField.contracts import TaskWorkspaceInfo
 router=APIRouter(tags=['配置与导出'])
+
+
+@router.get(
+    '/api/task-workspace',
+    response_model=TaskWorkspaceInfo,
+    summary='查询任务级共享工作区摘要与锁状态',
+    response_description='返回当前授权任务在 OSS 上的最新/指定修订元数据、历史修订清单与实时单人编辑锁状态。',
+)
+def read_task_workspace(
+    request: Request,
+    context_id: Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')],
+    revision: Annotated[int | None, Query(ge=1, description='指定查询的修订号；省略表示最新修订。')] = None,
+    session_id: Annotated[str | None, Query(description='可选当前会话标识，用于返回 is_owner 判断。')] = None,
+):
+    """Studio 嵌入页与独立页入口统一调用本接口，探测当前任务是否已有可继续的 OSS 工作区及锁占用状态。"""
+    runtime = request.app.state.runtime
+    context = runtime.context(context_id)
+    return runtime.sessions.task_workspace_info(context, revision=revision, current_session_id=session_id)
 
 
 @router.get('/api/visualizations', summary='列出已保存可视化配置', response_description='返回当前授权项目和任务作用域内的配置列表。')

@@ -1,5 +1,46 @@
-"""文件对象、相对存储键和清理策略的公共基础设施。"""
+"""文件对象、公共 OSS 原语、相对存储键和清理策略的公共基础设施。"""
 
+from .oss import (
+    CHUNK_SIZE,
+    MULTIPART_PART_SIZE,
+    MULTIPART_THRESHOLD,
+    OssHttpConfig,
+    get_bytes_oss_http,
+    list_keys_oss_http,
+    list_object_names,
+    oss_http_config,
+    oss_object_url,
+    put_bytes_oss_http,
+    read_object_bytes,
+    resolve_oss_prefix_root,
+    safe_scope_segment,
+    sanitize_relative_path,
+    sign_oss_v1,
+    upload_file_to_oss_http,
+    write_immutable_bytes,
+    write_immutable_json,
+)
 from .pathResolver import StoragePathError, resolve_storage_key
 
-__all__ = ["StoragePathError", "resolve_storage_key"]
+__all__ = [
+    "CHUNK_SIZE",
+    "MULTIPART_PART_SIZE",
+    "MULTIPART_THRESHOLD",
+    "OssHttpConfig",
+    "StoragePathError",
+    "get_bytes_oss_http",
+    "list_keys_oss_http",
+    "list_object_names",
+    "oss_http_config",
+    "oss_object_url",
+    "put_bytes_oss_http",
+    "read_object_bytes",
+    "resolve_oss_prefix_root",
+    "resolve_storage_key",
+    "safe_scope_segment",
+    "sanitize_relative_path",
+    "sign_oss_v1",
+    "upload_file_to_oss_http",
+    "write_immutable_bytes",
+    "write_immutable_json",
+]

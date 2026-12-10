@@ -34,15 +34,88 @@ def _logical_source_keys(sources: list[dict] | None) -> set[tuple]:
 __all__ = ["build_field_command"]
 
 
-def append_file_source(runtime, session_id, context_id, *, root_id=None, path=None, example_id=None, block=None):
-    """经来源模块授权创建原路径绑定，加载失败不修改现有工作区。"""
+def _register_source_origins(context: dict, sources: list[dict] | None, origin_meta: dict | None = None) -> None:
+    """将新增三维来源的便携逻辑引用登记到 context.source_origins（严禁保存绝对路径）。"""
+    from ai4e_viz.modules.visSession import build_source_origin
+
+    origins = context.setdefault("source_origins", {})
+    for source in sources or []:
+        sid = str(source.get("id") or "")
+        if not sid:
+            continue
+        src_origin = source.get("origin") if isinstance(source.get("origin"), dict) else {}
+        ref = source.get("ref") if isinstance(source.get("ref"), dict) else {}
+        merged = {**src_origin, **(origin_meta or {})}
+        kind = str(merged.get("kind") or "")
+        if not kind:
+            continue
+        if kind == "upload":
+            origins[sid] = build_source_origin(
+                "upload",
+                artifact_id=merged.get("artifact_id") or ref.get("asset_id"),
+                oss_key=merged.get("oss_key") or merged.get("relative_path"),
+                name=source.get("name") or merged.get("name"),
+                file_name=merged.get("file_name") or source.get("name"),
+                member=ref.get("member") or merged.get("member") or "",
+                block=source.get("block") if source.get("block") is not None else merged.get("block"),
+            )
+        elif kind == "example":
+            origins[sid] = build_source_origin(
+                "example",
+                example_id=merged.get("example_id"),
+                name=source.get("name") or merged.get("name"),
+                member=ref.get("member") or merged.get("member") or "",
+            )
+        elif kind == "job":
+            origins[sid] = build_source_origin(
+                "job",
+                root_id=merged.get("root_id") or context.get("job_root") or "runs",
+                relative_path=merged.get("relative_path"),
+                version_id=merged.get("version_id"),
+                job_id=merged.get("job_id"),
+                artifact_id=merged.get("artifact_id") or ref.get("asset_id"),
+                name=source.get("name") or merged.get("name"),
+                file_name=merged.get("file_name") or source.get("name"),
+                member=ref.get("member") or merged.get("member") or "",
+                block=source.get("block") if source.get("block") is not None else merged.get("block"),
+            )
+        elif kind == "server_file":
+            origins[sid] = build_source_origin(
+                "server_file",
+                root_id=merged.get("root_id"),
+                relative_path=merged.get("relative_path"),
+                name=source.get("name") or merged.get("name"),
+                member=ref.get("member") or merged.get("member") or "",
+                block=source.get("block") if source.get("block") is not None else merged.get("block"),
+            )
+
+
+def append_file_source(
+    runtime,
+    session_id,
+    context_id,
+    *,
+    root_id=None,
+    path=None,
+    example_id=None,
+    block=None,
+    fencing_token=None,
+):
+    """经来源模块授权创建原路径绑定，加载失败不修改现有工作区；成功后 0 秒自动落盘 OSS。"""
     from ai4e_viz.modules.dataAssets import server_file_binding, example_binding
 
     context = runtime.context(context_id)
     runtime.sessions.get(session_id, context_id)
     if context.get('host') == 'dojo':
         raise ValueError('host_source_authorization_required')
-    binding = example_binding(example_id) if example_id is not None else server_file_binding(context, root_id, path, block)
+    lock_snap = runtime.sessions.ensure_can_mutate(session_id, context_id, fencing_token=fencing_token)
+    eff_root_id = root_id or next(iter(context.get('file_roots', {})), '')
+    binding = example_binding(example_id) if example_id is not None else server_file_binding(context, eff_root_id, path, block)
+    origin_meta = (
+        {"kind": "example", "example_id": example_id}
+        if example_id is not None
+        else {"kind": "server_file", "root_id": eff_root_id, "relative_path": path, "block": block}
+    )
     import xml.etree.ElementTree as ET
 
     try:
@@ -50,17 +123,37 @@ def append_file_source(runtime, session_id, context_id, *, root_id=None, path=No
     except ET.ParseError as exc:
         raise ValueError('复合VTK文件格式无效') from exc
     try:
-        return append_sources(runtime, session_id, context_id, runtime.context(value['context_id']))
+        return append_sources(
+            runtime,
+            session_id,
+            context_id,
+            runtime.context(value['context_id']),
+            origin_meta=origin_meta,
+            lock_snap=lock_snap,
+            auto_save_reason="open_example" if example_id is not None else "open_file",
+        )
     finally:
         runtime.contexts.pop(value['context_id'], None)
 
 
-def append_sources(runtime, session_id, context_id, binding_context):
+def append_sources(
+    runtime,
+    session_id,
+    context_id,
+    binding_context,
+    *,
+    origin_meta=None,
+    lock_snap=None,
+    auto_save_reason="append_sources",
+    defer_save=False,
+):
     """受控来源先加载成功，再扩展会话与保存上下文；失败不发布来源。"""
     from ai4e_viz.modules.dataAssets import session_limits
     context = runtime.context(context_id)
     sources, bindings = binding_context["sources"], binding_context["bindings"]
     session = runtime.sessions.get(session_id, context_id)
+    if lock_snap is None and not defer_save:
+        lock_snap = runtime.sessions.ensure_can_mutate(session_id, context_id)
     max_assets = session_limits()["max_session_assets"]
     # 锁住单会话通道和上下文发布，避免并发追加覆盖彼此。
     with runtime.sessions.lock:
@@ -73,14 +166,26 @@ def append_sources(runtime, session_id, context_id, binding_context):
         )
         context["sources"] = snapshot["spec"]["sources"]
         context["bindings"] = context["bindings"] + bindings
+        _register_source_origins(context, sources, origin_meta=origin_meta)
         from ai4e_viz.modules.dataAssets import remember_context_sources
         remember_context_sources(context)
     runtime.sessions.notify(session_id)
+    if not defer_save and lock_snap is not None:
+        saved_receipt = runtime.sessions.after_mutation(
+            session_id,
+            context_id,
+            category="milestone",
+            reason=auto_save_reason,
+            lock_snap=lock_snap,
+        )
+        if saved_receipt and isinstance(snapshot, dict):
+            snapshot["workspace_revision"] = saved_receipt["workspace_revision"]
+            snapshot["fencing_token"] = int(lock_snap["fencing_token"])
     return snapshot
 
 
-def append_registered_source(runtime, session_id, context_id, asset_id, member=""):
-    """独立 Vis 只接受本模块资产身份，不接受用户提交的文件路径；支持复合 VTM 自动展开。"""
+def append_registered_source(runtime, session_id, context_id, asset_id, member="", *, fencing_token=None):
+    """独立 Vis 只接受本模块资产身份，不接受用户提交的文件路径；支持复合 VTM 自动展开与 0 秒自动落盘。"""
     from pathlib import Path
     import xml.etree.ElementTree as ET
 
@@ -89,7 +194,14 @@ def append_registered_source(runtime, session_id, context_id, asset_id, member="
     context = runtime.context(context_id)
     if context.get("host") == "dojo":
         raise ValueError("host_source_authorization_required")
-    _, file_path = resolve_data_asset_file(asset_id, owner=context.get('user_id'))
+    lock_snap = runtime.sessions.ensure_can_mutate(session_id, context_id, fencing_token=fencing_token)
+    scope = context.get("scope") if isinstance(context.get("scope"), dict) else {}
+    _, file_path = resolve_data_asset_file(
+        asset_id,
+        owner=context.get('user_id'),
+        project_id=scope.get("project_id"),
+        task_id=scope.get("task_id"),
+    )
     asset = get_artifact(asset_id)
     path = Path(file_path)
     if member:
@@ -99,31 +211,56 @@ def append_registered_source(runtime, session_id, context_id, asset_id, member="
             raise ValueError("source_member_requires_directory")
         path = contained(path, member)
     binding = source_binding(path, asset.get("name", asset_id), asset_id=asset_id, member=member)
+    profile = asset.get("profile") or {}
     for source in binding["sources"]:
         origin = dict(source.get("origin") or {})
         origin.setdefault("kind", "upload")
         origin.setdefault("file_name", source.get("name") or asset.get("name", asset_id))
-        profile = asset.get("profile") or {}
         if profile.get("oss_key"):
             origin["relative_path"] = profile["oss_key"]
         source["origin"] = origin
+    origin_meta = {
+        "kind": "upload",
+        "artifact_id": asset_id,
+        "oss_key": profile.get("oss_key"),
+        "member": member,
+        "file_name": asset.get("name", asset_id),
+    }
     try:
         value = runtime.register(binding)
     except ET.ParseError as exc:
         raise ValueError("复合VTK文件格式无效") from exc
     try:
-        return append_sources(runtime, session_id, context_id, runtime.context(value["context_id"]))
+        return append_sources(
+            runtime,
+            session_id,
+            context_id,
+            runtime.context(value["context_id"]),
+            origin_meta=origin_meta,
+            lock_snap=lock_snap,
+            auto_save_reason="open_source",
+        )
     finally:
         runtime.contexts.pop(value["context_id"], None)
 
 
-def import_job_results(runtime, session_id, context_id, artifact_ids, request_id):
-    """同一请求只追加一次；重放回原回执，冲突请求拒绝；超单会话资产上限拒绝；多网格按顺序逐个加载。"""
+def import_job_results(runtime, session_id, context_id, artifact_ids, request_id, *, fencing_token=None):
+    """同一请求只追加一次；重放回原回执，冲突请求拒绝；超单会话资产上限拒绝；多网格按顺序逐个加载并合并落盘 OSS。"""
     from ai4e_viz.modules.dataAssets import job_result_bindings, session_limits
     context = runtime.context(context_id)
     session = runtime.sessions.get(session_id, context_id)
     selection = tuple(sorted(artifact_ids))
     max_assets = session_limits()['max_session_assets']
+    with runtime.sessions.lock:
+        receipts = session.setdefault('job_import_receipts', {})
+        if request_id in receipts:
+            previous = receipts[request_id]
+            if previous['selection'] != selection:
+                raise ValueError('job_import_request_conflict')
+            return previous['receipt']
+
+    lock_snap = runtime.sessions.ensure_can_mutate(session_id, context_id, fencing_token=fencing_token)
+
     with runtime.sessions.lock:
         receipts = session.setdefault('job_import_receipts', {})
         if request_id in receipts:
@@ -155,13 +292,33 @@ def import_job_results(runtime, session_id, context_id, artifact_ids, request_id
                 }
                 registered = runtime.register(batch)
                 try:
-                    snapshot = append_sources(runtime, session_id, context_id, runtime.context(registered['context_id']))
+                    snapshot = append_sources(
+                        runtime,
+                        session_id,
+                        context_id,
+                        runtime.context(registered['context_id']),
+                        origin_meta={"kind": "job", "root_id": context.get("job_root") or "runs"},
+                        lock_snap=lock_snap,
+                        defer_save=True,
+                    )
                 finally:
                     runtime.contexts.pop(registered['context_id'], None)
         receipt = {'request_id': request_id, 'status': 'succeeded', 'artifact_ids': artifact_ids,
                    'source_ids': [row['id'] for row in binding['sources']], 'data_files': data_files, 'snapshot': snapshot}
         receipts[request_id] = {'selection': selection, 'receipt': receipt}
-        return receipt
+
+    if binding['sources'] and lock_snap is not None:
+        saved_receipt = runtime.sessions.after_mutation(
+            session_id,
+            context_id,
+            category="milestone",
+            reason="import_job_results",
+            lock_snap=lock_snap,
+        )
+        if saved_receipt:
+            receipt['workspace_revision'] = saved_receipt['workspace_revision']
+            receipt['fencing_token'] = int(lock_snap['fencing_token'])
+    return receipt
 
 
 def _batch_error_status(exc: Exception) -> tuple[str, str, int]:
@@ -224,7 +381,16 @@ def _resolve_batch_load_step(runtime, context: dict, op: str, raw_cmd: dict) -> 
         _, resolved = server_path(context, eff_root, validated.path, suffixes=ALL_MESH_SUFFIXES | DATA_SUFFIXES)
         suffix = resolved.suffix.lower()
         if suffix in ALL_MESH_SUFFIXES:
-            sources, bindings = _register_binding_sources(runtime, source_binding(resolved, resolved.name, validated.block))
+            binding = source_binding(resolved, resolved.name, validated.block)
+            for src in binding['sources']:
+                src['origin'] = {
+                    **(src.get('origin') or {}),
+                    'kind': 'server_file',
+                    'root_id': eff_root,
+                    'relative_path': validated.path,
+                    'block': validated.block,
+                }
+            sources, bindings = _register_binding_sources(runtime, binding)
             return {'sources': sources, 'bindings': bindings, 'data_files': []}
         key = f'{eff_root}:{validated.path}'
         return {
@@ -242,7 +408,13 @@ def _resolve_batch_load_step(runtime, context: dict, op: str, raw_cmd: dict) -> 
     if op == 'open_source':
         if context.get('host') == 'dojo':
             raise PermissionError('host_source_authorization_required')
-        _, file_path = resolve_data_asset_file(validated.asset_id, owner=context.get('user_id'))
+        scope = context.get('scope') if isinstance(context.get('scope'), dict) else {}
+        _, file_path = resolve_data_asset_file(
+            validated.asset_id,
+            owner=context.get('user_id'),
+            project_id=scope.get('project_id'),
+            task_id=scope.get('task_id'),
+        )
         asset = get_artifact(validated.asset_id)
         path = Path(file_path)
         if validated.member:
@@ -250,31 +422,37 @@ def _resolve_batch_load_step(runtime, context: dict, op: str, raw_cmd: dict) -> 
                 raise ValueError('source_member_requires_directory')
             path = contained(path, validated.member)
         suffix = path.suffix.lower()
+        profile = asset.get('profile') or {}
         if suffix in ALL_MESH_SUFFIXES:
             binding = source_binding(path, asset.get('name', validated.asset_id), asset_id=validated.asset_id, member=validated.member)
-            profile = asset.get('profile') or {}
             for source in binding['sources']:
                 origin = dict(source.get('origin') or {})
                 origin.setdefault('kind', 'upload')
+                origin.setdefault('artifact_id', validated.asset_id)
                 origin.setdefault('file_name', source.get('name') or asset.get('name', validated.asset_id))
                 if profile.get('oss_key'):
                     origin['relative_path'] = profile['oss_key']
+                    origin['oss_key'] = profile['oss_key']
                 source['origin'] = origin
             sources, bindings = _register_binding_sources(runtime, binding)
             return {'sources': sources, 'bindings': bindings, 'data_files': []}
         if suffix in DATA_SUFFIXES:
             key = f'{UPLOAD_ROOT_ID}:{validated.asset_id}'
             name = asset.get('name', path.name)
+            entry = {
+                'key': key,
+                'name': name,
+                'file_name': name,
+                'root_id': UPLOAD_ROOT_ID,
+                'path': validated.asset_id,
+            }
+            if profile.get('oss_key'):
+                entry['oss_key'] = profile['oss_key']
+                entry['artifact_id'] = validated.asset_id
             return {
                 'sources': [],
                 'bindings': [],
-                'data_files': [{
-                    'key': key,
-                    'name': name,
-                    'file_name': name,
-                    'root_id': UPLOAD_ROOT_ID,
-                    'path': validated.asset_id,
-                }],
+                'data_files': [entry],
             }
         raise ValueError('请选择支持的可视化文件')
 
@@ -283,7 +461,10 @@ def _resolve_batch_load_step(runtime, context: dict, op: str, raw_cmd: dict) -> 
             raise PermissionError('host_source_authorization_required')
         example_id = validated.example_id
         if example_id in EXAMPLES or (example_id in CASES and CASES[example_id].get('view') == 'mesh'):
-            sources, bindings = _register_binding_sources(runtime, example_binding(example_id))
+            binding = example_binding(example_id)
+            for src in binding['sources']:
+                src['origin'] = {**(src.get('origin') or {}), 'kind': 'example', 'example_id': example_id}
+            sources, bindings = _register_binding_sources(runtime, binding)
             return {'sources': sources, 'bindings': bindings, 'data_files': []}
         item = CASES.get(example_id)
         if item is not None:
@@ -339,6 +520,7 @@ def _resolve_batch_load_step(runtime, context: dict, op: str, raw_cmd: dict) -> 
 def execute_batch_commands(runtime, session_id: str, body) -> dict:
     """执行 v2 强类型批处理事务：受控加载经既有权限通道预解析，修订合并与回滚在 worker 内原子完成。"""
     from ai4e_viz.modules.dataAssets import remember_context_sources, session_limits
+    from ai4e_viz.modules.visSession import classify_batch_steps
     from .contracts import BATCH_LOAD_OPERATIONS
 
     context = runtime.context(body.context_id)
@@ -362,11 +544,25 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
             if preflight.get('cached'):
                 return preflight['response']
 
+        # 按批处理子步骤最高变更级别决定是否获取单人编辑锁（纯只读/视角批处理免锁）
+        batch_category = classify_batch_steps(body.commands)
+        lock_snap = None
+        if batch_category != 'readonly':
+            lock_snap = runtime.sessions.ensure_can_mutate(
+                session_id,
+                body.context_id,
+                fencing_token=getattr(body, 'fencing_token', None),
+            )
+
+        with session['operation_lock']:
+            if runtime.sessions.items.get(session_id) is not session:
+                raise KeyError(session_id)
             existing_ui_keys = set(preflight.get('ui_data_asset_keys') or [])
             planned_3d_keys = set(existing_3d_keys)
             planned_ui_keys = set(existing_ui_keys)
 
             prepared_steps: list[dict] = []
+            loaded_sources_all: list[dict] = []
             for idx, step in enumerate(body.commands):
                 alias = step.get('as')
                 cmd = {k: v for k, v in step.items() if k != 'as'}
@@ -386,6 +582,7 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
                         planned_3d_keys = next_3d
                         planned_ui_keys = next_ui
                         entry['_resolved_load'] = loaded
+                        loaded_sources_all.extend(loaded.get('sources') or [])
                     except Exception as exc:
                         code, message, status = _batch_error_status(exc)
                         entry['_resolve_error'] = {'code': code, 'message': message, 'status': status}
@@ -408,9 +605,22 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
         with runtime.sessions.lock:
             if added_bindings:
                 context['bindings'] = context['bindings'] + added_bindings
+            if loaded_sources_all:
+                _register_source_origins(context, loaded_sources_all)
             snapshot = result.get('snapshot')
             if isinstance(snapshot, dict) and isinstance(snapshot.get('spec'), dict):
                 context['sources'] = snapshot['spec']['sources']
                 remember_context_sources(context)
         runtime.sessions.notify(session_id)
+        if batch_category in ('milestone', 'debounced') and lock_snap is not None:
+            saved_receipt = runtime.sessions.after_mutation(
+                session_id,
+                body.context_id,
+                category=batch_category,
+                reason='batch_commands',
+                lock_snap=lock_snap,
+            )
+            if saved_receipt and isinstance(result, dict):
+                result['workspace_revision'] = saved_receipt['workspace_revision']
+                result['fencing_token'] = int(lock_snap['fencing_token'])
     return result

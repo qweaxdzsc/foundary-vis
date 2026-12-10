@@ -22,7 +22,7 @@ dojo_vis/
 ├── server/
 │   ├── src/ai4e_viz/
 │   │   ├── service/         HTTP/WS、会话worker、渲染协议装配
-│   │   ├── modules/         保留六模块
+│   │   ├── modules/         业务七模块（新增独立 visSession 会话底座）
 │   │   ├── readers/         底层读取
 │   │   ├── conversion/      转换原语
 │   │   ├── infrastructure/  存储、进程、网络和日志
@@ -40,16 +40,17 @@ dojo_vis/
 
 保留Python导入名 `ai4e_viz`，不注入旧Dojo别名。后端wheel与前端npm包/静态站点分别构建；根配置仅提供统一开发入口，不复制第二份Python依赖。React与约定的宿主共享依赖不重复打包；VIS特有依赖独立锁定并验兼容。
 
-## 3. 后端六模块与依赖方向
+## 3. 后端七模块与依赖方向
 
-- `dataAssets` 独占上传、资产身份、受控目录/来源与原文件定位。
+- `dataAssets` 独占上传、资产身份、受控目录/来源与原文件定位（通过 `infrastructure/storage/oss` 写入 OSS 上传前缀）。
 - `visDatasets` 读取完整网格、字段、时间及复合成员。
-- `visTaskManage` 校验配置、布局和参数，不管理训练作业。
-- `visPhysField` 管场景、分析、显示、预览、播放、提取/图表及会话业务。
-- `visIO` 管配置资产、固定修订、显式输出、取消和成功下载。
+- `visTaskManage` 管 Studio/独立页统一任务域映射、配置/布局校验，以及基于 `infrastructure/storage/oss` 的 OSS 任务级共享工作区不可变修订存储（不管理训练作业）。
+- `visSession` 独立公共会话底座：统一管理 Studio 与独立页会话进程监管、本地 POSIX 任务级单人编辑租约锁（10s 续约 / 30s TTL / 30s 无改动空闲自动刷盘释锁 / 单调 `fencing_token`）、操作三分类混合自动保存编排与同任务多会话协同广播。
+- `visPhysField` 管三维场景、分析、显示、预览、播放、提取/图表与批处理业务。
+- `visIO` 管手工命名配置资产、固定修订、任务工作区摘要入口、显式输出、取消和成功下载。
 - `visEngine` 是纯VTK/数值、采样、几何辅助与有界缓存。
 
-依赖方向为 `service → module公开门面 → application → domain/repository/adapters → infrastructure`；纯内核按实际职责复用，不套空壳DDD。API只处理协议与错误，Repository独占模块表/SQL。跨模块从公开门面调用，不访问别人的私有存储。业务不反向导入React、旧UI或service，内核不依赖HTTP、Trame、权限和SQLite。
+依赖方向为 `service → visPhysField/visIO → visSession → visTaskManage/dataAssets → infrastructure/storage/oss`；纯内核按实际职责复用，不套空壳DDD。API只处理协议与错误，Repository独占模块表/SQL。跨模块从公开门面调用，不访问别人的私有存储。`visTaskManage` 不反向导入 `visSession`/`visPhysField`，`visSession` 不反向导入 `visPhysField`/`service`，业务不反向导入React、旧UI或service，内核不依赖HTTP、Trame、权限和SQLite。
 
 ## 4. 唯一业务事实与契约
 
@@ -87,9 +88,9 @@ React提供文件、管线、属性、分析、云图/显示、视图、时间�
 
 ## 8. 保存、输出与文件系统
 
-保存来源身份、参数和布局，不保存网格副本；历史固定修订不改写。显式上传保存字节，共享NAS/挂载OSS来源原位只读；重开复核声明。PNG/CSV/动画与浏览器WebM录制分别验收，浏览器录制不冒充后端自动录屏。
+保存来源身份、参数和布局，不保存网格副本；历史固定修订不改写。任务级共享工作区以不可变顺序写修订落盘 OSS（`ai4e/vis/workspaces/<project_id>/<task_id>/revisions/<rev:06d>-<hash12>.json`，与 `ai4e/vis/uploads` 并列），严禁在 OSSFS2 上放置 SQLite、`flock` 或执行 `os.replace`；显式上传保存字节，共享NAS/挂载OSS来源原位只读；重开按当前用户实时权限复核并支持断链降级。PNG/CSV/动画与浏览器WebM录制分别验收，浏览器录制不冒充后端自动录屏。
 
-输出基于固定修订，后台任务不依赖屏幕会话；成功清单提交后才能授权下载。取消和失败终态不能被迟到响应覆盖。状态、SQLite/WAL、锁、临时文件及原子重命名必须放本地POSIX运行盘，不向只读NAS/OSSFS2来源写中间文件。
+输出基于固定修订，后台任务不依赖屏幕会话；成功清单提交后才能授权下载。取消和失败终态不能被迟到响应覆盖。状态、任务编辑租约锁表、SQLite/WAL、本地进程锁、临时文件及原子重命名必须放本地POSIX运行盘，不向只读NAS/OSSFS2来源写中间文件。
 
 ## 9. 构建、运行与正式采用
 

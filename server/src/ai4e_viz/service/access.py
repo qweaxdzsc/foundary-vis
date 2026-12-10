@@ -137,8 +137,9 @@ class AccessMiddleware:
             if scope['type'] == 'http':
                 context['scope']['writable'] = value['scope']['writable']
             scope.setdefault('state', {})['vis_user_id'] = value['user_id']
-            # 只读用户仍可临时科学操作，上传/保存/导出属于持久写入。
-            if scope['type'] == 'http' and scope['method'] in ('POST', 'PUT', 'PATCH') and (path == '/api/artifacts' or path.startswith('/api/visualizations')) and not value['scope']['writable']:
+            # 只读用户仍可临时科学操作与视口浏览，上传/保存/导出/工作区写锁属于持久写入。
+            workspace_write = path.startswith('/api/phys/sessions/') and path.endswith(('/workspace/lock', '/workspace/save', '/workspace/release'))
+            if scope['type'] == 'http' and scope['method'] in ('POST', 'PUT', 'PATCH') and (path == '/api/artifacts' or path.startswith('/api/visualizations') or workspace_write) and not value['scope']['writable']:
                 raise AccessDenied(403, 'vis_write_forbidden')
         except AccessDenied as exc:
             if scope['type'] == 'websocket':

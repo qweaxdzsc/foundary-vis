@@ -282,7 +282,7 @@ export interface paths {
         put?: never;
         /**
          * 创建可视化工作区
-         * @description 建立独立工作区，可显式提供配置或使用受控来源。
+         * @description 建立独立工作区，可显式提供配置或按需从 OSS 恢复当前任务共享工作区。
          */
         post: operations["create_session_api_phys_sessions_post"];
         delete?: never;
@@ -300,7 +300,7 @@ export interface paths {
         };
         /**
          * 读取工作区权威状态
-         * @description 断线恢复读取权威快照，不依赖浏览器控件。
+         * @description 断线恢复读取权威快照与任务编辑锁状态，不依赖浏览器控件。
          */
         get: operations["session_state_api_phys_sessions__identity__get"];
         put?: never;
@@ -410,8 +410,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 维持工作区租约
-         * @description 活动页面刷新租约；关闭页面后自然回收。
+         * 维持工作区租约与任务编辑锁续期
+         * @description 活动页面刷新租约并顺带续约任务单人锁；关闭页面或空闲 30 秒自动刷盘释锁。
          */
         post: operations["heartbeat_api_phys_sessions__identity__heartbeat_post"];
         delete?: never;
@@ -560,6 +560,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/phys/sessions/{identity}/workspace/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 申请、续约或接管任务唯一编辑锁
+         * @description Studio 与独立页共用的任务级单人编辑租约锁控制接口。
+         */
+        post: operations["workspace_lock_api_phys_sessions__identity__workspace_lock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phys/sessions/{identity}/workspace/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 完成编辑：先刷盘再释放任务编辑锁
+         * @description 用户点击「完成编辑」或退出页面时主动刷盘并释放单人编辑锁。
+         */
+        post: operations["workspace_release_api_phys_sessions__identity__workspace_release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phys/sessions/{identity}/workspace/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 同步当前会话至 OSS 任务工作区最新或指定修订
+         * @description 浏览态用户收到协作者保存新版本提醒后，一键刷新加载最新已保存工作区。
+         */
+        post: operations["workspace_restore_api_phys_sessions__identity__workspace_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phys/sessions/{identity}/workspace/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 将当前工作区快照落盘至 OSS 任务修订
+         * @description 供前端防抖、maxWait、30s 周期兜底、切页 keepalive 与显式保存调用的 OSS 落盘接口。
+         */
+        post: operations["workspace_save_api_phys_sessions__identity__workspace_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/phys/view/{context_id}/{identity}/{path}": {
         parameters: {
             query?: never;
@@ -696,6 +776,26 @@ export interface paths {
          * @description 读取授权根内数组文件，按维度映射返回切片。
          */
         get: operations["tensor_file_api_server_files_tensor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询任务级共享工作区摘要与锁状态
+         * @description Studio 嵌入页与独立页入口统一调用本接口，探测当前任务是否已有可继续的 OSS 工作区及锁占用状态。
+         */
+        get: operations["read_task_workspace_api_task_workspace_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1041,6 +1141,11 @@ export interface components {
              * @description 可选预期科学场景修订号；不匹配时返回 409 冲突。
              */
             expected_scene_revision?: number | null;
+            /**
+             * Fencing Token
+             * @description 当前编辑锁单调栅栏令牌（可选）。
+             */
+            fencing_token?: number | null;
             /**
              * Protocol Version
              * @description 批处理仅支持 v2 协议，强制具备请求防重与修订校验能力。
@@ -1398,6 +1503,11 @@ export interface components {
              * @description 内置案例标识，先通过案例列表查询。
              */
             example_id: string;
+            /**
+             * Fencing Token
+             * @description 当前编辑锁栅栏令牌（可选）。
+             */
+            fencing_token?: number | null;
         };
         /**
          * ExportFile
@@ -1533,6 +1643,11 @@ export interface components {
              */
             context_id: string;
             /**
+             * Fencing Token
+             * @description 当前编辑锁栅栏令牌（可选）。
+             */
+            fencing_token?: number | null;
+            /**
              * Path
              * @description 授权根内的相对文件路径；不接受任意服务器绝对路径。
              */
@@ -1563,6 +1678,11 @@ export interface components {
              * @description 与会话相同的可信上下文。
              */
             context_id: string;
+            /**
+             * Fencing Token
+             * @description 当前编辑锁栅栏令牌（可选）。
+             */
+            fencing_token?: number | null;
             /**
              * Request Id
              * @description 本次导入意图的唯一身份，重放不会重复追加。
@@ -2706,6 +2826,11 @@ export interface components {
              */
             expected_scene_revision?: number | null;
             /**
+             * Fencing Token
+             * @description 当前编辑锁单调栅栏令牌（可选）；持锁写操作携带以拦截过期迟到写请求。
+             */
+            fencing_token?: number | null;
+            /**
              * Protocol Version
              * @description 协议版本。v2提供请求防重与可选修订检查；v1保留兼容。
              * @default 1
@@ -2828,6 +2953,114 @@ export interface components {
             operation: "source_remove";
         };
         /**
+         * TaskWorkspaceInfo
+         * @description 任务级共享工作区摘要、历史修订与实时编辑锁状态。
+         */
+        TaskWorkspaceInfo: {
+            /**
+             * Content Hash
+             * @description 当前修订内容摘要。
+             */
+            content_hash?: string | null;
+            /**
+             * Data Asset Count
+             * @description 非三维数据/图片/视频资产数量。
+             * @default 0
+             */
+            data_asset_count: number;
+            /**
+             * Exists
+             * @description OSS 上是否存在该任务已保存的工作区。
+             */
+            exists: boolean;
+            /**
+             * Latest Revision
+             * @description OSS 上最新工作区修订号。
+             * @default 0
+             */
+            latest_revision: number;
+            /** @description 该任务当前的单人编辑锁状态快照。 */
+            lock: components["schemas"]["WorkspaceLockSnapshot"];
+            /**
+             * Project Id
+             * @description 规范化项目标识。
+             */
+            project_id: string;
+            /**
+             * Revisions
+             * @description 按修订号倒序排列的历史修订列表。
+             */
+            revisions?: components["schemas"]["TaskWorkspaceRevisionItem"][];
+            /**
+             * Save Reason
+             * @description 最近保存原因。
+             */
+            save_reason?: string | null;
+            /**
+             * Source Count
+             * @description 三维来源数量。
+             * @default 0
+             */
+            source_count: number;
+            /**
+             * Task Id
+             * @description 规范化任务标识。
+             */
+            task_id: string;
+            /**
+             * Updated At
+             * @description 最近保存时间。
+             */
+            updated_at?: string | null;
+            /**
+             * Updated By
+             * @description 最近保存人。
+             */
+            updated_by?: string | null;
+            /**
+             * Workspace Revision
+             * @description 所选或最新工作区修订号。
+             * @default 0
+             */
+            workspace_revision: number;
+            /**
+             * Writable
+             * @description 当前登录用户对该任务是否具备写权限。
+             */
+            writable: boolean;
+        };
+        /**
+         * TaskWorkspaceRevisionItem
+         * @description OSS 任务工作区历史修订条目摘要。
+         */
+        TaskWorkspaceRevisionItem: {
+            /**
+             * Content Hash
+             * @description 载荷内容 SHA256 摘要。
+             */
+            content_hash: string;
+            /**
+             * Save Reason
+             * @description 触发保存的原因（如 milestone/autosave/flush:takeover）。
+             */
+            save_reason?: string | null;
+            /**
+             * Updated At
+             * @description 修订保存的 ISO8601 UTC 时间。
+             */
+            updated_at?: string | null;
+            /**
+             * Updated By
+             * @description 保存该修订的用户标识。
+             */
+            updated_by?: string | null;
+            /**
+             * Workspace Revision
+             * @description 递增工作区修订号。
+             */
+            workspace_revision: number;
+        };
+        /**
          * TemporalCommand
          * @description 查询时序采样（temporal）
          */
@@ -2879,6 +3112,8 @@ export interface components {
              * @description 事件序号；发现缺口后读取权威快照恢复。
              */
             event_seq: number;
+            /** @description 所属任务当前的单人编辑锁实时状态快照。 */
+            lock?: components["schemas"]["WorkspaceLockSnapshot"] | null;
             /**
              * Presentation
              * @description 临时呈现状态，不替代已保存的科学配置。
@@ -2891,6 +3126,11 @@ export interface components {
              * @description 瞬态呈现状态修订号，与科学场景独立。
              */
             presentation_revision: number;
+            /**
+             * Restore Warnings
+             * @description 工作区恢复期间失效文件降级跳过告警列表。
+             */
+            restore_warnings?: string[];
             /**
              * Scene Revision
              * @description 科学场景修订号；相机实时帧和临时预览不逐帧增加此值。
@@ -2910,6 +3150,12 @@ export interface components {
              * @default 0
              */
             ui_revision: number;
+            /**
+             * Workspace Revision
+             * @description 当前会话对应 OSS 任务工作区修订号。
+             * @default 0
+             */
+            workspace_revision: number;
             /**
              * Workspace Ui
              * @description 工作台布局与非三维数据窗口同步状态，与科学场景独立。
@@ -2989,6 +3235,11 @@ export interface components {
              * @description 预期科学场景修订号；不匹配时返回冲突，不覆盖新状态。
              */
             expected_scene_revision?: number | null;
+            /**
+             * Fencing Token
+             * @description 当前编辑锁单调栅栏令牌（可选）。
+             */
+            fencing_token?: number | null;
             /**
              * Protocol Version
              * @description 协议版本。v2提供请求防重与可选修订检查；v1保留兼容。
@@ -3211,6 +3462,337 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * WorkspaceLockRequest
+         * @description 任务单人编辑锁申请、续约或接管请求。
+         */
+        WorkspaceLockRequest: {
+            /**
+             * Action
+             * @description 操作类型：acquire 申请锁、renew 续约锁、takeover 强刷原会话并接管编辑。
+             * @default acquire
+             * @enum {string}
+             */
+            action: "acquire" | "renew" | "takeover";
+            /**
+             * Context Id
+             * @description 可信上下文标识。
+             */
+            context_id: string;
+            /**
+             * Fencing Token
+             * @description 续约时可选携带的当前栅栏令牌。
+             */
+            fencing_token?: number | null;
+        };
+        /**
+         * WorkspaceLockResponse
+         * @description 任务单人编辑锁操作响应。
+         */
+        WorkspaceLockResponse: {
+            /**
+             * Acquired
+             * @description 是否成功持有编辑锁。
+             * @default false
+             */
+            acquired: boolean;
+            /**
+             * Fencing Token
+             * @description 最新栅栏令牌。
+             * @default 0
+             */
+            fencing_token: number;
+            /**
+             * Idle Released
+             * @description 续约期间是否因满 30 秒空闲自动刷盘并释放锁。
+             * @default false
+             */
+            idle_released: boolean;
+            /** @description 最新单人编辑锁快照。 */
+            lock: components["schemas"]["WorkspaceLockSnapshot"];
+            /**
+             * Renewed
+             * @description 续约操作时是否续约成功。
+             * @default false
+             */
+            renewed: boolean;
+            /**
+             * Restore Warnings
+             * @description 自动对齐期间的断链降级告警。
+             */
+            restore_warnings?: string[];
+            /**
+             * State
+             * @description 若接锁前自动对齐了最新修订，返回最新权威会话状态。
+             */
+            state?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Synced Revision
+             * @description 若接锁前自动对齐了 OSS 最新修订，返回同步后的修订号。
+             */
+            synced_revision?: number | null;
+        };
+        /**
+         * WorkspaceLockSnapshot
+         * @description 任务级单人编辑租约锁实时状态快照。
+         */
+        WorkspaceLockSnapshot: {
+            /**
+             * Acquired At
+             * @description 首次获取锁的 Unix 时间戳。
+             */
+            acquired_at?: number | null;
+            /**
+             * Dirty
+             * @description 持锁会话是否存在尚未落盘 OSS 的资产变动。
+             * @default false
+             */
+            dirty: boolean;
+            /**
+             * Expires At
+             * @description 当前租约到期的 Unix 时间戳。
+             */
+            expires_at?: number | null;
+            /**
+             * Expires In Seconds
+             * @description 距离租约到期剩余秒数。
+             * @default 0
+             */
+            expires_in_seconds: number;
+            /**
+             * Fencing Token
+             * @description 单调递增栅栏令牌，每次授锁/释锁/接管均递增。
+             * @default 0
+             */
+            fencing_token: number;
+            /**
+             * Holder Session Id
+             * @description 当前持锁会话标识。
+             */
+            holder_session_id?: string | null;
+            /**
+             * Holder Source
+             * @description 持锁来源端（studio 或 standalone）。
+             */
+            holder_source?: string | null;
+            /**
+             * Holder User Id
+             * @description 当前持锁用户标识。
+             */
+            holder_user_id?: string | null;
+            /**
+             * Holder Username
+             * @description 当前持锁用户显示名称。
+             */
+            holder_username?: string | null;
+            /**
+             * Idle Release Seconds
+             * @description 无变更空闲自动释放配置秒数。
+             * @default 30
+             */
+            idle_release_seconds: number;
+            /**
+             * Idle Seconds
+             * @description 距离上次资产变更已空闲秒数。
+             * @default 0
+             */
+            idle_seconds: number;
+            /**
+             * Is Owner
+             * @description 当前请求会话是否为持锁者。
+             * @default false
+             */
+            is_owner: boolean;
+            /**
+             * Last Edit At
+             * @description 最近一次资产修改的 Unix 时间戳。
+             */
+            last_edit_at?: number | null;
+            /**
+             * Lease Ttl Seconds
+             * @description 租约 TTL 配置秒数。
+             * @default 30
+             */
+            lease_ttl_seconds: number;
+            /**
+             * Locked
+             * @description 当前是否存在有效持锁编辑者。
+             */
+            locked: boolean;
+            /**
+             * Project Id
+             * @description 规范化项目标识。
+             */
+            project_id: string;
+            /**
+             * Saved Revision
+             * @description 该任务在 OSS 上已保存的最新工作区修订号。
+             * @default 0
+             */
+            saved_revision: number;
+            /**
+             * Task Id
+             * @description 规范化任务标识。
+             */
+            task_id: string;
+            /**
+             * Task Key
+             * @description 任务锁唯一主键（project_id/task_id）。
+             */
+            task_key: string;
+        };
+        /**
+         * WorkspaceReleaseRequest
+         * @description 主动完成编辑：先刷盘未落盘改动再释放任务编辑锁。
+         */
+        WorkspaceReleaseRequest: {
+            /**
+             * Context Id
+             * @description 可信上下文标识。
+             */
+            context_id: string;
+            /**
+             * Fencing Token
+             * @description 当前持锁栅栏令牌。
+             */
+            fencing_token?: number | null;
+        };
+        /**
+         * WorkspaceReleaseResponse
+         * @description 释放任务编辑锁回执。
+         */
+        WorkspaceReleaseResponse: {
+            /** @description 释锁后的最新锁快照。 */
+            lock: components["schemas"]["WorkspaceLockSnapshot"];
+            /**
+             * Released
+             * @description 是否实际释放了本会话持有的锁。
+             */
+            released: boolean;
+            /**
+             * Workspace Revision
+             * @description 释锁前最终已落盘修订号。
+             */
+            workspace_revision: number;
+        };
+        /**
+         * WorkspaceRestoreRequest
+         * @description 将当前会话恢复或同步至 OSS 最新修订或指定历史修订。
+         */
+        WorkspaceRestoreRequest: {
+            /**
+             * Context Id
+             * @description 可信上下文标识。
+             */
+            context_id: string;
+            /**
+             * Revision
+             * @description 指定要恢复的修订号；省略表示恢复 OSS 最新修订。
+             */
+            revision?: number | null;
+        };
+        /**
+         * WorkspaceRestoreResponse
+         * @description 工作区恢复/同步回执。
+         */
+        WorkspaceRestoreResponse: {
+            /** @description 当前任务锁快照。 */
+            lock: components["schemas"]["WorkspaceLockSnapshot"];
+            /**
+             * Restore Warnings
+             * @description 失效文件降级跳过告警列表。
+             */
+            restore_warnings?: string[];
+            /**
+             * Restored
+             * @description 是否找到并应用了已保存修订。
+             */
+            restored: boolean;
+            /**
+             * State
+             * @description 恢复后的完整权威会话状态。
+             */
+            state: {
+                [key: string]: unknown;
+            };
+            /**
+             * Updated At
+             * @description 该修订的保存时间。
+             */
+            updated_at?: string | null;
+            /**
+             * Updated By
+             * @description 该修订的保存人。
+             */
+            updated_by?: string | null;
+            /**
+             * Workspace Revision
+             * @description 恢复后的修订号。
+             */
+            workspace_revision: number;
+        };
+        /**
+         * WorkspaceSaveRequest
+         * @description 触发将当前会话快照落盘 OSS 的请求（自动保存、防抖保存或显式保存）。
+         */
+        WorkspaceSaveRequest: {
+            /**
+             * Context Id
+             * @description 可信上下文标识。
+             */
+            context_id: string;
+            /**
+             * Fencing Token
+             * @description 当前持锁栅栏令牌。
+             */
+            fencing_token?: number | null;
+            /**
+             * Reason
+             * @description 保存触发原因标签（如 debounce/max_wait/periodic/unload/manual）。
+             * @default autosave
+             */
+            reason: string;
+        };
+        /**
+         * WorkspaceSaveResponse
+         * @description OSS 任务工作区落盘回执。
+         */
+        WorkspaceSaveResponse: {
+            /**
+             * Content Hash
+             * @description 内容 SHA256 摘要。
+             */
+            content_hash: string;
+            /**
+             * Deduplicated
+             * @description 本次落盘是否因内容与最新修订一致而跳过重复写入。
+             */
+            deduplicated: boolean;
+            /** @description 最新锁快照。 */
+            lock: components["schemas"]["WorkspaceLockSnapshot"];
+            /**
+             * Save Reason
+             * @description 保存原因。
+             */
+            save_reason?: string | null;
+            /**
+             * Updated At
+             * @description 保存时间。
+             */
+            updated_at?: string | null;
+            /**
+             * Updated By
+             * @description 保存用户。
+             */
+            updated_by?: string | null;
+            /**
+             * Workspace Revision
+             * @description 最新落盘修订号（若内容未变化则返回原修订号）。
+             */
+            workspace_revision: number;
+        };
+        /**
          * WorkspaceUiState
          * @description 工作台布局与非三维数据窗口状态，与三维科学场景和渲染修订相互独立。
          */
@@ -3263,6 +3845,11 @@ export interface components {
              * @description 可选预期界面修订号；不匹配时返回 409 冲突。
              */
             expected_ui_revision?: number | null;
+            /**
+             * Fencing Token
+             * @description 当前编辑锁单调栅栏令牌（可选）。
+             */
+            fencing_token?: number | null;
             /** @description 需要合并更新的工作台界面状态片段。 */
             workspace_ui: components["schemas"]["WorkspaceUiState"];
         };
@@ -3736,7 +4323,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 返回工作区标识、连接资料和初始快照；没有spec时为空场景。 */
+            /** @description 返回工作区标识、连接资料、初始快照与任务锁状态；支持按需自动恢复 OSS 任务工作区。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3771,7 +4358,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 返回科学场景、瞬态呈现及各自修订；用于断线或事件缺口恢复。 */
+            /** @description 返回科学场景、瞬态呈现、各自修订及当前任务锁快照；用于断线或事件缺口恢复。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3988,7 +4575,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 返回alive状态；停止心跳后按现有租约策略回收。 */
+            /** @description 返回alive状态、最新已保存修订与实时任务锁状态；持锁满 30 秒无新改动时自动刷盘并释放锁。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4247,6 +4834,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workspace_lock_api_phys_sessions__identity__workspace_lock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceLockRequest"];
+            };
+        };
+        responses: {
+            /** @description 返回最新栅栏令牌与锁状态；接管前自动把原持锁会话强刷至 OSS，并把本会话对齐到最新修订。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceLockResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workspace_release_api_phys_sessions__identity__workspace_release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description 先将当前会话未落盘改动刷盘 OSS，再递增栅栏令牌释放锁并广播同任务在线会话。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceReleaseResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workspace_restore_api_phys_sessions__identity__workspace_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description 按当前登录用户权限实时重建可信绑定与工作台窗口，不抢占他人编辑锁。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRestoreResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workspace_save_api_phys_sessions__identity__workspace_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 工作区会话标识，创建工作区时返回。 */
+                identity: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description 校验单人锁与栅栏令牌后生成不可变 OSS 修订，内容无变化时自动去重。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSaveResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4555,6 +5286,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_task_workspace_api_task_workspace_get: {
+        parameters: {
+            query: {
+                /** @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。 */
+                context_id: string;
+                /** @description 指定查询的修订号；省略表示最新修订。 */
+                revision?: number | null;
+                /** @description 可选当前会话标识，用于返回 is_owner 判断。 */
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回当前授权任务在 OSS 上的最新/指定修订元数据、历史修订清单与实时单人编辑锁状态。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskWorkspaceInfo"];
                 };
             };
             /** @description Validation Error */

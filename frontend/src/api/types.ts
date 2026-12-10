@@ -40,3 +40,11 @@ export type SessionRenderRequest=components['schemas']['SessionRenderRequest'];
 export type ActiveSessionItem=components['schemas']['ActiveSessionItem'];
 export type ActiveSessionList=components['schemas']['ActiveSessionList'];
 export type BatchCommandRequest=components['schemas']['BatchCommandRequest'];
+export type WorkspaceLockSnapshot=components['schemas']['WorkspaceLockSnapshot'];
+export type TaskWorkspaceRevisionItem=components['schemas']['TaskWorkspaceRevisionItem'];
+export type TaskWorkspaceInfo=components['schemas']['TaskWorkspaceInfo'];
+export type WorkspaceLockResponse=components['schemas']['WorkspaceLockResponse'];
+export type WorkspaceSaveResponse=components['schemas']['WorkspaceSaveResponse'];
+export type WorkspaceReleaseResponse=components['schemas']['WorkspaceReleaseResponse'];
+export type WorkspaceRestoreResponse=components['schemas']['WorkspaceRestoreResponse'];
+export interface CreateSessionOptions {restoreTaskWorkspace?:boolean;workspaceRevision?:number;clientSource?:'studio'|'standalone'}

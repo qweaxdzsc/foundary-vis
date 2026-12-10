@@ -249,9 +249,11 @@ class AccessContexts:
     async def _recover_bindings(self, body, identity, headers):
         """新context恢复可信来源映射，场景仍为空；每个原任务和原路径重新授权。"""
         from .application import resolve_data_asset_file
-        from .serverFiles import EXAMPLES
+        from .serverFiles import CASE_DIR, CASES, EXAMPLES
+        from .upload_storage import resolve_task_upload_path
         target = {'project_id': body.project_id, 'task_id': body.task_id}
         key = hashlib.sha256(json.dumps([identity['user_id'], body.project_id, body.task_id]).encode()).hexdigest()
+        case_paths = {(CASE_DIR / item['path']).resolve() for item in CASES.values()}
         policies, tasks, bindings = {}, [target], {}
         for record in source_context_history(identity['user_id'], key):
             for binding in record.get('bindings', []):
@@ -272,15 +274,22 @@ class AccessContexts:
                     continue
                 path = Path(binding['path']).resolve()
                 allowed = any(path.is_relative_to(Path(root['path']).resolve()) for root in policy['file_roots'].values())
-                # 显式包案例和本人上传使用各自门面；不能借上传ID恢复其他人的路径。
-                allowed = allowed or any(path == Path(value[1]).resolve() for value in EXAMPLES.values())
+                # 显式包案例（含全部 61 个内置小案例）和任务内上传使用各自门面；不能借上传ID恢复其他任务的私人路径。
+                allowed = allowed or any(path == Path(value[1]).resolve() for value in EXAMPLES.values()) or path in case_paths
                 if not allowed:
                     try:
-                        _, uploaded = resolve_data_asset_file(binding['ref']['asset_id'], owner=identity['user_id'])
+                        _, uploaded = resolve_data_asset_file(
+                            binding['ref']['asset_id'],
+                            owner=identity['user_id'],
+                            project_id=task['project_id'],
+                            task_id=task['task_id'],
+                        )
                         uploaded = Path(uploaded).resolve()
                         allowed = path == uploaded or (uploaded.is_dir() and path.is_relative_to(uploaded))
                     except (KeyError, ValueError, PermissionError, FileNotFoundError):
-                        pass
+                        oss_key = (binding.get('origin') or {}).get('relative_path') or ''
+                        task_up = resolve_task_upload_path(oss_key, project_id=task['project_id'], task_id=task['task_id']) if oss_key else None
+                        allowed = task_up is not None and path == task_up.resolve()
                 if allowed:
                     bindings[json.dumps(binding['ref'], sort_keys=True)] = binding
                     if task not in tasks:

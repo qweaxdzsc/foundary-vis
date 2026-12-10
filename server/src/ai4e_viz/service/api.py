@@ -13,6 +13,7 @@ from ai4e_viz.modules.visPhysField.api import router as physical
 from .runtime import Runtime
 from .access import AccessMiddleware
 from ai4e_viz.modules.dataAssets import AccessDenied
+from ai4e_viz.modules.visSession import WorkspaceLockedError
 
 
 @asynccontextmanager
@@ -66,6 +67,20 @@ async def missing(request,exc):
 async def forbidden(request,exc):
     """读取权限错误对使用者可见，响应不泄露机器路径。"""
     return JSONResponse({'detail':'服务没有读取该文件或目录的权限'},status_code=403)
+
+
+@app.exception_handler(WorkspaceLockedError)
+async def workspace_locked(request, exc):
+    """任务单人编辑锁冲突或栅栏令牌过期，统一返回 423 Locked 与最新锁快照。"""
+    return JSONResponse(
+        {
+            'detail': exc.message,
+            'code': exc.code,
+            'lock': exc.lock,
+            'error': {'code': exc.code, 'message': exc.message, 'lock': exc.lock},
+        },
+        status_code=exc.status,
+    )
 
 
 @app.get('/api/health', summary='检查后端存活', response_description='返回独立VIS进程存活信息；不代表VTK、GPU或文件系统已验收。', tags=['服务与授权'])

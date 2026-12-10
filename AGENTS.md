@@ -19,7 +19,7 @@ frontend/             React工作台、双模式视口、类型化客户端和�
 server/
 ├── src/ai4e_viz/
 │   ├── service/      唯一HTTP/WS入口、worker和渲染协议装配
-│   ├── modules/      来源、读取、配置、物理场、输出和纯VTK六模块
+│   ├── modules/      来源、读取、任务与工作区存储、公共会话底座、物理场、输出和纯VTK七模块
 │   ├── readers/      底层读取
 │   ├── conversion/   转换辅助
 │   ├── infrastructure/ 技术原语
