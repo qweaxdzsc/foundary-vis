@@ -24,3 +24,12 @@
 ## 发布边界
 
 当前未部署或重启193，不更新正式nginx、Studio、VIS容器或共享Python环境。R30发布与R31正式网页验收保持待授权。代码工作继续进行，任务卡逐项更新，不以此记录表示已交付全部范围。
+
+## 当前续作候选（尚未最终验收）
+
+- 多作业操作按job key保存；同步模型函数更新避免同帧覆盖，支持旧operation_id。新增乱序、旧结果拒绝、换步来源身份与自动目录回归。
+- 多作业选择器、曲线叠加和Studio差异消费端已实现；实际Studio viewer仍待设计检查点批准及配套代码，不能把消费端当完整对比验收。
+- 缺任一作业成功快照或仍有操作时拒绝发布/导出；旧快照在刷新失败/取消时保留。
+- 图像缩略图/按步导入、目录/预览有界内存缓存和手动刷新、TOC自动读取标题、vtk.js表面消费已加入。三维上游仍明确503，尚未真实几何验收。
+- 续作候选后端50 passed，前端11 passed，TypeScript通过。独立镜像 `foundry-report:isolated-20261210` 在Docker Hub基础镜像重试后构建成功；后续源码变更需重建。PDF/Office/视频实际运行验证中，不提前记通过。
+- Studio独立分支 `feat/report-integration` 从真实origin/main 1ca4060f创建；Light0.14.0 publication074e6eba锁定，doctor六项PASS，实际MR history不可失败且PASS。需求和细化设计已推送，未改Studio业务代码。

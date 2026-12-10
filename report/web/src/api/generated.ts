@@ -1081,6 +1081,7 @@ export interface operations {
             query: {
                 version_id: string;
                 source?: "overview" | "metrics" | "images" | "artifacts" | "visualizations";
+                refresh?: boolean;
             };
             header?: never;
             path: {

@@ -23,10 +23,10 @@ async def jobs(request: Request, access: Permission):
 
 
 @router.get('/jobs/{run}/catalog')
-async def catalog(request: Request, access: Permission, run: str, version_id: str, source: Literal['overview', 'metrics', 'images', 'artifacts', 'visualizations'] = 'overview'):
+async def catalog(request: Request, access: Permission, run: str, version_id: str, source: Literal['overview', 'metrics', 'images', 'artifacts', 'visualizations'] = 'overview', refresh: bool = False):
     """每个来源独立读取，目录不加载所有素材字节。"""
     job = Job(key=run, version_id=version_id, revision=1, run_id=run)
-    return await request.app.state.catalog.catalog(access.actor, access.credentials, job, source)
+    return await request.app.state.catalog.catalog(access.actor, access.credentials, job, source, refresh=refresh)
 
 
 @router.post('/preview')

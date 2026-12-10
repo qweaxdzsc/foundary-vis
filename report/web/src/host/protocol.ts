@@ -1,11 +1,12 @@
 /** 版本化同源宿主消息，任务信息不等于后端访问授权。 */
+import { identity } from '../api/types'
 export interface ReportContext { projectId: string; taskId: string; projectName: string; taskName: string; reportId?: string; theme: 'light' | 'dark'; locale: 'zh' | 'en' }
 export interface HostLink { dispose(): void; send(type: string, payload?: Record<string, unknown>): void }
 
 /** 只接受父窗口和当前origin，消息不包含Cookie、CSRF或任意服务地址。 */
 export function connectHost(onContext: (value: ReportContext) => void): HostLink {
   const origin = location.origin
-  const channel = crypto.randomUUID()
+  const channel = identity('message')
   /** 验证输入形状再交接，不能把其他窗口的消息当作任务导航。 */
   const listener = (event: MessageEvent) => {
     if (event.origin !== origin || event.source !== parent || event.data?.protocol !== 1 || event.data?.type !== 'report:init' || event.data?.channel !== channel) return

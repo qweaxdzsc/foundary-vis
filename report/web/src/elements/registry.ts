@@ -12,6 +12,8 @@ export function defineElement(definition: ElementDefinition): ElementDefinition 
 function job(type: string, name: string, group: string, source: string, w = 6, h = 9) { return defineElement({ type, name, group, source, scope: 'job', w, h, minW: 3, minH: 4, jobMin: 1, jobMax: 1 }) }
 /** 文字与版面元素不依赖作业。 */
 function common(type: string, name: string, h = 5) { return defineElement({ type, name, group: '文字与版面', scope: 'common', w: 12, h, minW: 2, minH: 2, jobMin: 0, jobMax: 0 }) }
+/** 多作业元素组合固定快照，基准作业位于第一列。 */
+function compare(type: string, name: string, h = 12) { return defineElement({ type, name, group: '多作业对比', scope: 'compare', w: 12, h, minW: 6, minH: 5, jobMin: 2, jobMax: 5 }) }
 
 job('job-info', '作业信息', '概览', 'overview')
 job('key-metrics', '关键指标', '概览', 'overview')
@@ -24,7 +26,14 @@ job('metric-curve', '指标曲线', '过程监控', 'metrics')
 job('image', '图片', '可视化结果', 'artifacts')
 job('table', '表格', '可视化结果', 'artifacts', 12, 10)
 job('visualization', '已保存的可视化', '可视化结果', 'visualizations')
+job('scene3d', '可旋转三维', '可视化结果', 'visualizations', 12, 16)
 job('video', '视频', '可视化结果', 'artifacts')
+compare('curve-overlay', '曲线叠加')
+compare('parameter-diff', '参数差异表')
+compare('workflow-diff', '工作流变更图', 16)
+compare('change-list', '语义变更清单')
+compare('yaml-diff', 'YAML差异')
+compare('metric-comparison', '结果指标对比')
 common('heading', '标题', 3)
 common('text', '正文', 6)
 common('conclusion', '结论框', 6)

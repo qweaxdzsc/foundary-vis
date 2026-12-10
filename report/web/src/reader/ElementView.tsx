@@ -1,11 +1,15 @@
 /** 编辑与阅读共用的真实内容显示，不在渲染时请求上游科学数据。 */
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Alert, Empty, Spin, Table, Typography } from 'antd'
 import type { ReportApi, Snapshot } from '../api/client'
+import { pendingOperations } from '../builder/state/science'
 import type { Element } from '../api/types'
 import { Curve, type CurveSettings, type Series } from '../elements/metric-curve/Curve'
 import { Text } from '../elements/text/Text'
 import { StudioView } from '../studio-embed/StudioView'
+
+/** 三维依赖只在存在此类元素时才下载。 */
+const Scene = lazy(() => import('../elements/scene3d/Scene').then(module => ({ default: module.Scene })))
 
 export interface ReaderSource { load(id: string, signal?: AbortSignal): Promise<Snapshot>; file(snapshot: string, name: string): string; studioPage?: string }
 
@@ -15,12 +19,13 @@ export function onlineSource(api: ReportApi, reportId: string): ReaderSource {
 }
 
 /** 只在快照身份改变时加载；图表移动和纯显示设置不重新取数。 */
-export function ElementView({ element, source, editable = false, onSettings }: { element: Element; source: ReaderSource; editable?: boolean; onSettings?: (settings: Record<string, unknown>) => void }) {
+export function ElementView({ element, source, headings = [], editable = false, onSettings }: { element: Element; source: ReaderSource; headings?: { id: string; title: string }[]; editable?: boolean; onSettings?: (settings: Record<string, unknown>) => void }) {
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]), [error, setError] = useState(''), [loading, setLoading] = useState(false)
-  const ids = Object.values(element.snapshots ?? {})
+  const orderedKeys = [...(element.jobs ?? []).filter(key => element.snapshots?.[key]), ...Object.keys(element.snapshots ?? {}).filter(key => !element.jobs?.includes(key))]
+  const ids = orderedKeys.map(key => element.snapshots![key])
   useEffect(() => {
     const controller = new AbortController()
-    setError(''); setSnapshots([])
+    setError(''); setSnapshots([]); setLoading(false)
     if (!ids.length) return () => controller.abort()
     setLoading(true)
     void Promise.all(ids.map(id => source.load(id, controller.signal))).then(values => { if (!controller.signal.aborted) setSnapshots(values) }, error => { if (!controller.signal.aborted) setError(error.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
@@ -29,15 +34,22 @@ export function ElementView({ element, source, editable = false, onSettings }: {
   const settings = element.settings ?? {}, snapshot = snapshots[0], data = snapshot?.data
   if (['heading', 'text', 'conclusion', 'cover'].includes(element.type)) return <div className={`report-content-${element.type}`} data-snapshot-ready={!ids.length || snapshots.length === ids.length ? 'true' : undefined}><Text content={settings.content} editable={editable} onChange={content => onSettings?.({ ...settings, content })}/>{Array.isArray(settings.citations) && <details><summary>科学证据（{settings.citations.length}）</summary><ul>{(settings.citations as { evidence_id: string; snapshot_id: string; pointer: string; value: unknown; unit?: string }[]).map((citation, index) => <li id={'evidence-' + citation.evidence_id} key={index}>{String(citation.value)} {citation.unit} · {String(snapshots.find(snapshot => snapshot.id === citation.snapshot_id)?.provenance.run_id ?? citation.snapshot_id)} · {citation.pointer}</li>)}</ul></details>}</div>
   if (element.type === 'page-break') return <div className="report-page-break"><span>分页</span></div>
-  if (element.type === 'toc') return <nav className="report-toc"><Typography.Title level={4}>目录</Typography.Title>{Array.isArray(settings.entries) && (settings.entries as { id: string; title: string }[]).map(entry => <a key={entry.id} href={'#' + entry.id}>{entry.title}</a>)}</nav>
+  if (element.type === 'toc') return <nav className="report-toc"><Typography.Title level={4}>目录</Typography.Title>{headings.map(entry => <a key={entry.id} href={'#' + entry.id}>{entry.title}</a>)}</nav>
   if (loading) return <div className="report-element-loading"><Spin description="读取固化内容"/></div>
   if (error) return <Alert type="error" title={error}/>
-  if (!data || !snapshot) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={settings.operation_id ? '正在固化所选数据…' : '此元素尚未关联已完成的科学素材'}/>
+  if (!data || !snapshot) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={Object.keys(pendingOperations(element)).length ? '正在固化所选数据…' : '此元素尚未关联已完成的科学素材'}/>
   const run = data.run as Record<string, unknown> | undefined
   const provenance = snapshot.provenance
   const footer = <div className="report-source">{String(provenance.job_name || provenance.run_id || provenance.version_id || '')} · {String(provenance.version_id ?? '')}{provenance.status && !['succeeded', 'failed', 'canceled', 'completed', 'FINISHED'].includes(String(provenance.status)) ? ` · 数据截至 ${new Date(String(provenance.captured_at)).toLocaleString()}` : ''}</div>
   let content
-  if (data.kind === 'metric-curve') content = <Curve series={data.series as Series[]} settings={settings as CurveSettings} onChange={onSettings ? value => onSettings({ ...settings, ...value }) : undefined}/>
+  if (element.type === 'curve-overlay') {
+    const labels = settings.job_labels as Record<string, string> ?? {}, colors = settings.job_colors as Record<string, string> ?? {}
+    const series = snapshots.flatMap((snapshot, index) => (snapshot.data.series as Series[] ?? []).map(line => ({ ...line, key: `${labels[orderedKeys[index]] || orderedKeys[index]} · ${line.key}`, color: colors[orderedKeys[index]] })))
+    content = <Curve series={series} settings={settings as CurveSettings} onChange={onSettings ? value => onSettings({ ...settings, ...value }) : undefined}/>
+  }
+  else if (['parameter-diff', 'workflow-diff', 'change-list', 'yaml-diff', 'metric-comparison'].includes(element.type)) content = <StudioView view={element.type} data={{ columns: snapshots.map((snapshot, index) => ({ id: orderedKeys[index], label: (settings.job_labels as Record<string, string>)?.[orderedKeys[index]] ?? orderedKeys[index], data: snapshot.data, provenance: snapshot.provenance })), settings }} offlinePage={source.studioPage}/>
+  else if (data.kind === 'metric-curve') content = <Curve series={data.series as Series[]} settings={settings as CurveSettings} onChange={onSettings ? value => onSettings({ ...settings, ...value }) : undefined}/>
+  else if (data.kind === 'scene3d') content = <Suspense fallback={<Spin/>}><Scene snapshot={snapshot} source={source} settings={settings} onChange={onSettings}/></Suspense>
   else if (data.kind === 'job-info' && run) content = <dl className="report-facts">{['id', 'status', 'phase', 'submitted_at', 'started_at', 'finished_at', 'duration_seconds'].filter(key => run[key] !== null && run[key] !== undefined).map(key => <div key={key}><dt>{{ id: '作业编号', status: '状态', phase: '阶段', submitted_at: '提交时间', started_at: '开始时间', finished_at: '结束时间', duration_seconds: '用时（秒）' }[key]}</dt><dd>{String(run[key])}</dd></div>)}</dl>
   else if (data.kind === 'steps' && run) content = <Table size="small" rowKey="step_id" dataSource={(run.steps ?? []) as Record<string, unknown>[]} columns={[{ title: '步骤', dataIndex: 'step_id' }, { title: '状态', dataIndex: 'status' }, { title: '开始', dataIndex: 'started_at' }, { title: '结束', dataIndex: 'finished_at' }]} pagination={false}/>
   else if (data.kind === 'key-metrics') content = <Table size="small" rowKey={(_, index) => String(index)} dataSource={data.metrics as Record<string, unknown>[]} columns={[{ title: '指标', dataIndex: 'key' }, { title: '值', dataIndex: 'value', render: value => value === null ? '—' : String(value) }, { title: '单位', dataIndex: 'unit' }, { title: '来源步骤', dataIndex: 'call_path' }]} pagination={{ pageSize: 20, hideOnSinglePage: true }}/>
@@ -53,5 +65,5 @@ export function ElementView({ element, source, editable = false, onSettings }: {
     content = data.kind === 'video' ? <><video className="report-video" controls preload="metadata" poster={data.poster ? source.file(snapshot.id, String(data.poster)) : undefined} loop={Boolean(settings.loop)} muted={Boolean(settings.muted)} onLoadedMetadata={event => { event.currentTarget.currentTime = Math.min(Number(settings.time ?? 0), event.currentTarget.duration || 0); event.currentTarget.volume = Math.max(0, Math.min(1, Number(settings.volume ?? 1))) }} onPause={event => onSettings?.({ ...settings, time: event.currentTarget.currentTime })} onSeeked={event => onSettings?.({ ...settings, time: event.currentTarget.currentTime })} onVolumeChange={event => onSettings?.({ ...settings, volume: event.currentTarget.volume, muted: event.currentTarget.muted })}><source src={url} type={file.media_type}/>当前浏览器无法播放此编码</video>{data.poster && <img className="report-video-poster" src={source.file(snapshot.id, String(data.poster))} alt="视频封面"/>}<small>视频 · {String((data.metadata as Record<string, unknown>)?.codec ?? file.media_type)}{(data.metadata as Record<string, unknown>)?.duration ? ` · ${Number((data.metadata as Record<string, unknown>).duration).toFixed(1)} 秒` : ''}</small></> : <img className="report-image" src={url} alt={String(settings.title ?? '科学可视化结果')}/>
 
   } else content = <Alert type="warning" title="当前版本不能显示此类快照，原始引用仍保留"/>
-  return <div className="report-element-content" data-snapshot-ready="true">{content}{footer}</div>
+  return <div className="report-element-content" data-snapshot-ready="true">{content}{snapshots.length > 1 ? snapshots.map((item, index) => <div className="report-source" key={item.id}>{String((settings.job_labels as Record<string, string>)?.[orderedKeys[index]] ?? item.provenance.run_id ?? orderedKeys[index])} · 数据截至 {new Date(String(item.provenance.captured_at)).toLocaleString()}</div>) : footer}</div>
 }

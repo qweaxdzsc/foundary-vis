@@ -1,4 +1,5 @@
 /** 同源Studio只读展示桥；报告不复制工作流或差异计算代码。 */
+import { identity } from '../api/types'
 import { useEffect, useRef, useState } from 'react'
 import { Alert } from 'antd'
 
@@ -6,7 +7,7 @@ import { Alert } from 'antd'
 export function StudioView({ view, data, offlinePage }: { view: string; data: unknown; offlinePage?: string }) {
   const frame = useRef<HTMLIFrameElement>(null), [failure, setFailure] = useState('')
   useEffect(() => {
-    const element = frame.current!, requestId = crypto.randomUUID(), origin = location.origin
+    const element = frame.current!, requestId = identity('message'), origin = location.origin
     let complete = false
     /** 只接受当前展示窗口的回执，第三方窗口不能伪造ready。 */
     const listener = (event: MessageEvent) => {

@@ -9,6 +9,7 @@ from ...adapters.control.images import MonitorImages
 from ...contracts import Job, SourceRef
 from ...infrastructure.errors import ReportError
 from ...infrastructure.redaction import redact_yaml
+from ...infrastructure.cache import CatalogCache
 
 
 class CatalogService:
@@ -21,6 +22,8 @@ class CatalogService:
         self.images = MonitorImages(self.monitoring, blobs)
         self.blobs = blobs
         self.artifacts = artifacts
+        self.cache = CatalogCache()
+        self.running_ttl = control.settings.running_catalog_ttl
 
     async def validate_jobs(self, actor, credentials, jobs):
         """文档或模板中的外部作业身份全部由Control核验，不信任浏览器。"""
@@ -39,9 +42,23 @@ class CatalogService:
         """加载任务所有当前接口可列出的版本作业。"""
         return await self.resources.jobs(actor, credentials)
 
-    async def catalog(self, actor, credentials, job, source):
+    async def catalog(self, actor, credentials, job, source, *, refresh=False):
+        """缓存前仍核验作业；运行中15秒，已结束长缓存且可手动刷新。"""
+        run = await self.resources.run(actor, job, credentials)
+        key = self.cache.key(actor, credentials, job, 'catalog:' + source)
+        if refresh:
+            self.cache.remove(key)
+        cached = self.cache.read(key)
+        if cached is not None:
+            return cached
+        value = await self._catalog(actor, credentials, job, source)
+        if value.get('state') != 'unavailable':
+            ttl = 3600 if run.get('status') in {'succeeded', 'failed', 'canceled', 'completed'} else self.running_ttl
+            self.cache.write(key, value, ttl)
+        return value
+
+    async def _catalog(self, actor, credentials, job, source):
         """调用方独立请求各来源；授权失败不包装成空列表。"""
-        await self.resources.run(actor, job, credentials)
         try:
             if source == 'metrics':
                 return await self.monitoring.catalog(actor, job, credentials)
@@ -59,7 +76,17 @@ class CatalogService:
 
     async def preview(self, actor, credentials, job, source):
         """预览不建立快照，也不写入报告。"""
-        await self.resources.run(actor, job, credentials)
+        run = await self.resources.run(actor, job, credentials)
+        key = self.cache.key(actor, credentials, job, 'preview:' + source.model_dump_json())
+        value = self.cache.read(key)
+        if value is not None:
+            return value
+        value = await self._preview(actor, credentials, job, source)
+        self.cache.write(key, value, 3600 if run.get('status') in {'succeeded', 'failed', 'canceled', 'completed'} else self.running_ttl)
+        return value
+
+    async def _preview(self, actor, credentials, job, source):
+        """只加载这一屏明确选择的抽样或缩略图。"""
         if source.kind == 'metric':
             return await self.monitoring.preview(actor, job, source, credentials)
         if source.kind == 'monitor-image':

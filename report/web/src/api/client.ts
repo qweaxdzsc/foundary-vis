@@ -8,7 +8,7 @@ export class ApiError extends Error {
 
 export interface CatalogItem {
   id: string; name: string; type: string; group?: string; source: SourceRef; read_state: string
-  reason?: string; unit?: string | null; last_value?: number | null; step?: number; thumbnail?: string
+  reason?: string; unit?: string | null; last_value?: number | null; step?: number; steps?: number[]; thumbnail?: string
 }
 export interface Catalog { items: CatalogItem[]; state: string; truncated?: boolean; reason?: string; reason_code?: string }
 export interface JobDirectory { versions: { version_id: string; name: string; revision: number; jobs: { id: string; status: string; revision: number; created_at: string; submitted_at?: string; duration_seconds?: number | null }[]; truncated: boolean }[]; truncated: boolean; reason?: string }
@@ -74,7 +74,7 @@ export class ReportApi {
   /** 加载真实版本作业，不依赖监控是否开启。 */
   jobs(signal?: AbortSignal): Promise<JobDirectory> { return this.request('jobs', 'GET', undefined, signal) }
   /** 独立读取一个来源，不等待其他来源。 */
-  catalog(job: Job, source: string, signal?: AbortSignal): Promise<Catalog> { return this.request(`jobs/${encodeURIComponent(job.run_id!)}/catalog?${new URLSearchParams({ version_id: job.version_id, source })}`, 'GET', undefined, signal) }
+  catalog(job: Job, source: string, signal?: AbortSignal, refresh = false): Promise<Catalog> { return this.request(`jobs/${encodeURIComponent(job.run_id!)}/catalog?${new URLSearchParams({ version_id: job.version_id, source, ...(refresh ? { refresh: 'true' } : {}) })}`, 'GET', undefined, signal) }
   /** 请求抽样或缩略图，不能作为完整快照使用。 */
   preview(job: Job, source: SourceRef, signal?: AbortSignal): Promise<unknown> { return this.request('preview', 'POST', { job, source }, signal) }
   /** 申请完整固化操作，只发送逻辑来源。 */

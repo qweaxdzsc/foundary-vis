@@ -45,6 +45,8 @@ class ControlMonitoring:
             return False
         if source.step_id is not None and path.split('/')[0] != source.step_id:
             return False
+        if source.case is not None and record.get('case') != source.case:
+            return False
         if source.attempt != 'latest' and record.get('attempt') != source.attempt:
             return False
         return True

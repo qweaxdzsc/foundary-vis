@@ -23,6 +23,17 @@ function editor(api: ReportApi) {
 }
 
 describe('保存调度', () => {
+  it('同一帧多个作业完成更新不会互相覆盖，撤销保持整条命令', () => {
+    const state = editor(new ReportApi('p', 't', 'https://studio.test/report/frame.html'))
+    act(() => state().change({ schema: 1, elements: [{ id: 'comparison', version: 1, type: 'curve-overlay', snapshots: { a: 'old-a', b: 'old-b' } }] }))
+    act(() => {
+      state().update(document => ({ ...document, elements: document.elements.map(element => ({ ...element, snapshots: { ...element.snapshots, a: 'new-a' } })) }), false)
+      state().update(document => ({ ...document, elements: document.elements.map(element => ({ ...element, snapshots: { ...element.snapshots, b: 'new-b' } })) }), false)
+    })
+    expect(state().document.elements[0].snapshots).toEqual({ a: 'new-a', b: 'new-b' })
+    act(() => state().undo())
+    expect(state().document.elements).toEqual([])
+  })
   it('慢创建期间的新增编辑不被旧响应覆盖，flush提交最新草稿', async () => {
     let resolve!: (value: ReportRecord) => void
     const api = new ReportApi('p', 't', 'https://studio.test/report/frame.html')

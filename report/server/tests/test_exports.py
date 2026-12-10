@@ -70,13 +70,41 @@ def test_publication_keeps_fixed_content_and_readonly_export(settings):
     asyncio.run(scenario())
 
 
-def test_unfinished_data_and_missing_studio_bundle_refuse_export(settings):
+@pytest.mark.parametrize('element,code', [
+    (Element(id='a', type='metric-curve', settings={'operation_id': 'op_1'}), 'snapshot_operation_pending'),
+    (Element(id='b', type='curve-overlay', settings={'operation_ids': {'j1': 'op_1', 'j2': 'op_2'}}), 'snapshot_operation_pending'),
+    (Element(id='c', type='workflow-canvas'), 'snapshot_missing'),
+    (Element(id='d', type='image'), 'snapshot_missing'),
+])
+def test_unfinished_data_refuses_export(settings, element, code):
     """缺少数据或展示程序时拒绝，不交付带空白占位的报告。"""
     exports, reports = services(settings)
     actor = Actor('u', 'p', 't', True, False)
-    report = reports.create(actor, '进行中', Document(elements=[Element(id='a', type='metric-curve', settings={'operation_id': 'op_1'})]), 'r1')
-    with pytest.raises(ReportError, match='snapshot_operation_pending'):
+    report = reports.create(actor, '进行中', Document(elements=[element]), 'r1')
+    with pytest.raises(ReportError, match=code):
         exports.publish(actor, report['id'], 1, 'p1')
-    report = reports.create(actor, '工作流', Document(elements=[Element(id='b', type='workflow-canvas')]), 'r2')
-    with pytest.raises(ReportError, match='studio_offline_bundle_missing'):
-        exports.publish(actor, report['id'], 1, 'p2')
+
+
+def test_complete_workflow_still_requires_studio_offline_bundle(settings):
+    """即使科学快照成功，缺少同提交展示包仍不能导出空工作流。"""
+    class Producer:
+        """上游边界提供固定编译样例，快照落盘使用真实实现。"""
+        async def collect(self, *args):
+            """完整返回样例编译记录，不代表Studio集成验收。"""
+            return {'kind': 'workflow-canvas', 'compilation': {'awf_yaml': 'name: sample'}}, {'run_id': 'run1'}
+
+    async def scenario():
+        """公开固化与保存流程建立真实成功快照，再尝试发布。"""
+        exports, reports = services(settings)
+        actor = Actor('u', 'p', 't', True, False)
+        snapshots = exports.snapshots
+        snapshots.producer = Producer()
+        report = reports.create(actor, '工作流', Document(), 'r1')
+        operation = await snapshots.create(actor, None, report['id'], 's1', {'kind': 'workflow-canvas'})
+        await snapshots.tasks[operation['id']]
+        identity = snapshots.operation(actor, report['id'], operation['id'])['snapshot_id']
+        report = reports.save(actor, report['id'], 1, Document(elements=[Element(id='workflow', type='workflow-canvas', jobs=['j1'], snapshots={'j1': identity})]), 'r2', name='工作流')
+        with pytest.raises(ReportError, match='studio_offline_bundle_missing'):
+            exports.publish(actor, report['id'], report['revision'], 'p1')
+        await snapshots.close()
+    asyncio.run(scenario())

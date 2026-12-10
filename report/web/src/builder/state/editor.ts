@@ -38,6 +38,11 @@ export function useEditor(api: ReportApi, initialId: string | 'new', onIdentity:
     setContent(next); setHistoryVersion(value => value + 1); if (!blocked.current) setStatus('dirty')
   }, [])
 
+  /** 异步响应从同步模型取最新内容，同一帧多个作业完成也不会互相覆盖。 */
+  const update = useCallback((transform: (document: Required<Document>) => Document, history = true) => {
+    change(transform(model.current.content.document), undefined, history)
+  }, [change])
+
   /** 单在途请求失败时保留原意图，重试后再保存期间新增的编辑。 */
   const persist = useCallback((): Promise<string> => {
     if (inFlight.current) return inFlight.current
@@ -100,5 +105,5 @@ export function useEditor(api: ReportApi, initialId: string | 'new', onIdentity:
     do { id = await persist() } while (model.current.generation !== model.current.savedGeneration)
     return { id, revision: model.current.revision }
   }, [persist])
-  return { ...content, loading, canEdit, status, error, id: model.current.id, revision: model.current.revision, dirty: model.current.generation !== model.current.savedGeneration, canUndo: model.current.past.length > 0, canRedo: model.current.future.length > 0, change, persist, flush, undo, redo, reload, saveCopy, historyVersion }
+  return { ...content, loading, canEdit, status, error, id: model.current.id, revision: model.current.revision, dirty: model.current.generation !== model.current.savedGeneration, canUndo: model.current.past.length > 0, canRedo: model.current.future.length > 0, change, update, persist, flush, undo, redo, reload, saveCopy, historyVersion }
 }

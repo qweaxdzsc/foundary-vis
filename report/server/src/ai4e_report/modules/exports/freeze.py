@@ -20,8 +20,14 @@ def encoded(value):
 def freeze(actor, report, snapshots, web_root: Path, max_bytes):
     """读取已成功的引用，不在导出时向上游重新取数。"""
     document = Document.model_validate(report['document'])
-    if any(element.settings.get('operation_id') for element in document.elements):
+    if any(element.settings.get('operation_id') or element.settings.get('operation_ids') for element in document.elements):
         raise ReportError('snapshot_operation_pending', '报告仍有未完成的固化操作，请完成或移除后导出', 409)
+    local_types = {'heading', 'text', 'conclusion', 'cover', 'toc', 'page-break'}
+    for element in document.elements:
+        if element.type in local_types:
+            continue
+        if not element.snapshots or any(job not in element.snapshots for job in element.jobs):
+            raise ReportError('snapshot_missing', '元素缺少完整的科学快照，请完成固化或移除后导出', 409, element_id=element.id)
     values, files, binaries, size = {}, {}, {}, 0
     for identity in sorted(document.snapshot_ids()):
         snapshot = snapshots.read(actor, report['id'], identity)

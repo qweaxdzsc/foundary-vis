@@ -50,7 +50,7 @@ async def render(format, package, markup):
             await page.set_content(markup.decode(), wait_until='load')
             expected = sum(bool(element.get('snapshots')) for element in package['document'].get('elements', []))
             await page.wait_for_function("count => document.querySelector('.report-offline') && document.querySelectorAll('[data-snapshot-ready=true]').length >= count", arg=expected, timeout=60000)
-            await page.wait_for_function("() => [...document.images].every(image => image.complete && image.naturalWidth > 0) && [...document.querySelectorAll('iframe')].every(frame => frame.dataset.rendered === 'true')", timeout=60000)
+            await page.wait_for_function("() => [...document.images].every(image => image.complete && image.naturalWidth > 0) && [...document.querySelectorAll('iframe')].every(frame => frame.dataset.rendered === 'true') && [...document.querySelectorAll('.report-scene')].every(scene => scene.dataset.sceneReady === 'true')", timeout=60000)
             await page.evaluate('document.fonts.ready')
             await page.emulate_media(media='print')
             if format == 'pdf':

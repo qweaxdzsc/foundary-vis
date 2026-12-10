@@ -163,6 +163,8 @@ class VisBridge:
 
     async def collect(self, actor, credentials, job, kind, sources, checkpoint, provenance):
         """固化所选素材，完整页或成功文件清单才交付给快照模块。"""
+        if kind == 'scene3d':
+            raise ReportError('geometry_provider_unavailable', '当前VIS公开接口尚不提供固定修订的报告表面几何，不能用静态图代替', 503)
         if len(sources) != 1:
             raise ReportError('single_material_required', '此元素须选择一项具体素材')
         source = sources[0]

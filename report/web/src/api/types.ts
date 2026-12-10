@@ -19,4 +19,4 @@ export function normalizeDocument(value: Document): Required<Document> {
 export function emptyDocument(): Required<Document> { return normalizeDocument({ schema: 1 }) }
 
 /** 浏览器产生请求和元素身份，不包含用户或来源路径。 */
-export function identity(prefix = 'req'): string { return `${prefix}_${crypto.randomUUID().replaceAll('-', '')}` }
+export function identity(prefix = 'req'): string { return `${prefix}_${Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')}` }
