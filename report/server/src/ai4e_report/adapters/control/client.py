@@ -1,0 +1,121 @@
+"""以当前用户身份读取Control，服务地址只来自启动配置。"""
+import asyncio
+from dataclasses import dataclass, field
+from urllib.parse import quote
+
+import httpx
+
+from ...infrastructure.config import Settings
+from ...infrastructure.errors import ReportError
+
+
+@dataclass(frozen=True)
+class Credentials:
+    """仅在本次请求或在途取数的内存中保存凭据。"""
+    cookie: str = field(repr=False)
+    csrf: str = field(repr=False)
+
+    def headers(self) -> dict[str, str]:
+        """只向固定上游转发两个必要身份头。"""
+        return {'cookie': self.cookie, 'x-csrf-token': self.csrf}
+
+
+@dataclass(frozen=True)
+class Actor:
+    """从Control验证得到的当前任务权限事实。"""
+    user_id: str
+    project_id: str
+    task_id: str
+    can_edit: bool
+    archived: bool
+    workspace_id: str | None = None
+    platform_admin: bool = False
+
+    def require_edit(self):
+        """写权限由服务端事实判定，归档时不可写。"""
+        if self.archived or not self.can_edit:
+            raise ReportError('report_read_only', '当前任务只允许阅读和导出报告', 403)
+
+
+def unwrap(value: dict) -> dict:
+    """展开Control既有响应外壳，保留没有外壳的资源。"""
+    return value['data'] if isinstance(value.get('data'), dict) else value
+
+
+class ControlClient:
+    """把协议失败转换为不泄露内部地址的稳定业务错误。"""
+
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
+        """测试可注入受控HTTP传输，生产没有绕过鉴权的配置。"""
+        self.settings = settings
+        self.http = httpx.AsyncClient(base_url=settings.control_url + '/', transport=transport, timeout=httpx.Timeout(45, connect=10), follow_redirects=False)
+        self.monitoring_slots = asyncio.Semaphore(settings.monitoring_concurrency)
+
+    async def close(self):
+        """释放所有上游连接，不把凭据持久保存在客户端。"""
+        await self.http.aclose()
+
+    async def get(self, path: str, credentials: Credentials, params: dict | None = None) -> dict:
+        """只读取固定Control下的相对路径，不跟随上游跳转。"""
+        if not path.startswith('/') or path.startswith('//') or '://' in path:
+            raise ReportError('invalid_control_path', '控制服务资源路径无效')
+        try:
+            response = await self.http.get(path.lstrip('/'), headers=credentials.headers(), params=params)
+        except httpx.HTTPError as error:
+            raise ReportError('control_unavailable', '控制服务暂时不可用，请稍后重试', 503) from error
+        if response.status_code == 401:
+            raise ReportError('login_required', '登录已过期，请重新登录后继续', 401)
+        if response.status_code == 403:
+            raise ReportError('task_access_denied', '控制服务拒绝当前任务访问', 403)
+        if response.status_code == 404:
+            raise ReportError('control_resource_not_found', '控制服务未找到该资源', 404)
+        if response.status_code in {429, 503}:
+            raise ReportError('control_busy', '控制服务繁忙，请稍后重试', response.status_code)
+        if not response.is_success:
+            raise ReportError('control_protocol_error', '控制服务返回了不能使用的响应', 502)
+        try:
+            result = response.json()
+        except ValueError as error:
+            raise ReportError('control_protocol_error', '控制服务返回了无效的数据', 502) from error
+        if not isinstance(result, dict):
+            raise ReportError('control_protocol_error', '控制服务返回了无效的数据', 502)
+        return result
+
+    async def verify(self, project_id: str, task_id: str, credentials: Credentials) -> Actor:
+        """每次访问核验账户、项目及任务归属，不使用浏览器角色。"""
+        project_path = '/foundry/projects/' + quote(project_id, safe='')
+        values = await asyncio.gather(
+            self.get('/account/profile', credentials),
+            self.get(project_path, credentials),
+            self.get(project_path + '/tasks/' + quote(task_id, safe=''), credentials),
+        )
+        profile, project, task = map(unwrap, values)
+        if not profile.get('id') or project.get('id') != project_id or task.get('project_id') != project_id or task.get('task_id') != task_id:
+            raise ReportError('control_scope_mismatch', '控制服务返回的任务范围不匹配', 403)
+        for resource in (project, task):
+            if resource.get('capabilities', {}).get('view', {}).get('allowed') is not True:
+                raise ReportError('task_access_denied', '当前成员无权阅读该任务', 403)
+        archived = any(resource.get('effective_state', resource.get('state')) == 'archived' for resource in (project, task))
+        return Actor(str(profile['id']), project_id, task_id, task.get('capabilities', {}).get('edit', {}).get('allowed') is True, archived, project.get('workspace_id'), profile.get('platform_role') == 'admin')
+
+    async def bytes(self, path, credentials, *, params=None, limit=20 * 1024 * 1024):
+        """受控原图读取，逐块核对预算，不跟随重定向或输出底层异常。"""
+        if not path.startswith('/') or path.startswith('//') or '://' in path:
+            raise ReportError('invalid_control_path', '控制服务资源路径无效')
+        try:
+            async with self.http.stream('GET', path.lstrip('/'), headers=credentials.headers(), params=params) as response:
+                if response.status_code == 401:
+                    raise ReportError('login_required', '登录已过期，请重新登录后继续', 401)
+                if response.status_code == 403:
+                    raise ReportError('task_access_denied', '控制服务拒绝当前素材访问', 403)
+                if not response.is_success:
+                    raise ReportError('control_material_unreadable', '控制服务暂不能读取此素材', 502)
+                chunks, size = [], 0
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > limit:
+                        raise ReportError('material_too_large', '素材超过允许读取的大小', 413)
+                    chunks.append(chunk)
+                return b''.join(chunks)
+        except httpx.HTTPError as error:
+            raise ReportError('control_unavailable', '控制服务暂时不可用，请稍后重试', 503) from error

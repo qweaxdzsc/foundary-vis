@@ -1,0 +1,93 @@
+"""装配独立报告HTTP应用；没有构建前端时明确返回不可用。"""
+from contextlib import asynccontextmanager
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .. import __version__
+from ..infrastructure.config import Settings
+from ..infrastructure.errors import ReportError
+from ..infrastructure.persistence import Database
+from ..infrastructure.lease import RuntimeLease
+from ..adapters.control import ControlClient
+from ..modules.reports import ReportService
+from ..modules.reports.api import router as reports_router
+from ..modules.catalog import CatalogService
+from ..modules.catalog.api import router as catalog_router
+from ..modules.snapshots import SnapshotService
+from ..modules.snapshots.api import router as snapshots_router
+from ..infrastructure.blobs import BlobStore
+from ..adapters.control_vis_bridge import VisBridge
+from ..modules.drafting import DraftingService
+from ..modules.drafting.api import router as drafting_router
+from ..modules.templates import TemplateService
+from ..modules.templates.api import router as templates_router
+from ..modules.exports import ExportService
+from ..modules.exports.api import router as exports_router
+
+
+def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+    """从显式配置创建服务，不装配VIS或训练运行时。"""
+    lease = RuntimeLease(settings.data_root)
+    control = ControlClient(settings, control_transport)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        """实例结束时释放上游连接，凭据不跨进程保留。"""
+        yield
+        await app.state.exports.close()
+        await app.state.snapshots.close()
+        if app.state.vis_bridge:
+            await app.state.vis_bridge.close()
+        await control.close()
+        lease.close()
+
+    app = FastAPI(title='Foundry Report', version=__version__, docs_url='/report/api/docs', openapi_url='/report/api/openapi.json', redoc_url=None, lifespan=lifespan)
+    app.state.settings = settings
+    app.state.control = control
+    app.state.database = Database(settings.data_root)
+    app.state.reports = ReportService(app.state.database, settings.max_document_bytes)
+    app.state.blobs = BlobStore(settings.data_root, settings.max_snapshot_bytes)
+    app.state.vis_bridge = VisBridge(settings, app.state.blobs) if settings.artifact_provider == 'vis_bridge' else None
+    app.state.catalog = CatalogService(control, app.state.blobs, app.state.vis_bridge)
+    app.state.snapshots = SnapshotService(app.state.database, app.state.blobs, app.state.reports, app.state.catalog)
+    app.state.reports.snapshots = app.state.snapshots
+    app.state.exports = ExportService(app.state.database, app.state.blobs, app.state.reports, app.state.snapshots, settings)
+    app.state.drafting = DraftingService(app.state.reports, app.state.snapshots)
+    app.include_router(drafting_router)
+    app.state.templates = TemplateService(app.state.database, app.state.reports)
+    app.include_router(templates_router)
+    app.include_router(exports_router)
+    app.include_router(reports_router)
+    app.include_router(catalog_router)
+    app.include_router(snapshots_router)
+
+    @app.exception_handler(ReportError)
+    async def report_error(_request: Request, error: ReportError):
+        """只返回业务明确提供的安全错误，不回传上游异常文本。"""
+        return JSONResponse({'code': error.code, 'message': error.message, 'details': error.details}, status_code=error.status)
+
+    @app.middleware('http')
+    async def frame_policy(request: Request, call_next):
+        """页面只允许同源嵌入，所有响应禁止嗅探和共享缓存。"""
+        response = await call_next(request)
+        response.headers['Content-Security-Policy'] = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Referrer-Policy'] = 'same-origin'
+        return response
+
+    @app.get('/report/api/health')
+    def health():
+        """返回本实例程序版本，健康响应不代表产品验收。"""
+        return {'service': 'ai4e-report', 'version': __version__}
+
+    if settings.web_root and (settings.web_root / 'frame.html').is_file():
+        app.mount('/report', StaticFiles(directory=settings.web_root, html=True), name='report-web')
+    else:
+        @app.get('/report/{path:path}', include_in_schema=False)
+        def frontend_unavailable(path: str):
+            """缺少构建产物时拒绝假页面，不用占位页冒充交付。"""
+            raise ReportError('frontend_not_built', '报告前端尚未构建或未正确配置', 503)
+    return app

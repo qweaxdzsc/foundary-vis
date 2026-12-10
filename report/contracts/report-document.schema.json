@@ -1,0 +1,449 @@
+{
+  "$defs": {
+    "Element": {
+      "additionalProperties": false,
+      "description": "保存元素的呈现声明与不可变快照引用。",
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:@-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "jobs": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:@-]+$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Jobs",
+          "type": "array"
+        },
+        "layout": {
+          "$ref": "#/$defs/Layout"
+        },
+        "settings": {
+          "additionalProperties": true,
+          "title": "Settings",
+          "type": "object"
+        },
+        "snapshots": {
+          "additionalProperties": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:@-]+$",
+            "type": "string"
+          },
+          "title": "Snapshots",
+          "type": "object"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "maxItems": 8,
+          "title": "Sources",
+          "type": "array"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "version": {
+          "default": 1,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "title": "Element",
+      "type": "object"
+    },
+    "Job": {
+      "additionalProperties": false,
+      "description": "报告内加载的作业身份与稳定呈现配置。",
+      "properties": {
+        "color": {
+          "default": "#1677ff",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "compilation_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.:@-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Compilation Id"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "display_name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Display Name",
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:@-]+$",
+          "title": "Key",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.:@-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        },
+        "status": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Status",
+          "type": "string"
+        },
+        "version_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:@-]+$",
+          "title": "Version Id",
+          "type": "string"
+        },
+        "version_name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Version Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "version_id",
+        "revision"
+      ],
+      "title": "Job",
+      "type": "object"
+    },
+    "Layout": {
+      "additionalProperties": false,
+      "description": "十二列整数网格布局。",
+      "properties": {
+        "h": {
+          "default": 8,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "H",
+          "type": "integer"
+        },
+        "w": {
+          "default": 6,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "W",
+          "type": "integer"
+        },
+        "x": {
+          "default": 0,
+          "maximum": 11,
+          "minimum": 0,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "default": 0,
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "title": "Layout",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "跨作业可复用的逻辑选择条件，不把上游文件ID当来源身份。",
+      "properties": {
+        "attempt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "const": "latest",
+              "type": "string"
+            }
+          ],
+          "default": "latest",
+          "title": "Attempt"
+        },
+        "call_path": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Call Path"
+        },
+        "case": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Case"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "kind": {
+          "enum": [
+            "run",
+            "compilation",
+            "environment",
+            "metric",
+            "monitor-image",
+            "artifact",
+            "visualization",
+            "geometry",
+            "upload"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step Id"
+        },
+        "visualization_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.:@-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Visualization Id"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    },
+    "Tile": {
+      "additionalProperties": false,
+      "description": "导入左侧的素材条件；实际文件身份只在快照来源中保存。",
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:@-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "jobs": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.:@-]+$",
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Jobs",
+          "type": "array"
+        },
+        "label": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Label",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "type": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "source"
+      ],
+      "title": "Tile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "报告可编辑文档，科学内容只通过快照身份引用。",
+  "properties": {
+    "current_job": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:@-]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Current Job"
+    },
+    "elements": {
+      "items": {
+        "$ref": "#/$defs/Element"
+      },
+      "maxItems": 1000,
+      "title": "Elements",
+      "type": "array"
+    },
+    "jobs": {
+      "items": {
+        "$ref": "#/$defs/Job"
+      },
+      "maxItems": 200,
+      "title": "Jobs",
+      "type": "array"
+    },
+    "schema": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema",
+      "type": "integer"
+    },
+    "tiles": {
+      "items": {
+        "$ref": "#/$defs/Tile"
+      },
+      "maxItems": 2000,
+      "title": "Tiles",
+      "type": "array"
+    }
+  },
+  "title": "Document",
+  "type": "object"
+}

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai4e-report"
+version = "0.1.0"
+description = "Foundry任务科学报告的独立后端"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.141,<0.142",
+  "uvicorn>=0.52,<0.53",
+  "httpx>=0.28,<0.29",
+  "pydantic>=2.13,<2.14",
+  "python-multipart>=0.0.20",
+  "PyYAML>=6.0,<7",
+  "Pillow>=11,<13",
+  "playwright>=1.56,<2",
+  "python-docx>=1.2,<2",
+  "python-pptx>=1.0,<2",
+]
+
+[project.scripts]
+ai4e-report = "ai4e_report.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai4e_report"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
