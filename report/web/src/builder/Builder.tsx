@@ -26,6 +26,12 @@ function snapshotKind(type: string): string { return ({ 'curve-overlay': 'metric
 /** 常见内置元素选择明确来源；不能把空白来源解释成任意文件访问。 */
 function defaultSource(type: string): SourceRef { return { attempt: 'latest', kind: type === 'environment' ? 'environment' : ['workflow-canvas', 'parameters', 'yaml'].includes(type) ? 'compilation' : 'run' } }
 
+/** 生成比较元素的固定身份和显示设置，批量模板也先完整形成一条命令。 */
+function comparisonElement(type: string, jobs: Job[], sources: SourceRef[], settings: Record<string, unknown> = {}, handoff?: string): Element {
+  const definition = elementDefinition(type)!, id = identity('el')
+  return { id, type, version: 1, jobs: jobs.map(job => job.key), sources: sources.length ? sources : [defaultSource(snapshotKind(type))], snapshots: {}, layout: { x: 0, y: 0, w: definition.w, h: definition.h }, settings: { ...settings, ...(handoff ? { handoff_request_id: handoff } : {}), title: definition.name, job_labels: Object.fromEntries(jobs.map(job => [job.key, job.display_name || job.run_id || job.version_id])), job_colors: Object.fromEntries(jobs.map(job => [job.key, job.color])), only_diff: settings.only_diff ?? true, reference: settings.reference ?? 'base' } }
+}
+
 /** 整个页面维持同一编辑器身份，首次创建只更新URL而不重新加载。 */
 export function Builder({ api, initialId, onBack, onIdentity, breadcrumb, onDirty, comparisonHandoff }: { api: ReportApi; initialId: string; onBack: () => void; onIdentity: (id: string) => void; breadcrumb: string; onDirty?: (dirty: boolean) => void; comparisonHandoff?: ComparisonHandoff }) {
   const editor = useEditor(api, initialId, onIdentity), [toast, holder] = message.useMessage()
@@ -97,8 +103,7 @@ export function Builder({ api, initialId, onBack, onIdentity, breadcrumb, onDirt
   }
   /** 对比作为一条画布命令加入，各作业独立固化并保持用户指定顺序。 */
   const addComparison = async (type: string, jobs: Job[], sources: SourceRef[], settings: Record<string, unknown> = {}, handoff?: string, history = true) => {
-    const definition = elementDefinition(type)!, id = identity('el'), kind = snapshotKind(type)
-    const element: Element = { id, type, version: 1, jobs: jobs.map(job => job.key), sources: sources.length ? sources : [defaultSource(kind)], snapshots: {}, layout: { x: 0, y: 0, w: definition.w, h: definition.h }, settings: { ...settings, ...(handoff ? { handoff_request_id: handoff } : {}), title: definition.name, job_labels: Object.fromEntries(jobs.map(job => [job.key, job.display_name || job.run_id || job.version_id])), job_colors: Object.fromEntries(jobs.map(job => [job.key, job.color])), only_diff: settings.only_diff ?? true, reference: settings.reference ?? 'base' } }
+    const element = comparisonElement(type, jobs, sources, settings, handoff), id = element.id, kind = snapshotKind(type)
     live.current.update(document => ({ ...document, jobs: [...document.jobs, ...jobs.filter(job => !document.jobs.some(item => item.key === job.key))], current_job: document.current_job ?? jobs[0]?.key ?? null, elements: insertElement(document.elements, element) }), history); setSelected(id)
     await Promise.all(jobs.map(job => collect(id, job, kind, element.sources ?? [])))
   }
@@ -165,11 +170,14 @@ export function Builder({ api, initialId, onBack, onIdentity, breadcrumb, onDirt
   const applyComparisonTemplate = async (jobs: Job[]) => {
     const catalogs = await Promise.all(jobs.map(job => api.catalog(job, 'metrics')))
     const metric = catalogs.every(catalog => catalog.state !== 'unavailable') ? catalogs[0].items.find(item => catalogs.slice(1).every(catalog => catalog.items.some(other => sourceIdentity(other.source) === sourceIdentity(item.source)))) : undefined
-    live.current.update(document => document)
-    add('heading', [], '多作业对比报告', undefined, false, false)
     const types = ['parameter-diff', 'metric-comparison', ...(jobs.length === 2 ? ['workflow-diff', 'change-list', 'yaml-diff'] : [])]
-    for (const type of types) await addComparison(type, jobs, [], {}, undefined, false)
-    if (metric) await addComparison('curve-overlay', jobs, [metric.source], {}, undefined, false)
+    const elements = types.map(type => comparisonElement(type, jobs, []))
+    if (metric) elements.push(comparisonElement('curve-overlay', jobs, [metric.source]))
+    const heading: Element = { id: identity('el'), type: 'heading', version: 1, jobs: [], sources: [], snapshots: {}, layout: { x: 0, y: 0, w: 12, h: 3 }, settings: { title: '多作业对比报告', content: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '多作业对比报告' }] }] } } }
+    live.current.update(document => ({ ...document, elements: [heading, ...elements].reduce((items, element) => insertElement(items, element), document.elements) }))
+    setSelected(elements.at(-1)?.id ?? heading.id)
+    // 全部块已一次提交；用户中途撤销后，后续固化只查找原身份，不会再补回元素。
+    for (const element of elements) await Promise.all(jobs.map(job => collect(element.id, job, snapshotKind(element.type), element.sources ?? [])))
   }
   /** 离开前处理未保存意图，空白新报告不创建记录。 */
   const back = () => { if (!editor.dirty) { onBack(); return }; Modal.confirm({ title: '保存当前报告后返回？', okText: '保存并返回', cancelText: '继续编辑', onOk: async () => { await editor.flush(); onBack() } }) }

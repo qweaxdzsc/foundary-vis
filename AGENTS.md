@@ -2,7 +2,7 @@
 
 本仓库维护独立可视化包 `ai4e-viz`，Python 导入名为 `ai4e_viz`。本地安装、启动与停止见 [独立运行指南](STANDALONE.md)。
 
-仓库同时维护独立报告包 `ai4e-report`（`report/server`）与报告前端（`report/web`）。报告不属于VIS六模块，不导入 `ai4e_viz`，只通过Control及临时VIS转接获取科学数据。产品规范见 `docs/PRD/report.md`，运行与扩展见 `report/README.md`，开发规则见 `.cursor/rules/report-development.mdc`。报告目标能力与已验证交付分别记录，不能把设计和任务卡当作已实现功能。
+仓库同时维护独立报告包 `ai4e-report`（`report/server`）与报告前端（`report/web`）。报告不属于VIS业务模块，不导入 `ai4e_viz`，只通过Control及临时VIS转接获取科学数据。产品规范见 `docs/PRD/report.md`，运行与扩展见 `report/README.md`，开发规则见 `.cursor/rules/report-development.mdc`。报告目标能力与已验证交付分别记录，不能把设计和任务卡当作已实现功能。
 
 ## 总纲
 本文件是仓库的开发入口。它只写路径和长期规范：每章说明去哪里看、遵守什么，正文以该章给出的文档为准。

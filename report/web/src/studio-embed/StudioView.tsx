@@ -15,7 +15,7 @@ export function StudioView({ view, data, offlinePage }: { view: string; data: un
       if (event.source !== element.contentWindow || event.origin !== origin && !offlinePage || event.data?.protocol !== 1) return
       if (event.data.type === 'studio-viewer:ready') element.contentWindow?.postMessage({ protocol: 1, type: 'studio-viewer:render', request_id: requestId, view, data, locale: document.documentElement.lang.startsWith('zh') ? 'zh' : 'en', theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light' }, offlinePage ? '*' : origin)
       if (event.data.request_id !== requestId) return
-      if (event.data.type === 'studio-viewer:rendered') { complete = true; element.dataset.rendered = 'true'; if (Number.isFinite(event.data.height)) setHeight(Math.max(240, Math.min(100000, event.data.height))) }
+      if (event.data.type === 'studio-viewer:rendered') { complete = true; setFailure(''); element.dataset.rendered = 'true'; if (Number.isFinite(event.data.height)) setHeight(Math.max(240, Math.min(100000, event.data.height))) }
       if (event.data.type === 'studio-viewer:error') { complete = true; setFailure('工作流展示失败，请重试或联系管理员') }
     }
     window.addEventListener('message', listener)
