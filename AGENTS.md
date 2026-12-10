@@ -2,6 +2,8 @@
 
 本仓库维护独立可视化包 `ai4e-viz`，Python 导入名为 `ai4e_viz`。本地安装、启动与停止见 [独立运行指南](STANDALONE.md)。
 
+仓库同时维护独立报告包 `ai4e-report`（`report/server`）与报告前端（`report/web`）。报告不属于VIS六模块，不导入 `ai4e_viz`，只通过Control及临时VIS转接获取科学数据。产品规范见 `docs/PRD/report.md`，运行与扩展见 `report/README.md`，开发规则见 `.cursor/rules/report-development.mdc`。报告目标能力与已验证交付分别记录，不能把设计和任务卡当作已实现功能。
+
 ## 总纲
 本文件是仓库的开发入口。它只写路径和长期规范：每章说明去哪里看、遵守什么，正文以该章给出的文档为准。
 书写本文件时，不写入某一次实施、实施计划或具体业务场景。迁入清单、进度和验收结果放在相应记录中。
@@ -16,6 +18,7 @@
 2. 目录方案中的第一层及职责如下。仓库按 `frontend/` 与 `server/` 分开；Python 使用 `server/src/ai4e_viz/` 标准单包，导入名不变。子目录和实际调用链直接查源码，不用旧模块注册表推断功能。
 ```text
 frontend/             React工作台、双模式视口、类型化客户端和宿主包
+report/               独立报告前后端、契约与测试；不共用VIS数据库或VTK运行时
 server/
 ├── src/ai4e_viz/
 │   ├── service/      唯一HTTP/WS入口、worker和渲染协议装配
@@ -52,6 +55,7 @@ docs/                 产品、架构、接口与实施证据
 1. 项目要求 Python >=3.12，现有本机环境为 Python 3.12；后端使用 FastAPI、Trame、VTK、NumPy，持久化按现有模块使用 SQLite。
 2. 只用本仓库 `.venv`。`server/requirements.lock.txt` 是现有本机运行和测试版本记录；`docs/migration/legacy-backend-requirements.txt` 是来源材料，不作为新的安装入口。
 3. 默认不运行 `uv sync`，不为测试或文档改动重装环境。React/Vite前端有独立构建与锁文件；后端依赖不重复写在根目录，宿主共享React不重复打包。
+   报告依赖单独声明在 `report/server/pyproject.toml`、`report/web/package.json` 及各自锁文件；VIS不因报告引入Chromium或Office导出依赖。工作目录为worktree时使用本仓库原有 `.venv` 的绝对路径，不重装共享环境。
 4. 命令从仓库根执行：
 ```bash
 uv run --no-sync python -P -m pytest <相关 server/tests/ 路径> -q
@@ -100,6 +104,7 @@ uv run --no-sync python scripts/service.py stop
 7. `.cursor/rules/lessons.mdc`：正式编码方针由既定提炼流程确认后维护。
 8. `.cursor/rules/plan-business-alignment.mdc`：已决定落地的实施计划骨架；架构讨论和范围澄清不套用。
 9. `.cursor/rules/prd-writing.mdc`：PRD 六节式、功能点编号和书写边界，完整写法见 `docs/PRD/README.md`。
+10. `.cursor/rules/report-development.mdc`：独立报告的来源、快照、权限、导出与测试边界。
 
 ## 先问再做
 1. 实施未确认的架构候选方案，或新增正式架构未声明的模块、目录和服务入口。

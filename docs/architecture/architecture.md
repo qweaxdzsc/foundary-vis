@@ -4,12 +4,15 @@
 
 VIS 是独立仓库、独立发布与运维单元。React工作台位于 `frontend/`，Python业务与Trame/WSLink渲染适配位于 `server/`。Studio只负责JS宿主集成，Control交接授权、项目/作业和结果上下文，不经Compute转发。生产宿主认证与MCP不是目录拆分自动交付的能力。
 
+同仓库的Report为独立产品与发布单元，位于 `report/`。它通过Control取数，作业产物和已保存可视化在上游改造完成前通过其内部临时转接调用VIS HTTP。Report不导入VIS Python模块、挂载作业目录或直连Compute/MLflow。各目标阶段和已验收能力分开记录于 `docs/report/`。
+
 源码已按已批准计划分离，旧 `trameUI` 和Python静态工作台已移除；原功能的逐函数断言迁移记录保留在实施文档。目录、声明和源码修改不表示正式入口已更新；实现、候选测试和实际安装/进程/浏览器证据分别维护于实施记录。
 
 ## 2. 目录与产物
 
 ```text
 dojo_vis/
+├── report/                 独立报告前后端、契约和测试，不复用VIS数据库
 ├── frontend/
 │   ├── src/
 │   │   ├── workbench/       文件、管线、分析、显示、时间、提取和输出UI
@@ -102,3 +105,15 @@ React提供文件、管线、属性、分析、云图/显示、视图、时间�
 按实际影响运行后端、前端、契约、科学数值、Local/Remote真实像素、隔离安装及正式入口测试。保存后新会话重开，输出下载读回；未运行/跳过/阻塞不能算通过。NAS、OSSFS2、Linux、生产宿主和MCP各有独立验收边界。
 
 AGENTS只放长期入口，PRD是产品行为，本文是唯一架构正文，API文档写已落地协议，实施记录保存87项映射及证据。目录/职责变化同步规则、导航与相关测试；PRD正文先确认，.context保持空。
+
+## 11. 独立报告
+
+Report包含独立React前端 `report/web` 和FastAPI包 `report/server/src/ai4e_report`。service负责装配和HTTP；reports、catalog、snapshots、exports分别负责报告、目录、固化和导出，通过公开门面交接。只有adapters访问外部服务，infrastructure提供配置、SQLite、不可变文件与可恢复操作。不能跨业务模块访问私有SQL或Repository。
+
+报告属于项目下的任务。每次访问都以当前用户Cookie与CSRF向Control核验，不信任浏览器角色声明。布局保存逻辑素材身份与快照引用；科学数据在拖入或明确刷新时固化，已提交快照不可改写。所有写入先屏蔽凭据和内部地址，凭据只在内存中使用。复制、撤销宽限、发布与导出都保留资源引用。
+
+报告使用独立SQLite和POSIX数据目录，单实例写入。文件先原子提交再登记成功，下载只允许任务内已授权引用。后台操作不把半成品当成功，清理不把Control不可用或权限拒绝当作任务删除。Report的依赖、迁移、备份和运行状态均独立于VIS。
+
+Studio提供同源只读工作流与差异表展示入口；Report不复制Studio计算代码。编辑、阅读和导出使用同一元素登记；离线导出固定数据与当时展示资源，不再取数。几何输出等尚未交付的上游协议以显式能力边界处理，不能把设计当接口。
+
+Report内部监听8092，与现有VIS网关共用24569，由nginx `/report/`转发，不新增宿主端口。Report可单独构建和发布，Chromium只在Report镜像。正式发布及Agent正式网页冒烟仍为两个独立验收门槛，须具体环境授权。
