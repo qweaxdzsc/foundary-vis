@@ -1,0 +1,41 @@
+{
+  "before": {
+    "position": [
+      -5.505091852949202,
+      9.542136208738045,
+      9.305183330155009
+    ],
+    "focal_point": [
+      1,
+      0.5,
+      1.5
+    ],
+    "view_up": [
+      0.4256217671672419,
+      0.7470250712409962,
+      -0.5106854748774621
+    ],
+    "parallel_projection": false,
+    "parallel_scale": 1.8708286933869707
+  },
+  "after": {
+    "position": [
+      -5.505091852949202,
+      9.542136208738045,
+      9.305183330155009
+    ],
+    "focal_point": [
+      1,
+      0.5,
+      1.5
+    ],
+    "view_up": [
+      0.4256217671672419,
+      0.7470250712409962,
+      -0.5106854748774621
+    ],
+    "parallel_projection": false,
+    "parallel_scale": 1.8708286933869707
+  },
+  "boundary": "generated tetrahedron consumer fixture; real VTP and WebGL; upstream VIS unverified"
+}

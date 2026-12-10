@@ -1,35 +1,69 @@
-# Report实施验证记录
+# Report 实施与验证记录
 
-当前工作基于193已部署的 `e75524b`，分支 `feat/report-module`。用户授权全部阶段和最终本地合并，明确要求正式发布范围另行确认。下列是代码及隔离验证进度，**全部产品尚未完成，也未合回main**。
+用户授权设计全部阶段、独立分支实施并最终合回本地main；明确先完成代码，正式发布另行确认。Report从193核对基线`e75524b`开始，已在报告分支整合此后新增的VIS main `fe79140`。Studio从真实最新`origin/main 1ca4060f`建立`feat/report-integration`，收尾再次fetch核对main未变。用户明确覆盖UniWork阶段审批；没有修改Studio依赖、锁文件、Control生成合同、CI或发布配置，没有伪造阶段批准。
 
-## 已执行
+## 代码交付
 
-- 报告独立后端测试：46通过，2项FastAPI/Starlette既有弃用警告。测试使用真实SQLite、文件、路由、权限与应用逻辑；Control/VIS为明确HTTP替身，不算真实上游集成。
-- 前端Vitest：6通过，包括全部原始点、重复步号、CSV、网格插入、慢创建时新增编辑、失败重用意图和409不覆盖。
-- TypeScript检查及Vite主入口、单文件离线阅读器构建已通过；模板、起草UI新增后仍需重建复验。存在包体积提示和Vite内联选项弃用提示，不记作错误通过的替代。
-- wheel构建曾通过；后续新增导出依赖和维护代码需再构建、隔离安装核验，未改共享VIS环境。
-- 实际浏览器使用ego-browser，隔离入口 `http://127.0.0.1:28094/report/frame.html?project=p-browser&task=t-browser`。后端进程24685，数据根为系统临时目录。加载作业→加入信息和全量曲线→鼠标框选20,001点至965点→自动保存→生成HTML→实际下载→file方式打开→浏览器断网→还原→下载CSV→重开服务器草稿；通过。CSV读回20,001行点数据、10,000个重复步号。外部科学数据是生成的测试样例，不是科学实测。
-- 浏览器证据见 [结果清单](evidence/isolated-20261210/results.json)、[搭建页截图](evidence/isolated-20261210/builder.png)、[断网阅读截图](evidence/isolated-20261210/offline.png)。下载文件留在本机证据目录，摘要已记录。
-- Docker服务可用，但构建报告镜像在拉取官方Python/Node基础镜像时遇到Docker Hub TLS握手超时；没有镜像运行通过结论。
+- 独立Report包：任务权限、报告中心、修订/幂等、目录/预览/完整快照、运行中截至时间、多作业比较、十二列画布、撤销/自动保存、文字/科学曲线/图片/表格/视频、冻结表面三维消费者、团队模板、Agent证据校验、固定发布、五格式导出、备份恢复和GC。
+- Studio提交`521cbcfb59c958ac25d606e8f0913df5dcd97d41`：任务级报告路由/宿主、隐藏保留/导航保护、主题语言、同提交viewer、既有Core/参数/指标/Dag复用、选择运行或固定修订加入报告、确认当前模型后起草及请求终态关联。
+- Studio离线viewer使用构建时Ajv静态校验器，保留原Core语义校验，不加入unsafe-eval。安装器和冻结器均校验协议、clean状态、提交与HTML实际摘要。
+- 独立镜像、Compose、动态nginx转发配置、只在本地生成的发布审阅包、显式apply/rollback脚本已准备。脚本做语法检查，未在193执行；没有用语法检查冒充发布或回退演练。
 
-## 明确未完成
+## 已执行检查
 
-- Studio共享工作流/差异展示、任务报告路由、版本对比加入报告、Agent模型确认及返回。已读Studio AGENTS/design；其必需UniWork Light技能不在当前技能目录中，已向用户异步请求可访问路径。未更改Studio仓库。
-- 多作业对比、可旋转三维消费与真实上游、最终Control产物提供方切换；没有用静态图片或接口占位关卡。
-- 图像选择器缩略图/按步操作、全部拖放细节、整份刷新、目录生成、各元素设置与未知版本兼容仍需补齐。
-- PDF/DOCX/PPTX代码已加入，但尚未在可用Chromium/Office运行环境生成、下载和视觉读回；视频尚未实际解码验证。
-- 模板和Agent证据后端已测；新增UI、团队隔离完整场景、清理共享引用及复制目录扩展验收待执行。
-- 部署脚本、完整回退演练、正式入口发布、Agent正式网页冒烟、本地main合并及远端推送均未完成。
+| 检查 | 结果与边界 |
+| --- | --- |
+| Report后端 | 59 passed，2项现有FastAPI/Starlette弃用warning；最后导出像素修正另跑导出相关7项通过。真实SQLite/文件/权限/事务；Control/VIS为明确HTTP替身 |
+| Report前端 | 12 passed；包括全点/重复步/CSV/安全对数刻度/布局插入、慢网/重试/冲突、多作业迟到结果与Tiptap挂载不产生文档更新 |
+| Report构建与契约 | TypeScript、主入口/离线双构建、后端契约重建比较、生成客户端比较、wheel构建通过；Vite现有配置/包体积提示仍存在 |
+| VIS整合 | `test_package_architecture.py` 4 passed；整合保留main全部VIS代码，Report不导入VIS、不同盘库、不增加VIS运行依赖 |
+| Studio必需检查 | Core check、Core test:ci 802；Studio check、lint 0 error（5 warning、56 info）；test:ci含visualization 228与Studio 1019；build通过 |
+| Studio浏览器 | 报告宿主/真实viewer 4项，与Agent Shell/版本比较组合回归25项；路由/身份/通道、模型确认、匹配终态、取消；生成输入和受控HTTP夹具 |
 
-## 发布边界
+实际命令入口：
 
-当前未部署或重启193，不更新正式nginx、Studio、VIS容器或共享Python环境。R30发布与R31正式网页验收保持待授权。代码工作继续进行，任务卡逐项更新，不以此记录表示已交付全部范围。
+```sh
+/Users/jinzonghui/T3_working/dojo_vis/.venv/bin/python -P -m pytest -c report/server/pyproject.toml report/server/tests -q
+/Users/jinzonghui/T3_working/dojo_vis/.venv/bin/python report/scripts/contracts.py --check
+pnpm --dir report/web test
+pnpm --dir report/web contracts:check
+pnpm --dir report/web build
+uv build --wheel --project report/server
+# Studio在其独立分支执行AGENTS规定的六项检查，并另外运行：
+pnpm exec vitest run --project browser tests/report-integration.browser.test.tsx tests/agent-shell.browser.test.tsx tests/version-compare.browser.test.tsx
+```
 
-## 当前续作候选（尚未最终验收）
+## 真实隔离浏览器与文件
 
-- 多作业操作按job key保存；同步模型函数更新避免同帧覆盖，支持旧operation_id。新增乱序、旧结果拒绝、换步来源身份与自动目录回归。
-- 多作业选择器、曲线叠加和Studio差异消费端已实现；实际Studio viewer仍待设计检查点批准及配套代码，不能把消费端当完整对比验收。
-- 缺任一作业成功快照或仍有操作时拒绝发布/导出；旧快照在刷新失败/取消时保留。
-- 图像缩略图/按步导入、目录/预览有界内存缓存和手动刷新、TOC自动读取标题、vtk.js表面消费已加入。三维上游仍明确503，尚未真实几何验收。
-- 续作候选后端50 passed，前端11 passed，TypeScript通过。独立镜像 `foundry-report:isolated-20261210` 在Docker Hub基础镜像重试后构建成功；后续源码变更需重建。PDF/Office/视频实际运行验证中，不提前记通过。
-- Studio独立分支 `feat/report-integration` 从真实origin/main 1ca4060f创建；Light0.14.0 publication074e6eba锁定，doctor六项PASS，实际MR history不可失败且PASS。需求和细化设计已推送，未改Studio业务代码。
+隔离入口为本机28094，生成项目/任务`p-browser/t-browser`，没有请求真实训练或修改真实用户数据。最初完整曲线场景的截图/摘要保留在`evidence/isolated-20261210`；续作证据在`evidence/code-20261210`。
+
+- 实际UI加载三个作业，含同版本两个run，指标表独立三列。六类比较消费者均已实现；两作业对比模板在真实浏览器加入七元素、一次撤销全部移除、一次重做恢复。复杂真实科学工作流差异仍待正式集成验收。
+- 外部素材拖到iframe中央曾失败，补齐原生拖动屏蔽后同路径成功。鼠标缩放标题后保存读回为8列/4行；完整内部移动、插入和所有并排组合不因此记作全通过。
+- 明确生成的非对称VTP四面体通过真实vtk.js显示、字段着色、鼠标旋转与相机保存/重开；HTML以file://且浏览器断网打开，六个viewer真实rendered、三维ready，旋转前后像素变化，顶层resource列表为空。它是消费者夹具，不能代替VIS真实固定几何输出验收。
+- 复制前端到源码外独立目录，按README新增note元素，真实build、UI修改正文和tone=warning、保存重开、导出HTML并本地打开通过。没有向主产品偷偷加入测试元素。
+- 实际镜像内使用完整20001点、27行原生表、生成PNG与ffmpeg H264视频，运行正式Report导出门面。ZIP读回原始CSV 20001点；Office解包读回27行，视频真实探测解码/提取封面。
+- 最终含同提交viewer、六类比较和三维的五格式结果、文件大小和摘要见证据JSON。PDF/Word/PPT实际经Chromium/LibreOffice输出并逐页检查；空工作流的空画布和一致参数空态为夹具预期，不代表真实复杂工作流验证。
+- 长中文25段、长标题、10列长单元格宽表另作压力样例；Word全段保留，PPT18张所有行列标记读回，并逐页检查。初次PPT行高不足已修正并复验。
+
+## 真实发现与修正
+
+libatomic运行依赖、PPT宽表溢出、Ajv离线CSP、外部iframe拖放、Tiptap额外历史、屏幕外viewer渲染节流、WebGL打印像素丢失、Office的YAML空白截图和多来源页脚裁切均如实记录于`error.log`。不把先前“构建/ready/结构通过”算作这些场景通过。具体修复后重新运行相关检查与实际文件渲染。
+
+`93d8bcc`修正Office逐项滚动后的真实绘制等待，并为多作业来源换行预留版面。新增集成断言读回Word/PPT嵌入图片的正文像素，旧空白文件被拒绝，修复后通过。最终实际检查PDF8页、Word6页、PPT15张，YAML第一行、三维固定图和三作业完整来源均可见；压力样例的18张PPT保留独立证据。完整下载文件在本机`/tmp/foundry-report-export-validation/final-code`，轻量结果在 [证据清单](evidence/code-20261210/summary.json)、[五格式摘要](evidence/code-20261210/exports.json)。
+
+最终镜像为`foundry-report@sha256:b582881fcc45021e6b34d5473c4d4c5633fa703d9e101a7fbe920cee0689fd30`，OCI代码修订为`93d8bcc20244d4d8f21ed604de09f3f127445c5d`；后续仅证据/文档与本地合并记录变更。内含clean Studio `521cbcfb` viewer，HTML SHA256为`d51e76aa1959b067c398c4e4c995372df0e0ed5ebcf3e75a99524a4419f314f2`。最终wheel已在修复后重建，摘要随证据保存。隔离浏览器space已结束，28094/28095测试服务已停止。
+
+## 尚未正式验收
+
+1. R07–R10、R14、R19–R20：真实Control/VIS全任务资产、运行中与多成员、复杂工作流和三个版本组合，以及两仓真实端到端交接。
+2. R22：真实VIS固定表面几何尚未交付；报告消费契约/存储/校验/在线离线交互已实现，整卡不能关闭。
+3. R28：真实Control内容读取、覆盖范围、相对路径、多成员固定可视化四项切换条件尚未满足。对照工具已实现并测篡改/科学值，保留bridge，不自动切换。
+4. R15、R17、R23–R25：完整拖放/对数轴范围/视频播放seek/跨任务模板UI/真实模型服务起草场景仍需正式逐项验收。已有单元与隔离覆盖按实际范围记录。
+5. R29发布/回退组合未正式演练。R30正式发布与R31 Agent正式网页冒烟未获本次授权，不执行。
+6. Studio受保护main需要Maintainer按后续流程合并，合并可能触发发布；本次保留代码任务分支，没有自动合并Studio main或推送发布。
+
+## 本地合并与发布边界
+
+本地main合并证据将在完成后记录。原工作区11个未跟踪设计文件已逐文件核对，与报告分支副本完全一致；合并前保留源码外完整备份，合并后再次核对。Report分支整合`fe79140`没有冲突，不回退VIS新增功能。
+
+193、正式nginx、Studio和VIS容器、正式报告服务均未发布/重启。代码合并、真实上游集成、正式发布与正式网页验收是不同状态，不能把本记录解释为设计全部阶段正式验收通过。

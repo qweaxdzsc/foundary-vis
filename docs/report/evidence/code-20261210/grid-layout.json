@@ -1,0 +1,72 @@
+[
+  {
+    "id": "el_d9f4a414520a959edca8fcd388555496",
+    "type": "heading",
+    "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 4
+    }
+  },
+  {
+    "id": "el_31fe056badf9a42e3e520229b291f304",
+    "type": "parameter-diff",
+    "layout": {
+      "x": 0,
+      "y": 4,
+      "w": 12,
+      "h": 12
+    }
+  },
+  {
+    "id": "el_c25dd134f251d51ea1768d04d05ef3af",
+    "type": "metric-comparison",
+    "layout": {
+      "x": 0,
+      "y": 16,
+      "w": 12,
+      "h": 12
+    }
+  },
+  {
+    "id": "el_4859b671591608db5a14bfb0bce051a6",
+    "type": "workflow-diff",
+    "layout": {
+      "x": 0,
+      "y": 28,
+      "w": 12,
+      "h": 16
+    }
+  },
+  {
+    "id": "el_25d22160fc61dbef931035dd62427fd1",
+    "type": "change-list",
+    "layout": {
+      "x": 0,
+      "y": 44,
+      "w": 12,
+      "h": 12
+    }
+  },
+  {
+    "id": "el_e68e7df3863d73f1fe85531480ca144e",
+    "type": "yaml-diff",
+    "layout": {
+      "x": 0,
+      "y": 56,
+      "w": 12,
+      "h": 12
+    }
+  },
+  {
+    "id": "el_33352a42ec97de825bd1c7219cbb3135",
+    "type": "curve-overlay",
+    "layout": {
+      "x": 0,
+      "y": 68,
+      "w": 12,
+      "h": 12
+    }
+  }
+]
