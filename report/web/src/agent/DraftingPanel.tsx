@@ -1,6 +1,7 @@
 /** 用户主动选择证据，通过Studio既有Agent起草，逐值校验后预览接受。 */
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, List, Modal, Space, Spin } from 'antd'
+import { sendHost, hostMessage } from '../host/protocol'
 import { ReportApi } from '../api/client'
 import { identity, type Document, type Element } from '../api/types'
 import { appendPosition } from '../builder/canvas/layout'
@@ -17,18 +18,19 @@ export function DraftingPanel({ api, open, document, flush, onAccept, onClose }:
     /** Agent只能返回结构化声明，服务器校验通过前不进入草稿。 */
     const listener = (event: MessageEvent) => {
       const request = pending.current
-      if (!request || event.source !== parent || event.origin !== location.origin || event.data?.protocol !== 1 || event.data?.type !== 'report:draft-result' || event.data?.request_id !== request.id) return
+      if (!request || !hostMessage(event) || event.data?.type !== 'report:draft-result' || event.data?.request_id !== request.id) return
       if (timer.current !== null) window.clearTimeout(timer.current)
       pending.current = null
+      if (event.data.error) { setError('Studio Agent未完成本次起草：' + String(event.data.error)); setBusy(false); return }
       void api.request<Suggestion>(`reports/${request.report}/drafting/validate`, 'POST', { snapshots: request.snapshots, digest: request.evidence.digest, blocks: event.data.blocks }).then(value => { setSuggestion(value); setBusy(false) }, error => { setError(error.message); setBusy(false) })
     }
     window.addEventListener('message', listener)
-    return () => { window.removeEventListener('message', listener); if (timer.current !== null) window.clearTimeout(timer.current); pending.current = null }
+    return () => { window.removeEventListener('message', listener); if (timer.current !== null) window.clearTimeout(timer.current); if (pending.current) sendHost('report:draft-cancel', { request_id: pending.current.id }); pending.current = null; setBusy(false) }
   }, [api, open])
   /** 用户明确发起后才把所选的脱敏证据交给宿主，不隐式选择模型。 */
   const generate = async () => {
     setBusy(true); setError(''); setSuggestion(null)
-    try { const report = await flush(), evidence = await api.request<Evidence>(`reports/${report.id}/drafting/evidence`, 'POST', { snapshots: selected }); setEvidence(evidence); const id = identity(); pending.current = { id, report: report.id, evidence, snapshots: [...selected] }; parent.postMessage({ protocol: 1, type: 'report:draft-request', request_id: id, evidence }, location.origin); timer.current = window.setTimeout(() => { pending.current = null; setBusy(false); setError('Studio Agent尚未返回建议，请在宿主中确认模型和起草请求') }, 60000) }
+    try { const report = await flush(), evidence = await api.request<Evidence>(`reports/${report.id}/drafting/evidence`, 'POST', { snapshots: selected }); setEvidence(evidence); const id = identity(); pending.current = { id, report: report.id, evidence, snapshots: [...selected] }; sendHost('report:draft-request', { request_id: id, evidence }); timer.current = window.setTimeout(() => { pending.current = null; setBusy(false); setError('Studio Agent尚未返回建议，请在宿主中确认模型和起草请求') }, 300000) }
     catch (error) { setBusy(false); setError(error instanceof Error ? error.message : '证据读取失败') }
   }
   /** 接受建议是单条可撤销命令，证据引用随文字一起保存。 */

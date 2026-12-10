@@ -1,11 +1,18 @@
 /** 唯一元素登记；画布、列表、设置和阅读器读取同一份定义。 */
-export interface ElementDefinition { type: string; name: string; scope: 'job' | 'compare' | 'common'; group: string; w: number; h: number; minW: number; minH: number; jobMin: number; jobMax: number; source?: string }
+import type { ComponentType } from 'react'
+import type { Element } from '../api/types'
+import type { Snapshot } from '../api/client'
+import type { ReaderSource } from '../reader/ElementView'
+export interface ExtensionViewProps { element: Element; snapshots: Snapshot[]; source: ReaderSource; editable: boolean; onSettings?: (settings: Record<string, unknown>) => void }
+export interface ExtensionSettingsProps { element: Element; onChange: (settings: Record<string, unknown>) => void }
+export interface ElementDefinition { type: string; name: string; scope: 'job' | 'compare' | 'common'; group: string; w: number; h: number; minW: number; minH: number; jobMin: number; jobMax: number; source?: string; local?: boolean; exportKind?: 'text' | 'visual'; initialSettings?: Record<string, unknown>; View?: ComponentType<ExtensionViewProps>; Settings?: ComponentType<ExtensionSettingsProps> }
 const definitions = new Map<string, ElementDefinition>()
 
 /** 登记时拒绝重复身份，不依赖某个页面是否导入此模块。 */
 export function defineElement(definition: ElementDefinition): ElementDefinition {
   if (definitions.has(definition.type)) throw new Error('重复的报告元素：' + definition.type)
-  definitions.set(definition.type, Object.freeze(definition)); return definition
+  const value = Object.freeze({ ...definition, local: definition.local ?? (definition.scope === 'common' && !definition.type.startsWith('upload-')), exportKind: definition.exportKind ?? 'visual' })
+  definitions.set(definition.type, value); return value
 }
 
 /** 单作业元素默认占半幅，工作流与正文等按阅读需求覆盖大小。 */
@@ -13,7 +20,7 @@ function job(type: string, name: string, group: string, source: string, w = 6, h
 /** 文字与版面元素不依赖作业。 */
 function common(type: string, name: string, h = 5) { return defineElement({ type, name, group: '文字与版面', scope: 'common', w: 12, h, minW: 2, minH: 2, jobMin: 0, jobMax: 0 }) }
 /** 多作业元素组合固定快照，基准作业位于第一列。 */
-function compare(type: string, name: string, h = 12) { return defineElement({ type, name, group: '多作业对比', scope: 'compare', w: 12, h, minW: 6, minH: 5, jobMin: 2, jobMax: 5 }) }
+function compare(type: string, name: string, h = 12, jobMax = 5) { return defineElement({ type, name, group: '多作业对比', scope: 'compare', w: 12, h, minW: 6, minH: 5, jobMin: 2, jobMax }) }
 
 job('job-info', '作业信息', '概览', 'overview')
 job('key-metrics', '关键指标', '概览', 'overview')
@@ -30,9 +37,9 @@ job('scene3d', '可旋转三维', '可视化结果', 'visualizations', 12, 16)
 job('video', '视频', '可视化结果', 'artifacts')
 compare('curve-overlay', '曲线叠加')
 compare('parameter-diff', '参数差异表')
-compare('workflow-diff', '工作流变更图', 16)
-compare('change-list', '语义变更清单')
-compare('yaml-diff', 'YAML差异')
+compare('workflow-diff', '工作流变更图', 16, 2)
+compare('change-list', '语义变更清单', 12, 2)
+compare('yaml-diff', 'YAML差异', 12, 2)
 compare('metric-comparison', '结果指标对比')
 common('heading', '标题', 3)
 common('text', '正文', 6)

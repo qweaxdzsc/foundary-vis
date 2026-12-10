@@ -416,6 +416,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/report/api/projects/{project}/tasks/{task}/reports/{report_id}/publications/{identity}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Publication View
+         * @description 历史阅读保留任务鉴权，CSP沙箱隔离应用域且内容永远取固定HTML。
+         */
+        get: operations["publication_view_report_api_projects__project__tasks__task__reports__report_id__publications__identity__view_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/report/api/projects/{project}/tasks/{task}/reports/{report_id}/snapshots": {
         parameters: {
             query?: never;
@@ -1795,6 +1815,40 @@ export interface operations {
         };
     };
     publication_file_report_api_projects__project__tasks__task__reports__report_id__publications__identity__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+                identity: string;
+                project: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publication_view_report_api_projects__project__tasks__task__reports__report_id__publications__identity__view_get: {
         parameters: {
             query?: never;
             header?: never;

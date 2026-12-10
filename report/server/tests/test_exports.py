@@ -108,3 +108,32 @@ def test_complete_workflow_still_requires_studio_offline_bundle(settings):
             exports.publish(actor, report['id'], report['revision'], 'p1')
         await snapshots.close()
     asyncio.run(scenario())
+
+
+def test_viewer_requires_clean_matching_build_metadata(settings):
+    """安装清单与实际HTML不符或含未提交代码时不生成可发布文件。"""
+    import hashlib
+    from ai4e_report.modules.exports.freeze import freeze
+
+    exports, reports = services(settings)
+    actor = Actor('u', 'p', 't', True, False)
+    web = exports.settings.web_root
+    content = b'<html>fixed studio</html>'
+    (web / 'studio-viewer.html').write_bytes(content)
+    report = {'id': 'r', 'revision': 1, 'name': 'fixed', 'document': Document(elements=[Element(id='flow', type='workflow-canvas', snapshots={'j': 's'})]).model_dump()}
+
+    class FixedSnapshots:
+        """仅替换快照读边界，测试导出程序闭包的清单校验。"""
+        def read(self, *args):
+            """返回明确的最小固定科学夹具。"""
+            return {'id': 's', 'data': {'kind': 'workflow-canvas'}, 'provenance': {}}
+
+    metadata = {'protocol': 1, 'revision': 'a' * 40, 'dirty': True, 'sha256': hashlib.sha256(content).hexdigest()}
+    for wrong in [metadata, {**metadata, 'dirty': False, 'sha256': '0' * 64}]:
+        (web / 'studio-viewer.json').write_text(json.dumps(wrong))
+        with pytest.raises(ReportError, match='studio_bundle_invalid'):
+            freeze(actor, report, FixedSnapshots(), web, 100_000)
+    (web / 'studio-viewer.json').write_text(json.dumps({**metadata, 'dirty': False}))
+    package, _, _ = freeze(actor, report, FixedSnapshots(), web, 100_000)
+    assert package['studioBuild']['revision'] == 'a' * 40
+    assert package['studioPage'] == content.decode()

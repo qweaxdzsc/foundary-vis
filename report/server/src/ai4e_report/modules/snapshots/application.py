@@ -189,6 +189,15 @@ class SnapshotService:
                 row = connection.execute('SELECT payload,created_at FROM snapshot_operations WHERE id=?', (identity,)).fetchone()
             payload = json.loads(row['payload'])
             data, provenance = await self.producer.collect(actor, credentials, payload, Checkpoint(self, identity))
+            if data.get('kind') == 'scene3d':
+                from ...contracts import GeometryScene
+                scene = GeometryScene.model_validate(data.get('scene'))
+                files = data.get('files', [])
+                if len({item['name'] for item in files}) != len(files) or any(item.file not in {file['name'] for file in files} for item in scene.objects):
+                    raise ReportError('geometry_manifest_incomplete', '三维表面清单缺少对应的完整文件', 422)
+                for item in files:
+                    self.blobs.read(item['sha256'])
+                data['scene'] = scene.model_dump(by_alias=True, exclude_none=True)
             data = redact(data)
             stored = self.blobs.put(canonical(data))
             snapshot_id, now = 'snp_' + uuid4().hex, timestamp()

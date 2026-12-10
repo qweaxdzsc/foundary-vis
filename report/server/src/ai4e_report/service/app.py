@@ -72,7 +72,8 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
     async def frame_policy(request: Request, call_next):
         """页面只允许同源嵌入，所有响应禁止嗅探和共享缓存。"""
         response = await call_next(request)
-        response.headers['Content-Security-Policy'] = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+        if 'Content-Security-Policy' not in response.headers:
+            response.headers['Content-Security-Policy'] = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Referrer-Policy'] = 'same-origin'

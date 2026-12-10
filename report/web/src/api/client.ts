@@ -44,6 +44,8 @@ export class ReportApi {
   publish(reportId: string, revision: number, requestId: string): Promise<Publication> { return this.request(`reports/${reportId}/publications`, 'POST', { expected_revision: revision, request_id: requestId }) }
   /** 历史HTML使用附件下载，内容不随新构建变化。 */
   publicationUrl(reportId: string, id: string): string { return new URL(`reports/${reportId}/publications/${id}/file`, this.base).href }
+  /** 历史阅读页经后端权限和独立CSP沙箱隔离，不载入当前编辑器。 */
+  publicationViewUrl(reportId: string, id: string): string { return new URL(`reports/${reportId}/publications/${id}/view`, this.base).href }
 
   /** 原始媒体上传，内容由后端探测，不能上传主动HTML。 */
   async upload(reportId: string, file: File, kind: 'image' | 'video'): Promise<{ snapshot_id: string }> {

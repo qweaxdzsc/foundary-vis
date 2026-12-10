@@ -33,3 +33,23 @@ def test_origin_and_double_submit_required(client, writer):
     assert client.get(ROOT, headers={**writer, 'x-csrf-token': 'wrong'}).status_code == 403
     browser = {'cookie': writer['cookie'], 'sec-fetch-site': 'same-origin'}
     assert client.get(ROOT, headers=browser).status_code == 200
+
+
+def test_publication_view_is_fixed_sandboxed_and_task_authorized(client, writer, tmp_path):
+    """新窗口历史阅读不会获得应用域权限，拒绝过期账号和跨任务身份。"""
+    web = tmp_path / 'web'
+    web.mkdir()
+    (web / 'offline-shell.html').write_text('<html><head></head><body>测试阅读器</body></html>')
+    client.app.state.exports.settings = client.app.state.exports.settings.model_copy(update={'web_root': web})
+    report = client.post(ROOT, headers=writer, json={'request_id': 'publication-report', 'name': '固定标题'}).json()
+    base = ROOT + '/' + report['id']
+    publication = client.post(base + '/publications', headers=writer, json={'request_id': 'publish', 'expected_revision': 1}).json()
+    route = base + '/publications/' + publication['id'] + '/view'
+    response = client.get(route, headers=writer)
+    assert response.status_code == 200
+    assert 'sandbox allow-scripts allow-downloads;' in response.headers['content-security-policy']
+    assert 'allow-same-origin' not in response.headers['content-security-policy']
+    assert '固定标题' in response.text
+    assert client.get(route, headers={**writer, 'cookie': writer['cookie'].replace('writer', 'reader')}).content == response.content
+    assert client.get(route, headers={**writer, 'cookie': writer['cookie'].replace('writer', 'expired')}).status_code == 401
+    assert client.get(route.replace('/tasks/t1/', '/tasks/t2/'), headers=writer).status_code == 404

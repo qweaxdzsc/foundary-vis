@@ -7,7 +7,7 @@ from uuid import uuid4
 from ...contracts import Document, Job
 from ...infrastructure.errors import ReportError
 
-SETTINGS = {'title', 'smooth', 'y', 'zoom', 'loop', 'muted', 'only_different', 'directions'}
+SETTINGS = {'title', 'smooth', 'y', 'zoom', 'loop', 'muted', 'only_different', 'only_diff', 'reference', 'directions'}
 
 
 def blueprint(document: Document):
@@ -101,5 +101,5 @@ class TemplateService:
         elements = []
         for item in value['elements']:
             selected = [jobs[index].key for index in item['slots'] if index < len(jobs)]
-            elements.append({'id': 'el_' + uuid4().hex, 'type': item['type'], 'version': item['version'], 'layout': item['layout'], 'settings': {**item['settings'], 'template_pending': bool(selected)}, 'jobs': selected, 'sources': item['sources'], 'snapshots': {}})
+            elements.append({'id': 'el_' + uuid4().hex, 'type': item['type'], 'version': item['version'], 'layout': item['layout'], 'settings': {**item['settings'], 'template_pending': bool(selected), 'template_missing_source': item['type'] in {'upload-image', 'upload-video', 'visualization', 'scene3d'} and not item['sources']}, 'jobs': selected, 'sources': item['sources'], 'snapshots': {}})
         return Document(jobs=jobs, current_job=jobs[0].key if jobs else None, elements=elements)

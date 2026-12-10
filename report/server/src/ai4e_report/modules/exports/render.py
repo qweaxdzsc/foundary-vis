@@ -5,6 +5,7 @@ import io
 import os
 
 from ...infrastructure.errors import ReportError
+from .office_layout import slide_area, text_pages, table_pages
 
 
 def text_nodes(node):
@@ -27,6 +28,11 @@ def native_table(element, package):
     if data.get('kind') == 'key-metrics':
         return ['指标', '数值', '单位', '来源步骤'], [[row.get('key'), row.get('value'), row.get('unit'), row.get('call_path')] for row in data.get('metrics', [])]
     return None
+
+
+def native_text(element, package):
+    """正文与声明原生文字导出的扩展保留可编辑内容，未知显示不推断为文字。"""
+    return element['type'] in {'heading', 'text', 'cover', 'conclusion', 'page-break', 'toc'} or package.get('element_types', {}).get(element['type'], {}).get('exportKind') == 'text'
 
 
 async def render(format, package, markup):
@@ -55,10 +61,12 @@ async def render(format, package, markup):
             await page.emulate_media(media='print')
             if format == 'pdf':
                 return await page.pdf(format='A4', print_background=True, prefer_css_page_size=True)
+            # Office原生保留标题与来源；图像只捕获同一reader的科学内容，避免重复标题。
+            await page.add_style_tag(content='.report-source { display:none !important }')
             images = {}
             for element in package['document'].get('elements', []):
-                if element['type'] not in {'heading', 'text', 'cover', 'conclusion', 'page-break', 'toc'} and not native_table(element, package):
-                    images[element['id']] = await page.locator('[id="' + element['id'] + '"]').screenshot(type='png', timeout=60000)
+                if not native_text(element, package) and not native_table(element, package):
+                    images[element['id']] = await page.locator('[id="' + element['id'] + '"] .report-element-content').screenshot(type='png', timeout=60000)
             return await asyncio.to_thread(office, format, package, images)
         except ReportError:
             raise
@@ -85,6 +93,9 @@ def office(format, package, images):
         except ImportError as error:
             raise ReportError('office_renderer_missing', '当前实例尚未安装Office导出依赖', 503) from error
         document = Document()
+        section = document.sections[0]
+        section.left_margin = section.right_margin = Inches(.8)
+        available_width = section.page_width - section.left_margin - section.right_margin
         style = document.styles['Normal']
         style.font.name, style.font.size = 'Noto Sans CJK SC', Pt(10)
         style.element.get_or_add_rPr().rFonts.set(qn('w:eastAsia'), 'Noto Sans CJK SC')
@@ -97,23 +108,29 @@ def office(format, package, images):
             if title:
                 document.add_heading(title, 1 if element['type'] == 'heading' else 2)
             content = text_nodes(element.get('settings', {}).get('content'))
+            if element['type'] == 'toc':
+                content = '\n'.join(str(item.get('settings', {}).get('title', '')) for item in ordered(package) if item['type'] == 'heading')
             if content:
                 document.add_paragraph(content)
             table_data = native_table(element, package)
             if table_data:
                 columns, rows = table_data
-                table = document.add_table(rows=1, cols=max(1, len(columns)))
-                table.style = 'Light Shading Accent 1'
-                for index, name in enumerate(columns):
-                    table.rows[0].cells[index].text = str(name)
-                repeat = OxmlElement('w:tblHeader')
-                table.rows[0]._tr.get_or_add_trPr().append(repeat)
-                for values in rows:
-                    cells = table.add_row().cells
-                    for index in range(len(columns)):
-                        cells[index].text = str(values[index] if index < len(values) and values[index] is not None else '—')
+                groups = [list(range(len(columns)))] if len(columns) <= 6 else [[0, *range(offset, min(len(columns), offset + 5))] for offset in range(1, len(columns), 5)]
+                for group_index, indices in enumerate(groups):
+                    if len(groups) > 1:
+                        document.add_paragraph(f'列分组 {group_index + 1}/{len(groups)}（首列重复用于定位）')
+                    table = document.add_table(rows=1, cols=max(1, len(indices)))
+                    table.style = 'Light Shading Accent 1'
+                    for index, column in enumerate(indices):
+                        table.rows[0].cells[index].text = str(columns[column])
+                    repeat = OxmlElement('w:tblHeader')
+                    table.rows[0]._tr.get_or_add_trPr().append(repeat)
+                    for values in rows:
+                        cells = table.add_row().cells
+                        for index, column in enumerate(indices):
+                            cells[index].text = str(values[column] if column < len(values) and values[column] is not None else '—')
             if element['id'] in images:
-                document.add_picture(io.BytesIO(images[element['id']]), width=Inches(6.2))
+                document.add_picture(io.BytesIO(images[element['id']]), width=available_width)
             for snapshot_id in element.get('snapshots', {}).values():
                 provenance = package['snapshots'][snapshot_id]['provenance']
                 document.add_paragraph(f"来源：{provenance.get('run_id') or provenance.get('version_id') or snapshot_id} · 数据截至 {provenance.get('captured_at', '')}", style='Caption')
@@ -130,38 +147,62 @@ def office(format, package, images):
             if element['type'] == 'page-break':
                 continue
             table_data = native_table(element, package)
-            chunks = [None] if not table_data else [table_data[1][offset:offset + 12] for offset in range(0, max(1, len(table_data[1])), 12)]
-            for page_index, rows in enumerate(chunks):
+            title_text = str(element.get('settings', {}).get('title') or package['name'])
+            title_text, title_height, body_top, body_height = slide_area(title_text)
+            content = text_nodes(element.get('settings', {}).get('content'))
+            if element['type'] == 'toc':
+                content = '\n'.join(str(item.get('settings', {}).get('title', '')) for item in ordered(package) if item['type'] == 'heading')
+            chunks = table_pages(*table_data, body_height) if table_data else [None] if element['id'] in images else text_pages(content, body_height)
+            for page_index, chunk in enumerate(chunks):
                 slide = slides.slides.add_slide(slides.slide_layouts[6])
-                title = slide.shapes.add_textbox(Inches(.5), Inches(.3), Inches(12.3), Inches(.7)).text_frame
-                title.text = str(element.get('settings', {}).get('title') or package['name']) + (f' ({page_index + 1}/{len(chunks)})' if len(chunks) > 1 else '')
+                title = slide.shapes.add_textbox(Inches(.5), Inches(.3), Inches(12.3), Inches(title_height)).text_frame
+                title.word_wrap = True
+                title.text = title_text
                 title.paragraphs[0].font.size = Pt(24)
                 if table_data:
-                    columns = table_data[0]
-                    table = slide.shapes.add_table(len(rows) + 1, max(1, len(columns)), Inches(.5), Inches(1.2), Inches(12.3), Inches(5.5)).table
-                    for row_index, values in enumerate([columns, *rows]):
+                    columns, rows, header_lines = chunk
+                    line_counts = [header_lines, *[lines for _, lines in rows]]
+                    table_height = min(body_height, sum((lines * 18 + 10) / 72 for lines in line_counts))
+                    table = slide.shapes.add_table(len(rows) + 1, max(1, len(columns)), Inches(.5), Inches(body_top), Inches(12.3), Inches(table_height)).table
+                    for row_index, values in enumerate([columns, *[row for row, _ in rows]]):
+                        table.rows[row_index].height = Inches((line_counts[row_index] * 18 + 10) / 72)
                         for column_index, value in enumerate(values):
                             cell = table.cell(row_index, column_index)
+                            cell.margin_top = cell.margin_bottom = Inches(.04)
+                            cell.margin_left = cell.margin_right = Inches(.08)
+                            cell.text_frame.word_wrap = True
                             cell.text = str(value if value is not None else '—')
                             for paragraph in cell.text_frame.paragraphs:
                                 paragraph.font.size = Pt(11)
+                                paragraph.font.name = 'Noto Sans CJK SC'
+                                paragraph.line_spacing = Pt(16)
+                                paragraph.space_before = paragraph.space_after = Pt(0)
+                                for run in paragraph.runs:
+                                    run.font.size = Pt(11)
+                                    run.font.name = 'Noto Sans CJK SC'
                 elif element['id'] in images:
                     from PIL import Image
                     content = images[element['id']]
                     with Image.open(io.BytesIO(content)) as image:
                         width, height = image.size
-                    scale = min(12.3 / width, 5.4 / height)
-                    slide.shapes.add_picture(io.BytesIO(content), Inches(.5 + (12.3 - width * scale) / 2), Inches(1.2), width=Inches(width * scale), height=Inches(height * scale))
+                    scale = min(12.3 / width, body_height / height)
+                    slide.shapes.add_picture(io.BytesIO(content), Inches(.5 + (12.3 - width * scale) / 2), Inches(body_top), width=Inches(width * scale), height=Inches(height * scale))
                 else:
-                    content = text_nodes(element.get('settings', {}).get('content'))
-                    frame = slide.shapes.add_textbox(Inches(.6), Inches(1.3), Inches(12), Inches(5.4)).text_frame
+                    frame = slide.shapes.add_textbox(Inches(.6), Inches(body_top), Inches(12), Inches(body_height)).text_frame
                     frame.word_wrap = True
-                    frame.text = content
+                    frame.text = chunk
                     for paragraph in frame.paragraphs:
                         paragraph.font.size = Pt(18)
                 footer = slide.shapes.add_textbox(Inches(.5), Inches(7), Inches(12.3), Inches(.3)).text_frame
-                footer.text = ' · '.join(str(package['snapshots'][identity]['provenance'].get('run_id') or identity) for identity in element.get('snapshots', {}).values())
+                footer.text = ' · '.join(str(package['snapshots'][identity]['provenance'].get('run_id') or identity) + ' · 数据截至 ' + str(package['snapshots'][identity]['provenance'].get('captured_at', '')) for identity in element.get('snapshots', {}).values()) + (f' · {page_index + 1}/{len(chunks)}' if len(chunks) > 1 else '')
                 footer.paragraphs[0].font.size = Pt(9)
+                # 默认主题字体在不同Office系统可能不同，明确中文和西文字体。
+                for shape in slide.shapes:
+                    if shape.has_text_frame:
+                        for paragraph in shape.text_frame.paragraphs:
+                            paragraph.font.name = 'Noto Sans CJK SC'
+                            for run in paragraph.runs:
+                                run.font.name = 'Noto Sans CJK SC'
         if not slides.slides:
             slide = slides.slides.add_slide(slides.slide_layouts[0])
             slide.shapes.title.text = package['name']

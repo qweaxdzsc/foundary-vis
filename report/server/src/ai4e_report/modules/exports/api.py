@@ -38,6 +38,12 @@ def publication_file(request: Request, access: Permission, report_id: str, ident
     return Response(request.app.state.exports.publication_html(access.actor, report_id, identity), media_type='text/html', headers={'Content-Disposition': 'attachment; filename="report-publication.html"'})
 
 
+@router.get('/publications/{identity}/view')
+def publication_view(request: Request, access: Permission, report_id: str, identity: str):
+    """历史阅读保留任务鉴权，CSP沙箱隔离应用域且内容永远取固定HTML。"""
+    return Response(request.app.state.exports.publication_html(access.actor, report_id, identity), media_type='text/html', headers={'Content-Security-Policy': "sandbox allow-scripts allow-downloads; frame-ancestors 'self'; object-src 'none'; base-uri 'none'"})
+
+
 @router.post('/exports', status_code=202)
 async def create_export(request: Request, access: Permission, report_id: str, body: ExportCommand):
     """导出允许阅读成员发起，202只是受理。"""

@@ -25,7 +25,7 @@ async function meshBytes(url: string, signal: AbortSignal): Promise<ArrayBuffer>
 /** 几何仅在使用三维元素时加载；每个GPU对象及观察器都有明确释放。 */
 export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snapshot; source: ReaderSource; settings: Record<string, unknown>; onChange?: (value: Record<string, unknown>) => void }) {
   const root = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [ready, setReady] = useState(false)
-  const current = useRef({ settings, onChange }), reset = useRef<() => void>(() => {})
+  const current = useRef({ settings, onChange }), reset = useRef<() => void>(() => {}), restore = useRef<(view?: Camera) => void>(() => {})
   current.current = { settings, onChange }
   useEffect(() => {
     const controller = new AbortController(), objects: { delete(): void }[] = []
@@ -68,13 +68,17 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
       const camera = renderer.getActiveCamera(), view = (current.current.settings.camera ?? scene.camera) as Camera | undefined
       if (view) { camera.setPosition(...view.position as [number, number, number]); camera.setFocalPoint(...view.focal_point as [number, number, number]); camera.setViewUp(...view.view_up as [number, number, number]); camera.setParallelProjection(Boolean(view.parallel_projection)); if (view.parallel_scale) camera.setParallelScale(view.parallel_scale) } else renderer.resetCamera()
       renderer.resetCameraClippingRange(); window.resize(); render.render()
-      reset.current = () => { renderer.resetCamera(); render.render() }
-      end = window.getInteractor().onEndAnimation(() => { current.current.onChange?.({ ...current.current.settings, camera: { position: camera.getPosition(), focal_point: camera.getFocalPoint(), view_up: camera.getViewUp(), parallel_projection: camera.getParallelProjection(), parallel_scale: camera.getParallelScale() } }) })
+      /** 还原按钮也保存相机，撤销和重开能恢复相同科学视角。 */
+      const publish = () => current.current.onChange?.({ ...current.current.settings, camera: { position: camera.getPosition(), focal_point: camera.getFocalPoint(), view_up: camera.getViewUp(), parallel_projection: camera.getParallelProjection(), parallel_scale: camera.getParallelScale() } })
+      restore.current = view => { if (view) { camera.setPosition(...view.position as [number, number, number]); camera.setFocalPoint(...view.focal_point as [number, number, number]); camera.setViewUp(...view.view_up as [number, number, number]); camera.setParallelProjection(Boolean(view.parallel_projection)); if (view.parallel_scale) camera.setParallelScale(view.parallel_scale) } else renderer.resetCamera(); renderer.resetCameraClippingRange(); render.render() }
+      reset.current = () => { restore.current(scene.camera); publish() }
+      end = window.getInteractor().onEndAnimation(publish)
       observer = new ResizeObserver(() => { window?.resize(); render.render() }); observer.observe(root.current!)
       setReady(true)
     }
     void load().catch(error => { if (!controller.signal.aborted) setError(error.message) })
-    return () => { controller.abort(); observer?.disconnect(); end?.unsubscribe(); objects.reverse().forEach(object => object.delete()); window?.delete() }
+    return () => { reset.current = () => {}; restore.current = () => {}; controller.abort(); observer?.disconnect(); end?.unsubscribe(); objects.reverse().forEach(object => object.delete()); window?.delete() }
   }, [snapshot.id, source])
+  useEffect(() => { if (ready) restore.current((settings.camera ?? (snapshot.data.scene as SceneManifest)?.camera) as Camera | undefined) }, [ready, JSON.stringify(settings.camera)])
   return <div className="report-scene" data-scene-ready={ready ? 'true' : undefined}>{error && <Alert type="error" title={error}/>}<div className="report-scene-viewport" ref={root}/><Space><Button size="small" onClick={() => reset.current()}>还原相机</Button><small>冻结表面几何 · 拖动旋转，滚轮缩放</small></Space></div>
 }

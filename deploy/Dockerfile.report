@@ -13,14 +13,14 @@ COPY report/server ./
 RUN pip wheel --no-deps --wheel-dir /wheels .
 
 FROM python:3.12-slim-bookworm
-ARG REPORT_REVISION=unknown
-LABEL org.opencontainers.image.title="Foundry Report" org.opencontainers.image.revision=$REPORT_REVISION
-RUN apt-get update && apt-get install --yes --no-install-recommends chromium fonts-noto-cjk fonts-noto-core ffmpeg tini && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install --yes --no-install-recommends libatomic1 chromium fonts-noto-cjk fonts-noto-core ffmpeg tini && rm -rf /var/lib/apt/lists/*
 COPY report/server/requirements.lock.txt /tmp/report-requirements.txt
 RUN pip install --no-cache-dir --requirement /tmp/report-requirements.txt && rm /tmp/report-requirements.txt
 COPY --from=wheel /wheels /wheels
 RUN pip install --no-cache-dir --no-deps /wheels/*.whl && rm -rf /wheels && groupadd --gid 10001 report && useradd --uid 10001 --gid 10001 --create-home report && mkdir -p /data && chown 10001:10001 /data
 COPY --from=web /build/report/web/dist /opt/report/web
+ARG REPORT_REVISION=unknown
+LABEL org.opencontainers.image.title="Foundry Report" org.opencontainers.image.revision=$REPORT_REVISION
 ENV REPORT_WEB_ROOT=/opt/report/web REPORT_CHROMIUM_EXECUTABLE=/usr/bin/chromium REPORT_DATA=/data PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 10001:10001
 EXPOSE 8092

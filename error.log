@@ -271,3 +271,14 @@
 - 错误: 元素只存单个operation_id，多个作业会覆盖；同一帧完成使用旧React文档也可能丢结果。素材以JSON字段逐字比较，服务端补null/default后无法匹配。
 - 正确: 按作业保存操作，用同步模型函数更新、拒绝迟到结果；来源使用规范化逻辑身份，换步不影响目录可用性。乱序、兼容与重开回归通过。
 - 状态: 未提炼
+
+## 2026-12-10
+- 类别: 独立运行依赖
+- 场景: 首次在Report独立arm64镜像实际生成PDF/DOCX/PPTX。
+- 错误: Python Playwright内置Node启动缺少libatomic.so.1，三种格式均失败；HTML/ZIP仍成功，镜像构建成功不能代表导出可用。
+- 正确: 在Report镜像明确安装libatomic1，重建后重新跑真实Chromium导出与Office读回，VIS环境不增加此依赖。
+- 状态: 未提炼
+2026-12-10 Report真实LibreOffice视觉检查：长单元格PPT在可编辑表格中发生行高不足与文字越界。已增加中文宽度预算、按18磅行高拆页，并显式设置单元格字体、边距与段间距；此前结构读回通过不能替代视觉检查。
+2026-12-10 Report下载后file://断网读回：三维WebGL正常，但Studio离线viewer空白。插入仅诊断错误监听后确认Core的Ajv运行期编译触发CSP unsafe-eval拒绝；正在Studio构建时预编译同一Schema校验器，保留原语义校验，不放宽导出CSP。此前在线viewer测试通过不能替代离线验证。
+
+2026-12-10 Report真实鼠标外部拖放：素材拖到工作流iframe中央没有加入，拖到标题栏则成功。原有屏蔽仅覆盖网格内部拖动，未覆盖原生素材dragstart；补充仅识别Report数据类型的全局拖动状态，在drop/dragend释放iframe屏蔽，随后用同一浏览器路径复验。

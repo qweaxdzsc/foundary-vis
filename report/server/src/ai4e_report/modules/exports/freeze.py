@@ -23,11 +23,21 @@ def freeze(actor, report, snapshots, web_root: Path, max_bytes):
     if any(element.settings.get('operation_id') or element.settings.get('operation_ids') for element in document.elements):
         raise ReportError('snapshot_operation_pending', '报告仍有未完成的固化操作，请完成或移除后导出', 409)
     local_types = {'heading', 'text', 'conclusion', 'cover', 'toc', 'page-break'}
+    element_types = {}
+    manifest = web_root / 'element-types.json' if web_root else None
+    if manifest and manifest.is_file():
+        definition = json.loads(manifest.read_text())
+        if definition.get('schema') != 1:
+            raise ReportError('element_manifest_unsupported', '阅读器元素清单版本不兼容', 503)
+        element_types = {item['type']: item for item in definition['elements']}
+        local_types.update(kind for kind, item in element_types.items() if item.get('local') is True)
     for element in document.elements:
         if element.type in local_types:
             continue
         if not element.snapshots or any(job not in element.snapshots for job in element.jobs):
             raise ReportError('snapshot_missing', '元素缺少完整的科学快照，请完成固化或移除后导出', 409, element_id=element.id)
+        if element.type in {'workflow-diff', 'change-list', 'yaml-diff'} and len(element.jobs) != 2:
+            raise ReportError('comparison_jobs_invalid', '工作流、语义和YAML差异必须恰好选择两个作业', 422, element_id=element.id)
     values, files, binaries, size = {}, {}, {}, 0
     for identity in sorted(document.snapshot_ids()):
         snapshot = snapshots.read(actor, report['id'], identity)
@@ -43,13 +53,22 @@ def freeze(actor, report, snapshots, web_root: Path, max_bytes):
     shell = web_root / 'offline-shell.html' if web_root else None
     if not shell or not shell.is_file():
         raise ReportError('offline_reader_missing', '离线阅读器尚未构建，不能生成缺少交互的报告', 503)
-    package = {'name': report['name'], 'document': report['document'], 'revision': report['revision'], 'snapshots': values, 'files': files}
+    package = {'name': report['name'], 'document': report['document'], 'revision': report['revision'], 'snapshots': values, 'files': files, 'element_types': element_types}
     studio_needed = any(element.type in {'workflow-canvas', 'parameters', 'parameter-diff', 'workflow-diff', 'change-list', 'yaml-diff', 'metric-comparison'} for element in document.elements)
     if studio_needed:
         studio = web_root / 'studio-viewer.html'
         if not studio.is_file():
             raise ReportError('studio_offline_bundle_missing', '报告包含工作流或差异表，尚缺Studio同提交离线展示包', 503)
-        package['studioPage'] = studio.read_text()
+        metadata = web_root / 'studio-viewer.json'
+        try:
+            build = json.loads(metadata.read_text())
+            content = studio.read_bytes()
+            if build.get('protocol') != 1 or build.get('dirty') is not False or not isinstance(build.get('revision'), str) or len(build['revision']) != 40 or build.get('sha256') != hashlib.sha256(content).hexdigest():
+                raise ValueError('invalid fixed viewer')
+        except (OSError, ValueError, TypeError) as error:
+            raise ReportError('studio_bundle_invalid', 'Studio展示包来源或摘要不匹配，请重新安装同提交的干净构建', 503) from error
+        package['studioPage'] = content.decode()
+        package['studioBuild'] = build
     markup = shell.read_text()
     policy = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; frame-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
     markup = markup.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="' + html.escape(policy, quote=True) + '"><script>window.__REPORT_PACKAGE__=' + encoded(package) + '</script>', 1)

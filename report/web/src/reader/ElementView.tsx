@@ -7,6 +7,7 @@ import type { Element } from '../api/types'
 import { Curve, type CurveSettings, type Series } from '../elements/metric-curve/Curve'
 import { Text } from '../elements/text/Text'
 import { StudioView } from '../studio-embed/StudioView'
+import { elementDefinition } from '../elements/registry'
 
 /** 三维依赖只在存在此类元素时才下载。 */
 const Scene = lazy(() => import('../elements/scene3d/Scene').then(module => ({ default: module.Scene })))
@@ -32,12 +33,14 @@ export function ElementView({ element, source, headings = [], editable = false, 
     return () => controller.abort()
   }, [source, ids.join('|')])
   const settings = element.settings ?? {}, snapshot = snapshots[0], data = snapshot?.data
+  const CustomView = elementDefinition(element.type)?.View
+  if (CustomView) return <div className="report-element-content" data-snapshot-ready={!loading && !error && snapshots.length === ids.length ? 'true' : undefined}>{error ? <Alert type="error" title={error}/> : loading ? <Spin/> : <CustomView element={element} snapshots={snapshots} source={source} editable={editable} onSettings={onSettings}/>}</div>
   if (['heading', 'text', 'conclusion', 'cover'].includes(element.type)) return <div className={`report-content-${element.type}`} data-snapshot-ready={!ids.length || snapshots.length === ids.length ? 'true' : undefined}><Text content={settings.content} editable={editable} onChange={content => onSettings?.({ ...settings, content })}/>{Array.isArray(settings.citations) && <details><summary>科学证据（{settings.citations.length}）</summary><ul>{(settings.citations as { evidence_id: string; snapshot_id: string; pointer: string; value: unknown; unit?: string }[]).map((citation, index) => <li id={'evidence-' + citation.evidence_id} key={index}>{String(citation.value)} {citation.unit} · {String(snapshots.find(snapshot => snapshot.id === citation.snapshot_id)?.provenance.run_id ?? citation.snapshot_id)} · {citation.pointer}</li>)}</ul></details>}</div>
   if (element.type === 'page-break') return <div className="report-page-break"><span>分页</span></div>
   if (element.type === 'toc') return <nav className="report-toc"><Typography.Title level={4}>目录</Typography.Title>{headings.map(entry => <a key={entry.id} href={'#' + entry.id}>{entry.title}</a>)}</nav>
   if (loading) return <div className="report-element-loading"><Spin description="读取固化内容"/></div>
   if (error) return <Alert type="error" title={error}/>
-  if (!data || !snapshot) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={Object.keys(pendingOperations(element)).length ? '正在固化所选数据…' : '此元素尚未关联已完成的科学素材'}/>
+  if (!data || !snapshot) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={settings.template_missing_source ? '模板不携带原任务的媒体或可视化，请为目标作业重新选择素材或上传' :Object.keys(pendingOperations(element)).length ? '正在固化所选数据…' : '此元素尚未关联已完成的科学素材'}/>
   const run = data.run as Record<string, unknown> | undefined
   const provenance = snapshot.provenance
   const footer = <div className="report-source">{String(provenance.job_name || provenance.run_id || provenance.version_id || '')} · {String(provenance.version_id ?? '')}{provenance.status && !['succeeded', 'failed', 'canceled', 'completed', 'FINISHED'].includes(String(provenance.status)) ? ` · 数据截至 ${new Date(String(provenance.captured_at)).toLocaleString()}` : ''}</div>
@@ -52,7 +55,7 @@ export function ElementView({ element, source, headings = [], editable = false, 
   else if (data.kind === 'scene3d') content = <Suspense fallback={<Spin/>}><Scene snapshot={snapshot} source={source} settings={settings} onChange={onSettings}/></Suspense>
   else if (data.kind === 'job-info' && run) content = <dl className="report-facts">{['id', 'status', 'phase', 'submitted_at', 'started_at', 'finished_at', 'duration_seconds'].filter(key => run[key] !== null && run[key] !== undefined).map(key => <div key={key}><dt>{{ id: '作业编号', status: '状态', phase: '阶段', submitted_at: '提交时间', started_at: '开始时间', finished_at: '结束时间', duration_seconds: '用时（秒）' }[key]}</dt><dd>{String(run[key])}</dd></div>)}</dl>
   else if (data.kind === 'steps' && run) content = <Table size="small" rowKey="step_id" dataSource={(run.steps ?? []) as Record<string, unknown>[]} columns={[{ title: '步骤', dataIndex: 'step_id' }, { title: '状态', dataIndex: 'status' }, { title: '开始', dataIndex: 'started_at' }, { title: '结束', dataIndex: 'finished_at' }]} pagination={false}/>
-  else if (data.kind === 'key-metrics') content = <Table size="small" rowKey={(_, index) => String(index)} dataSource={data.metrics as Record<string, unknown>[]} columns={[{ title: '指标', dataIndex: 'key' }, { title: '值', dataIndex: 'value', render: value => value === null ? '—' : String(value) }, { title: '单位', dataIndex: 'unit' }, { title: '来源步骤', dataIndex: 'call_path' }]} pagination={{ pageSize: 20, hideOnSinglePage: true }}/>
+  else if (data.kind === 'key-metrics') content = <>{data.source_states && Object.values(data.source_states as Record<string, { state: string }>).some(value => value.state === 'unavailable') && <Alert type="warning" title="部分指标来源暂不可用；下表只包含已取得的数值"/>}<Table className="report-table-screen" size="small" rowKey={(_, index) => String(index)} dataSource={data.metrics as Record<string, unknown>[]} columns={[{ title: '指标', dataIndex: 'key' }, { title: '值', dataIndex: 'value', render: value => value === null ? '—' : String(value) }, { title: '单位', dataIndex: 'unit' }, { title: '来源步骤', dataIndex: 'call_path' }, { title: '来源', dataIndex: 'source', render: value => value === 'evaluation_artifact' ? '评估metrics.json' : 'MLflow最后值' }]} pagination={{ pageSize: 20, hideOnSinglePage: true }}/><table className="report-table-print"><thead><tr>{['指标', '值', '单位', '来源步骤', '来源'].map(name => <th key={name}>{name}</th>)}</tr></thead><tbody>{(data.metrics as Record<string, unknown>[]).map((row, index) => <tr key={index}>{[row.key, row.value, row.unit, row.call_path, row.source === 'evaluation_artifact' ? '评估metrics.json' : 'MLflow最后值'].map((value, column) => <td key={column}>{String(value ?? '—')}</td>)}</tr>)}</tbody></table></>
   else if (data.kind === 'environment') content = <pre className="report-code">{JSON.stringify(data.environment, null, 2)}</pre>
   else if (data.kind === 'yaml') content = <pre className="report-code">{String((data.compilation as Record<string, unknown>)?.awf_yaml ?? '未提供YAML')}</pre>
   else if (data.kind === 'workflow-canvas' || data.kind === 'parameters') content = <StudioView view={data.kind === 'parameters' ? 'parameters' : 'workflow'} data={data.compilation} offlinePage={source.studioPage}/>

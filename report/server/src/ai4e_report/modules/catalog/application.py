@@ -10,6 +10,7 @@ from ...contracts import Job, SourceRef
 from ...infrastructure.errors import ReportError
 from ...infrastructure.redaction import redact_yaml
 from ...infrastructure.cache import CatalogCache
+from .metrics import evaluation_metrics
 
 
 class CatalogService:
@@ -116,12 +117,43 @@ class CatalogService:
         if kind == 'environment':
             return {'kind': kind, 'environment': await self.resources.environment(actor, job, credentials)}, provenance
         if kind == 'key-metrics':
-            records = await self.monitoring.records(actor, job, credentials)
-            values = []
+            try:
+                records = await self.monitoring.records(actor, job, credentials)
+            except ReportError as error:
+                if error.status in {401, 403}:
+                    raise
+                records = {'state': 'unavailable', 'records': [], 'truncated': False, 'reason_code': error.code, 'reason': error.message}
+            if records['truncated']:
+                raise ReportError('monitor_directory_incomplete', '监控目录被截断，不能固化为完整关键指标', 409)
+            values, latest = [], {}
+            states = {'monitoring': {key: records[key] for key in ['state', 'reason_code', 'reason'] if key in records}}
             for record in records['records']:
+                key = (record.get('call_path') or record.get('name'), record.get('case'))
+                if key not in latest or (record.get('attempt', 1), str(record.get('start_time') or '')) > (latest[key].get('attempt', 1), str(latest[key].get('start_time') or '')):
+                    latest[key] = record
+            for record in latest.values():
                 tags = {item['key']: item['value'] for item in record.get('tags', [])}
-                values.extend({'key': metric['key'], 'value': metric.get('value'), 'step': metric.get('step'), 'call_path': record.get('call_path'), 'unit': tags.get('unit.' + metric['key'])} for metric in record.get('metrics', []))
-            return {'kind': kind, 'metrics': values, 'truncated': records['truncated']}, provenance
+                values.extend({'key': metric['key'], 'value': metric.get('value'), 'step': metric.get('step'), 'call_path': record.get('call_path'), 'case': record.get('case'), 'unit': tags.get('unit.' + metric['key']), 'source': 'monitoring', 'tracking_run_id': record['id']} for metric in record.get('metrics', []))
+            if self.artifacts:
+                try:
+                    artifacts = await self.artifacts.catalog(actor, credentials, job, 'artifacts')
+                except ReportError as error:
+                    if error.status in {401, 403}:
+                        raise
+                    artifacts = {'state': 'unavailable', 'reason_code': error.code, 'items': []}
+                states['evaluation_artifacts'] = {key: artifacts[key] for key in ['state', 'reason', 'reason_code'] if key in artifacts}
+                if artifacts.get('truncated'):
+                    raise ReportError('artifact_directory_incomplete', '评估产物目录被截断，不能固化为完整关键指标', 409)
+                for item in artifacts.get('items', []):
+                    source = SourceRef.model_validate(item['source'])
+                    if source.path and source.path.rsplit('/', 1)[-1] == 'metrics.json':
+                        data, origin = await self.artifacts.collect(actor, credentials, job, 'table', [source], checkpoint, provenance)
+                        if data.get('kind') != 'json-result':
+                            raise ReportError('evaluation_metrics_invalid', '评估metrics.json不是完整JSON对象', 422)
+                        values.extend({**metric, 'call_path': source.step_id, 'path': source.path, 'source': 'evaluation_artifact', 'provider': origin.get('provider')} for metric in evaluation_metrics(data['value']))
+            if all(state.get('state') == 'unavailable' for state in states.values()):
+                raise ReportError('metric_sources_unavailable', '关键指标来源均暂不可用，请稍后重试', 503)
+            return {'kind': kind, 'metrics': values, 'source_states': states}, provenance
         if kind == 'metric-curve':
             if not sources or any(source.kind != 'metric' for source in sources):
                 raise ReportError('metric_sources_required', '曲线必须选择1–8项明确指标')
