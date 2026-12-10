@@ -62,6 +62,13 @@ async def render(format, package, markup):
                 await page.wait_for_function("frame => frame.dataset.rendered === 'true'", arg=await frame.element_handle(), timeout=60000)
             await page.wait_for_function("() => [...document.images].every(image => image.complete && image.naturalWidth > 0) && [...document.querySelectorAll('iframe')].every(frame => frame.dataset.rendered === 'true') && [...document.querySelectorAll('.report-scene')].every(scene => scene.dataset.sceneReady === 'true')", timeout=60000)
             await page.evaluate('document.fonts.ready')
+            # 打印媒体切换会重建WebGL画布；先从实际可见GPU输出固定图片，科学内容仍来自同一冻结场景。
+            for scene in await page.locator('.report-scene').all():
+                await scene.scroll_into_view_if_needed(timeout=60000)
+                picture = await scene.locator('.report-scene-viewport').screenshot(type='png', timeout=60000)
+                await scene.evaluate("(scene, url) => { const image = document.createElement('img'); image.className = 'report-scene-print-image'; image.src = url; scene.append(image) }", 'data:image/png;base64,' + base64.b64encode(picture).decode())
+            await page.add_style_tag(content='.report-scene-print-image{display:none}@media print{.report-scene-viewport,.report-scene>.ant-space{display:none!important}.report-scene-print-image{display:block;width:100%;max-height:180mm;object-fit:contain}}')
+            await page.wait_for_function("() => [...document.querySelectorAll('.report-scene-print-image')].every(image => image.complete && image.naturalWidth > 0)")
             await page.emulate_media(media='print')
             if format == 'pdf':
                 return await page.pdf(format='A4', print_background=True, prefer_css_page_size=True)

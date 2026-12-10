@@ -286,3 +286,5 @@
 2026-12-10 Report对比模板实际撤销：一条模板命令被额外的富文本update打断，撤销只回到标题和参数两块。临时诊断记录确认来源为Text挂载/切换editable时Tiptap setEditable的默认emitUpdate；改为显式false，界面切换不产生文档命令。诊断代码已移除，增加实际Tiptap组件回归并重新执行模板单次撤销。
 
 2026-12-10 Report含共享viewer的实际镜像导出：HTML/ZIP成功，PDF/Word/PPT因所有屏幕外iframe未返回rendered而失败。Chromium无脚本错误且几何ready，逐个滚入视口后六个viewer均真正rendered、无告警，确认后台节流了iframe动画帧。导出器现逐个滚动等待真实回执再打印；迟到成功也清除先前超时提示。原基础五格式证据不代表包含viewer的导出通过，修复后重新跑全部五格式。
+
+2026-12-10 Report含三维PDF逐页视觉检查：页面保留三维标题与控件，但WebGL科学图为空白，ready回执和导出成功不足以证明打印像素。改为切换print媒体前逐场景滚入视口，捕获同一冻结场景的实际GPU画面作为PDF/Office静态图，打印隐藏交互画布与控件；HTML继续使用原交互场景。随后重建候选并逐页复验。
