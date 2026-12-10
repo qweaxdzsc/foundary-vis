@@ -624,6 +624,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/server-files/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 流式读取受控图片或视频
+         * @description 按授权根输出受控媒体字节流，与同源 Cookie/Fetch Metadata 鉴权无缝兼容。
+         */
+        get: operations["media_stream_api_server_files_media_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/server-files/media-meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取受控图片或视频元信息
+         * @description 按授权根探测图片或视频元信息，不暴露服务器绝对路径。
+         */
+        get: operations["media_meta_api_server_files_media_meta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/server-files/preview": {
         parameters: {
             query?: never;
@@ -3159,7 +3199,7 @@ export interface components {
              * @description 数据视图展示模式。
              * @enum {string}
              */
-            mode: "table" | "text" | "chart" | "tensor";
+            mode: "table" | "text" | "chart" | "tensor" | "image" | "video";
             /**
              * View State
              * @description 可选视图内部状态（如折线 X/Y 列、张量轴切片配置）。
@@ -4345,6 +4385,82 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 返回授权根标识、相对目录及可选文件选择；不扩大原目录权限。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    media_stream_api_server_files_media_get: {
+        parameters: {
+            query: {
+                /** @description 可信上下文标识。 */
+                context_id: string;
+                /** @description 授权目录根标识；_examples 为内置案例根，_uploads 为已上传媒体资产根。 */
+                root_id: string;
+                /** @description 授权根内的相对文件路径或上传资产 ID，支持图片与视频后缀。 */
+                path: string;
+                /** @description 多页 TIFF 预览页号（从 0 开始）。 */
+                page?: number;
+                /** @description 为 true 时以附件方式下载原始未转码文件。 */
+                download?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按授权根流式输出图片或视频字节；支持 HTTP 206 Range 拖动、科研 TIFF 按页转 PNG 预览及传统视频按需转 H.264 MP4 缓存。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    media_meta_api_server_files_media_meta_get: {
+        parameters: {
+            query: {
+                /** @description 可信上下文标识。 */
+                context_id: string;
+                /** @description 授权目录根标识；_examples 为内置案例根，_uploads 为已上传媒体资产根。 */
+                root_id: string;
+                /** @description 授权根内的相对文件路径或上传资产 ID，支持图片与视频后缀。 */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回媒体类型、分辨率、格式、字节数；图片含色彩模式与页数，视频含时长、帧率、编码与转码提示。只读。 */
             200: {
                 headers: {
                     [name: string]: unknown;

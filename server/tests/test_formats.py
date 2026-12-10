@@ -39,13 +39,24 @@ def test_every_example_is_a_configured_format():
 
 
 def test_suffix_sets_follow_config():
-    assert formats.MESH_SUFFIXES == {'.vtk', '.vtu', '.vtp', '.vti', '.vts', '.vtr', '.vtkhdf', '.vtkh5', '.vtm', '.pvd'}
+    assert formats.MESH_SUFFIXES == {
+        '.vtk', '.vtu', '.vtp', '.vti', '.vts', '.vtr', '.vtkhdf', '.vtkh5', '.vtm', '.pvd',
+        '.stl', '.obj', '.ply', '.glb', '.gltf', '.off', '.step', '.stp', '.iges', '.igs',
+        '.pcd', '.xyz', '.pts', '.las',
+    }
     assert formats.TENSOR_SUFFIXES == {'.npy', '.npz', '.pt', '.pth'}
+    assert formats.IMAGE_SUFFIXES == {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.tif', '.tiff'}
+    assert formats.VIDEO_SUFFIXES == {'.mp4', '.webm', '.mov', '.avi', '.mkv', '.wmv'}
     assert not formats.MESH_SUFFIXES & formats.DATA_SUFFIXES
     # 同一后缀属于多个大类时，默认打开取配置里最先出现的大类。
     assert formats.format_fields('logs/solver.TXT') == {'suffix': '.txt', 'categories': ['table', 'chart', 'text'], 'view': 'table'}
     assert formats.format_fields('runs/solution.pvd') == {'suffix': '.pvd', 'categories': ['mesh', 'transient'], 'view': 'mesh'}
     assert formats.format_fields('runs/field.vtkhdf') == {'suffix': '.vtkhdf', 'categories': ['mesh', 'transient'], 'view': 'mesh'}
+    assert formats.format_fields('cad/part.STEP') == {'suffix': '.step', 'categories': ['model3d'], 'view': 'mesh'}
+    assert formats.format_fields('scan/cloud.PLY') == {'suffix': '.ply', 'categories': ['model3d', 'pointcloud'], 'view': 'mesh'}
+    assert formats.format_fields('scan/cloud.pcd') == {'suffix': '.pcd', 'categories': ['pointcloud'], 'view': 'mesh'}
+    assert formats.format_fields('plots/heatmap.PNG') == {'suffix': '.png', 'categories': ['image'], 'view': 'image'}
+    assert formats.format_fields('movies/sim.AVI') == {'suffix': '.avi', 'categories': ['video'], 'view': 'video'}
     assert formats.format_fields('config/job.json')['view'] == 'text'
     assert formats.format_fields('model.ckpt') == {}
 

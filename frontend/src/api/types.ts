@@ -18,6 +18,8 @@ export type SessionState=BackendState;
 /** 编辑器可同时选择来源、过滤器或Probe；可编辑键直接取自生成模型，不另定义科学契约。 */
 export type Node=Partial<components['schemas']['PipelineNode'] & components['schemas']['SceneSource'] & components['schemas']['SceneProbe']> & {id:string};
 export type RenderConnection=components['schemas']['RenderConnection'];
+/** 媒体元信息：图片与视频分辨率、格式、页数、时长、帧率及是否需转码。 */
+export interface MediaMeta {kind:'image'|'video';format:string;mime_type:string;size_bytes:number;width?:number|null;height?:number|null;color_mode?:string|null;frames?:number|null;animated?:boolean;duration?:number|null;fps?:number|null;codec?:string|null;needs_transcode?:boolean}
 export interface DirectoryPage {username:string|null;roots:{text:string;value:string}[];root_id:string;directory:string;items:{name:string;path:string;directory:boolean;kind?:'data'}[];offset:number;more:boolean}
 /** 数据文件一页：表格列与行、总行数、文本前段；NPZ/PT 带数组成员。 */
 export interface DataPreview {name:string;format:string;kind:'table'|'text';columns:string[];rows:(number|string|null)[][];total_rows:number;offset:number;text:string;truncated?:boolean;members?:{name:string;shape:number[];dtype:string}[];member?:string;shape?:number[];dtype?:string;note?:string}

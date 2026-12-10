@@ -401,7 +401,7 @@ class WorkspaceDataAsset(PublicModel):
 class WorkspaceDataWindow(PublicModel):
     """工作台舞台上打开的非三维数据窗口描述。"""
     key: str = Field(min_length=1, description='数据窗口唯一键。')
-    mode: Literal['table', 'text', 'chart', 'tensor'] = Field(description='数据视图展示模式。')
+    mode: Literal['table', 'text', 'chart', 'tensor', 'image', 'video'] = Field(description='数据视图展示模式。')
     assets: list[str] = Field(default_factory=list, description='当前窗口展示的数据资产键列表。')
     view_state: dict[str, JsonValue] | None = Field(default=None, description='可选视图内部状态（如折线 X/Y 列、张量轴切片配置）。')
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .externalSources import COMPOSITE_SUFFIXES, inspect_composite_references
-from .formats import ALL_MESH_SUFFIXES, DATA_SUFFIXES, TENSOR_SUFFIXES, format_fields
+from .formats import ALL_MESH_SUFFIXES, DATA_SUFFIXES, MEDIA_SUFFIXES, TENSOR_SUFFIXES, format_fields
 from .repository import (
     claim_upload,
     get_artifact,
@@ -23,7 +23,7 @@ from .upload_storage import (
 )
 
 UPLOAD_ROOT_ID = "_uploads"
-_COMPOSITE_PRIORITY = {".pvd": 0, ".vtm": 1, ".pvtu": 2, ".pvtp": 2, ".pvti": 2, ".pvtr": 2, ".pvts": 2}
+_COMPOSITE_PRIORITY = {".pvd": 0, ".vtm": 1, ".pvtu": 2, ".pvtp": 2, ".pvti": 2, ".pvtr": 2, ".pvts": 2, ".gltf": 3}
 
 
 def _asset_view(item: dict) -> str:
@@ -102,10 +102,14 @@ def _validate_mesh_file(path: Path) -> tuple[int, int]:
 
 
 def _validate_data_file(path: Path) -> None:
-    """校验数据类上传文件真实可读，避免把损坏文件登记为有效资产。"""
+    """校验数据或媒体类上传文件真实可读，避免把损坏文件登记为有效资产。"""
     from .dataPreview import _read_arrays, preview_data_file
+    from .media import validate_media_file
 
     suffix = path.suffix.lower()
+    if suffix in MEDIA_SUFFIXES:
+        validate_media_file(path)
+        return
     if suffix in TENSOR_SUFFIXES:
         arrays = _read_arrays(path)
         if not arrays:
@@ -126,7 +130,7 @@ def _register_stored_entry(
     fields = format_fields(path.name)
     if not fields:
         suffix = path.suffix.lower() or "无后缀"
-        raise ValueError(f"暂不支持 {suffix} 格式，请上传三维网格、张量、表格或文本文件")
+        raise ValueError(f"暂不支持 {suffix} 格式，请上传三维模型/网格/点云、张量、表格、文本、图片或视频文件")
     suffix = fields["suffix"]
     view = fields["view"]
     block_count = 0
@@ -198,7 +202,7 @@ def register_uploaded_asset(
     """验证单文件可读并写入独立 OSS 前缀后登记，失败文件不进入可选来源。"""
     suffix = Path(filename).suffix.lower()
     if suffix not in (ALL_MESH_SUFFIXES | DATA_SUFFIXES):
-        raise ValueError(f"暂不支持 {suffix or '该'} 格式，请上传三维网格、张量、表格或文本文件")
+        raise ValueError(f"暂不支持 {suffix or '该'} 格式，请上传三维模型/网格/点云、张量、表格、文本、图片或视频文件")
     _, batch_dir, oss_prefix = create_upload_batch_dir(project_id=project_id, task_id=task_id, owner=owner)
     stored = write_bytes_to_upload_dir(content, batch_dir, oss_prefix, Path(filename).name)
     return _register_stored_entry(stored, owner=owner)

@@ -1,10 +1,10 @@
-"""内置小案例：六大类（含三维瞬态）齐全、每种支持的后缀都有案例、每个不超过 10KB；网格与瞬态案例能导入三维场景，数据案例经只读案例根打开。"""
+"""内置小案例：十大类齐全、每种支持的后缀都有案例、每个不超过 10KB；三维类能导入三维场景，数据与媒体类经只读案例根打开。"""
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from ai4e_viz.modules.dataAssets.dataPreview import DATA_SUFFIXES
+from ai4e_viz.modules.dataAssets.formats import DATA_SUFFIXES
 from ai4e_viz.modules.dataAssets.serverFiles import CASES, EXAMPLE_ROOT_ID, MESH_SUFFIXES, _case_size, example_binding, list_examples, list_server_files
 from ai4e_viz.service.api import app
 from ai4e_viz.service.runtime import Runtime
@@ -23,14 +23,16 @@ def client():
 
 
 def test_every_category_and_suffix_has_a_small_case():
-    """六大类都有案例；网格、瞬态与数据的每种后缀至少一个案例；每个案例连同附属文件不超过 10KB。"""
-    assert {item['category'] for item in SMALL} == {'mesh', 'transient', 'tensor', 'table', 'chart', 'text'}
+    """十大类都有案例；每种后缀至少一个案例；每个案例连同附属文件不超过 10KB。"""
+    assert {item['category'] for item in SMALL} == {
+        'mesh', 'transient', 'model3d', 'pointcloud', 'tensor', 'table', 'chart', 'text', 'image', 'video',
+    }
     assert {'.' + item['format'] for item in SMALL} == MESH_SUFFIXES | DATA_SUFFIXES
     assert all(_case_size(CASES[item['id']]) == item['size'] <= 10 * 1024 for item in SMALL)
-    # 网格与三维瞬态进三维视口；数据类给出案例根和路径，打开方式与类别一致。
+    # 网格、瞬态、三维模型与点云进三维视口；数据与媒体类给出案例根和路径，打开方式与类别一致。
     for item in SMALL:
         if item['view'] == 'mesh':
-            assert item['category'] in ('mesh', 'transient') and 'path' not in item
+            assert item['category'] in ('mesh', 'transient', 'model3d', 'pointcloud') and 'path' not in item
             if item['category'] == 'transient':
                 assert item.get('time_steps', 0) > 1
         else:
@@ -39,13 +41,26 @@ def test_every_category_and_suffix_has_a_small_case():
 
 @pytest.mark.parametrize('item', [i for i in SMALL if i['view'] != 'mesh'], ids=lambda i: i['id'])
 def test_data_case_opens_in_its_view(client, item):
-    """张量走切片接口；表格/折线得到数字表；文本得到文本。"""
+    """张量走切片接口；表格/折线得到数字表；文本得到文本；图片/视频经媒体元信息与分片流打开。"""
     http, context = client
     params = {'context_id': context, 'root_id': item['root_id'], 'path': item['path']}
     if item['view'] == 'tensor':
         body = http.get('/api/server-files/tensor', params=params)
         assert body.status_code == 200, body.text
         assert len(body.json()['shape']) >= 2
+        return
+    if item['view'] in ('image', 'video'):
+        meta_resp = http.get('/api/server-files/media-meta', params=params)
+        assert meta_resp.status_code == 200, meta_resp.text
+        meta = meta_resp.json()
+        assert meta['kind'] == item['view']
+        assert meta['width'] and meta['height']
+        media_resp = http.get('/api/server-files/media', params=params, headers={'Range': 'bytes=0-255'} if item['view'] == 'video' else None)
+        assert media_resp.status_code in (200, 206), media_resp.text
+        assert len(media_resp.content) > 0
+        if item['view'] == 'image' and item['format'] in ('tif', 'tiff'):
+            assert media_resp.headers['content-type'].startswith('image/png')
+            assert media_resp.content[:8] == b'\x89PNG\r\n\x1a\n'
         return
     body = http.get('/api/server-files/preview', params=params)
     assert body.status_code == 200, body.text
@@ -62,7 +77,7 @@ def test_data_case_opens_in_its_view(client, item):
 
 @pytest.mark.parametrize('item', [i for i in SMALL if i['view'] == 'mesh'], ids=lambda i: i['id'])
 def test_mesh_case_imports_into_scene(client, item):
-    """每个网格与瞬态案例按案例身份导入三维场景，读出点和物理量；瞬态案例时间步数正确且能正常切帧。"""
+    """每个三维网格、瞬态、三维模型与点云案例按案例身份导入三维场景，读出有效点与拓扑单元。"""
     http, context = client
     session = http.post('/api/phys/sessions', json={'context_id': context}).json()
     base = '/api/phys/sessions/' + session['session_id']
@@ -74,6 +89,7 @@ def test_mesh_case_imports_into_scene(client, item):
         blocks = CASES[item['id']].get('blocks', [])
         assert [s['name'] for s in sources] == ([f"{item['name']} · {b['name']}" for b in blocks] or [item['name']])
         assert all(snapshot['datasets'][s['id']]['points'] > 0 for s in sources)
+        assert all(snapshot['datasets'][s['id']]['cells'] > 0 for s in sources)
         expected_steps = CASES[item['id']].get('time_steps')
         if expected_steps and expected_steps > 1:
             assert len(sources) == 1

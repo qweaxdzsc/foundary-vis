@@ -383,8 +383,12 @@ def normalize_physical_spec(value):
         if "seeds_visible" in helpers and not isinstance(helpers["seeds_visible"], bool):
             raise ValueError("invalid_seed_visibility")
         mode = style.get("mode", "surface")
-        if mode not in ("surface", "wireframe", "surface_edges", "surface_lic"):
+        if mode not in ("surface", "wireframe", "surface_edges", "points", "surface_lic"):
             raise ValueError("invalid_display_mode")
+        if "point_size" in style and style["point_size"] is not None:
+            ps = style["point_size"]
+            if isinstance(ps, bool) or not isinstance(ps, (int, float)) or not math.isfinite(ps) or not 1 <= ps <= 30:
+                raise ValueError("invalid_point_size")
         lic = style.get("lic")
         if lic is not None:
             if not isinstance(lic, dict):

@@ -5,7 +5,7 @@ import io
 import math
 from pathlib import Path
 
-from .formats import DATA_SUFFIXES  # 后缀由 resources/formats.json 决定
+from .formats import PREVIEW_DATA_SUFFIXES as DATA_SUFFIXES  # 后缀由 resources/formats.json 决定（仅限可文本/表格预览的数据类）
 TEXT_LIMIT = 256 * 1024
 MAX_ROWS = 10_000
 

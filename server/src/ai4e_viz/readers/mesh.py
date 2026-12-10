@@ -3,6 +3,9 @@
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from .cad import CAD_SUFFIXES, read_cad
+from .pointcloud import POINTCLOUD_CUSTOM_SUFFIXES, ensure_vertex_cells, read_las, read_pcd, read_xyz
+
 VTKHDF_SUFFIXES = frozenset({".vtkhdf", ".vtkh5", ".h5", ".hdf5"})
 _VTKHDF_TIME_CACHE: dict[tuple, list[tuple[float, int]]] = {}
 
@@ -57,6 +60,16 @@ def vtkhdf_time_steps(path: Path, reader: str | None = None) -> list[tuple[float
 def _read(path: Path, reader: str | None = None, step: int | None = None):
     import vtk
 
+    suffix = reader or path.suffix.lower()
+    if suffix in CAD_SUFFIXES:
+        return read_cad(path)
+    if suffix == ".pcd":
+        return read_pcd(path)
+    if suffix == ".xyz":
+        return read_xyz(path)
+    if suffix == ".las":
+        return read_las(path)
+
     readers = {
         ".vtk": vtk.vtkDataSetReader,
         ".vtp": vtk.vtkXMLPolyDataReader,
@@ -77,9 +90,13 @@ def _read(path: Path, reader: str | None = None, step: int | None = None):
         ".stl": vtk.vtkSTLReader,
         ".ply": vtk.vtkPLYReader,
         ".obj": vtk.vtkOBJReader,
+        ".glb": vtk.vtkGLTFReader,
+        ".gltf": vtk.vtkGLTFReader,
+        ".off": vtk.vtkOFFReader,
+        ".pts": vtk.vtkPTSReader,
         "vtkhdf": vtk.vtkHDFReader,
     }
-    factory = readers.get(reader or path.suffix.lower())
+    factory = readers.get(suffix)
     if not factory:
         raise ValueError("unsupported_mesh_format")
     instance = factory()
@@ -87,6 +104,8 @@ def _read(path: Path, reader: str | None = None, step: int | None = None):
     if path.suffix.lower() == ".vtk":
         instance.ReadAllScalarsOn()
         instance.ReadAllVectorsOn()
+    if suffix in (".glb", ".gltf") and hasattr(instance, "ApplyDeformationsToGeometryOn"):
+        instance.ApplyDeformationsToGeometryOn()
     if step is not None:
         if isinstance(step, bool) or not isinstance(step, int) or step < 0:
             raise ValueError("invalid_time_step")
@@ -192,7 +211,7 @@ def read_mesh(path: Path, block: int | None = None, reader: str | None = None, s
             mesh = valid[0] if len(valid) == 1 else _merge_leaves(valid)
     if not hasattr(mesh, "GetNumberOfPoints") or mesh.GetNumberOfPoints() == 0:
         raise ValueError("empty_or_invalid_mesh")
-    return mesh
+    return ensure_vertex_cells(mesh)
 
 
 def _describe(mesh, prefix=""):
@@ -258,7 +277,7 @@ def inspect_mesh(path: Path, reader: str | None = None) -> dict:
         }
     if not hasattr(mesh, "GetNumberOfPoints") or mesh.GetNumberOfPoints() == 0:
         raise ValueError("empty_or_invalid_mesh")
-    return _describe(mesh)
+    return _describe(ensure_vertex_cells(mesh))
 
 
 def list_named_blocks(path: Path, reader: str | None = None) -> list[dict]:

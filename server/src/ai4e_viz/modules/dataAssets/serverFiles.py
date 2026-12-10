@@ -147,7 +147,7 @@ def locate_server_file(context, location):
         if not path.is_relative_to(base):
             continue
         relative = path.relative_to(base).as_posix()
-        _, resolved = server_path(context, root_id, relative, directory=path.is_dir())
+        _, resolved = server_path(context, root_id, relative, directory=path.is_dir(), suffixes=ALL_MESH_SUFFIXES | DATA_SUFFIXES)
         is_directory = resolved.is_dir()
         folder = path if is_directory else path.parent
         directory = '' if folder == base else folder.relative_to(base).as_posix()
@@ -163,13 +163,14 @@ def source_binding(path, name, block=None, *, asset_id=None, member=''):
     if member:
         ref['member'] = member
     binding = {'ref': ref, 'path': str(path)}
+    suffix_origin = {'format': path.suffix.lower()} if path.suffix else {}
     if block is not None:
         if isinstance(block, bool) or not isinstance(block, int) or block < 0:
             raise ValueError('网格块编号必须为非负整数')
-        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'block': block}], 'bindings': [binding]}
+        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'block': block, **({'origin': suffix_origin} if suffix_origin else {})}], 'bindings': [binding]}
     # 瞬态 .pvd 始终收敛为 1 个可视化资产（即使单帧指向多块 .vtm 也不拆碎左侧列表），由底部时间轴统一驱动。
     if path.suffix.lower() == '.pvd':
-        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref}], 'bindings': [binding]}
+        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'origin': suffix_origin}], 'bindings': [binding]}
     # 静态复合 .vtm 自动识别子块；损坏文件交由后续依赖检查与读取报清晰错误。
     blocks = []
     if path.suffix.lower() == '.vtm':
@@ -179,7 +180,7 @@ def source_binding(path, name, block=None, *, asset_id=None, member=''):
         except Exception:
             blocks = []
     if len(blocks) == 1:
-        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'block': blocks[0]['block']}], 'bindings': [binding]}
+        return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, 'block': blocks[0]['block'], **({'origin': suffix_origin} if suffix_origin else {})}], 'bindings': [binding]}
     if 2 <= len(blocks) <= MAX_AUTO_EXPAND_BLOCKS:
         sources = [
             {
@@ -187,12 +188,12 @@ def source_binding(path, name, block=None, *, asset_id=None, member=''):
                 'name': f"{name} · {item['name']}",
                 'ref': ref,
                 'block': item['block'],
-                'origin': {'file_name': f"{name} · {item['name']}", 'block_name': item['name']},
+                'origin': {'file_name': f"{name} · {item['name']}", 'block_name': item['name'], **suffix_origin},
             }
             for item in blocks
         ]
         return {'sources': sources, 'bindings': [binding]}
-    return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref}], 'bindings': [binding]}
+    return {'sources': [{'id': uuid4().hex, 'name': name, 'ref': ref, **({'origin': suffix_origin} if suffix_origin else {})}], 'bindings': [binding]}
 
 
 def server_file_binding(context, root_id, relative, block=None):

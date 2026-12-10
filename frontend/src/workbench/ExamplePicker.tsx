@@ -1,10 +1,10 @@
 /** 内置案例选择：大类的顺序、名称、图标与打开方式都来自后端 resources/formats.json，每项标出后缀、大小。 */
-import {Box,Boxes,ChartLine,Clock,FileText,Table2} from 'lucide-react';
+import {Box,Boxes,ChartLine,Clock,Cloud,FileText,Film,Image as ImageIcon,Shapes,Table2} from 'lucide-react';
 import {useState} from 'react';
 import type {ExampleItem,FormatCategory} from '../api/client';
 
 /** formats.json 里 icon 名称到图标组件；未知名称用通用文件图标。 */
-export const FORMAT_ICONS:Record<string,typeof Box>={box:Box,boxes:Boxes,clock:Clock,table:Table2,'chart-line':ChartLine,'file-text':FileText};
+export const FORMAT_ICONS:Record<string,typeof Box>={box:Box,boxes:Boxes,clock:Clock,shapes:Shapes,cloud:Cloud,table:Table2,'chart-line':ChartLine,'file-text':FileText,image:ImageIcon,film:Film};
 
 /** 配置尚未取到时按案例自带的大类名称分组，不在前端另写一份格式表。 */
 function categoriesOf(items:ExampleItem[],formats?:FormatCategory[]){

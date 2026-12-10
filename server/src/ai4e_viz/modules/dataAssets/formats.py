@@ -6,13 +6,13 @@ from copy import deepcopy
 from pathlib import Path
 
 FORMATS_FILE = Path(__file__).resolve().parents[2] / 'resources/formats.json'
-VIEWS = ('mesh', 'tensor', 'table', 'chart', 'text')
+VIEWS = ('mesh', 'tensor', 'table', 'chart', 'text', 'image', 'video')
 # 单个可视化会话资产与自动开窗上限；可通过环境变量覆盖，作为前后端统一配置的唯一来源。
 DEFAULT_MAX_SESSION_ASSETS = 20
 DEFAULT_AUTO_OPEN_WINDOWS = 4
-# 通用几何与并行 VTK 格式（与 VTK 读取器对齐，允许上传、服务器浏览与作业导入）。
-EXTRA_MESH_SUFFIXES = frozenset({'.stl', '.ply', '.obj', '.pvtu', '.pvtp', '.pvti', '.pvtr', '.pvts'})
-COMPOSITE_INDEX_SUFFIXES = frozenset({'.pvd', '.vtm', '.pvtu', '.pvtp', '.pvti', '.pvtr', '.pvts'})
+# 并行分片 VTK 网格格式（与 VTK 读取器对齐，允许上传、服务器浏览与作业导入）。
+EXTRA_MESH_SUFFIXES = frozenset({'.pvtu', '.pvtp', '.pvti', '.pvtr', '.pvts'})
+COMPOSITE_INDEX_SUFFIXES = frozenset({'.pvd', '.vtm', '.pvtu', '.pvtp', '.pvti', '.pvtr', '.pvts', '.gltf'})
 
 
 def _positive_env(name, default):
@@ -67,6 +67,10 @@ def _suffixes(views):
 MESH_SUFFIXES = _suffixes({'mesh'})
 ALL_MESH_SUFFIXES = MESH_SUFFIXES | EXTRA_MESH_SUFFIXES
 TENSOR_SUFFIXES = _suffixes({'tensor'})
+IMAGE_SUFFIXES = _suffixes({'image'})
+VIDEO_SUFFIXES = _suffixes({'video'})
+MEDIA_SUFFIXES = IMAGE_SUFFIXES | VIDEO_SUFFIXES
+PREVIEW_DATA_SUFFIXES = _suffixes({'tensor', 'table', 'chart', 'text'})
 DATA_SUFFIXES = _suffixes(set(VIEWS) - {'mesh'})
 ALL_SUFFIXES = MESH_SUFFIXES | DATA_SUFFIXES
 UPLOAD_ALL_SUFFIXES = ALL_MESH_SUFFIXES | DATA_SUFFIXES

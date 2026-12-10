@@ -6,7 +6,7 @@ import type {Data} from '../api/types';
 import type {VisTheme} from './theme';
 import {visAntdTheme} from './themeAntd';
 
-const COMPOSITE_EXTS=new Set(['.pvd','.vtm','.pvtu','.pvtp','.pvti','.pvtr','.pvts']);
+const COMPOSITE_EXTS=new Set(['.pvd','.vtm','.pvtu','.pvtp','.pvti','.pvtr','.pvts','.gltf']);
 
 export interface UploadOutcomeItem {
  id:string;
@@ -85,7 +85,7 @@ function normalizePosix(baseDir:string,member:string):string{
  return parts.join('/');
 }
 
-/** 轻量校验孤立 .vtm/.pvd/.pvtu 是否缺少 XML 引用的关联子块，缺文件时先给出清单引导传文件夹。 */
+/** 轻量校验孤立 .vtm/.pvd/.pvtu/.gltf 是否缺少引用的关联子块或外部资源，缺文件时先给出清单引导传文件夹。 */
 async function findMissingCompositeRefs(files:File[]):Promise<string[]>{
  const composites=files.filter(f=>COMPOSITE_EXTS.has(suffixOf(f.name)));
  if(!composites.length)return [];
@@ -100,14 +100,29 @@ async function findMissingCompositeRefs(files:File[]):Promise<string[]>{
   if(typeof file.text!=='function')continue;
   let text='';
   try{text=await file.text();}catch{continue;}
-  if(!text.includes('<'))continue;
   const rel=relativeOf(file);
   const slash=rel.lastIndexOf('/');
   const baseDir=slash>=0?rel.slice(0,slash):'';
-  const matches=text.matchAll(/\b(?:file|Source)\s*=\s*["']([^"']+)["']/g);
-  for(const match of matches){
-   const member=match[1]?.trim();
-   if(!member)continue;
+  const refs:string[]=[];
+  if(suffixOf(file.name)==='.gltf'){
+   try{
+    const doc=JSON.parse(text) as {buffers?:{uri?:string}[];images?:{uri?:string}[]};
+    for(const list of [doc?.buffers,doc?.images]){
+     if(!Array.isArray(list))continue;
+     for(const item of list){
+      const uri=typeof item?.uri==='string'?item.uri.trim():'';
+      if(uri&&!/^(?:data:|https?:)/i.test(uri))refs.push(decodeURIComponent(uri));
+     }
+    }
+   }catch{continue;}
+  }else{
+   if(!text.includes('<'))continue;
+   for(const match of text.matchAll(/\b(?:file|Source)\s*=\s*["']([^"']+)["']/g)){
+    const member=match[1]?.trim();
+    if(member)refs.push(member);
+   }
+  }
+  for(const member of refs){
    const expected=normalizePosix(baseDir,member);
    const memberBase=member.split('/').pop()||member;
    if(!available.has(expected)&&!available.has(member)&&!available.has(memberBase)){
@@ -219,12 +234,12 @@ export function UploadModal({open,theme,busy=false,items,getContainer,onClose,on
        <Inbox size={32} strokeWidth={1.5} aria-hidden="true"/>
       </p>
       <p className="ant-upload-text" style={{fontSize:14,marginBottom:4}}>点击或拖拽文件到此区域上传</p>
-      <p className="ant-upload-hint" style={{fontSize:12}}>支持三维网格（.vtm/.vtu/.vti/.vtk/.stl）、张量（.npy/.npz/.pt）、表格与文本</p>
+      <p className="ant-upload-hint" style={{fontSize:12}}>支持三维网格/模型/点云（.vtu/.step/.iges/.glb/.stl/.ply/.pcd/.las）、张量、表格、文本、图片与视频</p>
      </Upload.Dragger>
     </div>
 
     <Flex align="center" justify="space-between" gap={8}>
-     <Typography.Text type="secondary" style={{fontSize:12}}>含子块的 .vtm / .pvd 可直接上传整个文件夹</Typography.Text>
+     <Typography.Text type="secondary" style={{fontSize:12}}>含关联文件的 .vtm / .pvd / .gltf 可直接上传整个文件夹</Typography.Text>
      <input
       ref={dirInput}
       type="file"

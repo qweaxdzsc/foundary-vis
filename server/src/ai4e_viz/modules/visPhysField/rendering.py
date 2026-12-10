@@ -156,8 +156,28 @@ def _apply_lic(mapper, style):
     interface.SetLICIntensity(intensity)
 
 
+def _direct_rgb_array(mesh):
+    """查找点数据中可直接用于真彩色映射的 uint8 RGB/RGBA 数组。"""
+    if mesh is None or not hasattr(mesh, "GetPointData"):
+        return None
+    pdata = mesh.GetPointData()
+    if pdata is None:
+        return None
+    preferred = {"rgb", "rgba", "colors", "color"}
+    for idx in range(pdata.GetNumberOfArrays()):
+        arr = pdata.GetArray(idx)
+        if arr is None:
+            continue
+        name = (arr.GetName() or "").strip().lower()
+        if name in preferred and arr.GetDataType() == vtk.VTK_UNSIGNED_CHAR and arr.GetNumberOfComponents() in (3, 4):
+            return arr
+    return None
+
+
 def build_display(mesh, layer):
     """完整验证显示参数后创建候选显示对象，失败不影响旧画面。"""
+    from ai4e_viz.readers.pointcloud import is_point_cloud
+
     style = layer.get("style", {})
     if style.get("mode") == "surface_lic":
         return build_lic_display(mesh, layer)
@@ -180,6 +200,7 @@ def build_display(mesh, layer):
             mapper.SetScalarModeToUsePointFieldData()
             data = mesh.GetPointData()
         mapper.SelectColorArray("__vis_scalar")
+        mapper.SetColorModeToMapScalars()
         mapper.ScalarVisibilityOn()
         lut, limits, bands = build_color_mapping(
             data.GetArray("__vis_scalar"),
@@ -216,6 +237,13 @@ def build_display(mesh, layer):
                 prop.ItalicOff()
                 prop.BoldOff()
                 prop.ShadowOff()
+    else:
+        rgb_arr = _direct_rgb_array(mesh)
+        if rgb_arr is not None:
+            mapper.SetScalarModeToUsePointFieldData()
+            mapper.SelectColorArray(rgb_arr.GetName())
+            mapper.SetColorModeToDirectScalars()
+            mapper.ScalarVisibilityOn()
     display_style = layer.get("style", {})
     stream = display_style.get("streamline") if isinstance(display_style, dict) else None
     if (stream or {}).get("shape") == "tube":
@@ -226,7 +254,16 @@ def build_display(mesh, layer):
     actor = vtk.vtkActor()
     actor.SetMapper(mapper)
     actor.SetVisibility(layer.get("visible", True))
-    actor.SetProperty(display_property(layer.get("style", {})))
+    prop = display_property(display_style)
+    # 纯点云默认切换到点云表示、提升点像素尺寸并关闭无方向法线光照，确保本地 WebGL 与远程渲染均清晰鲜明。
+    if is_point_cloud(mesh):
+        if display_style.get("mode") in (None, "surface"):
+            prop.SetRepresentationToPoints()
+        if display_style.get("point_size") is None:
+            prop.SetPointSize(7)
+        if "lighting" not in display_style:
+            prop.LightingOff()
+    actor.SetProperty(prop)
     actor._legend = legend
     return actor, legend
 
@@ -394,11 +431,21 @@ def display_property(style):
     if not math.isfinite(width) or not 0 < width <= 20:
         raise ValueError("invalid_line_width")
     prop.SetLineWidth(width)
+    point_size = style.get("point_size")
+    if point_size is not None:
+        ps = float(point_size)
+        if not math.isfinite(ps) or not 1 <= ps <= 30:
+            raise ValueError("invalid_point_size")
+        prop.SetPointSize(ps)
     mode = style.get("mode", "surface")
     if mode == "wireframe":
         prop.SetRepresentationToWireframe()
     elif mode == "surface_edges":
         prop.EdgeVisibilityOn()
+    elif mode == "points":
+        prop.SetRepresentationToPoints()
+        if point_size is None:
+            prop.SetPointSize(5)
     elif mode not in ("surface", "surface_lic"):
         raise ValueError("invalid_display_mode")
     return prop

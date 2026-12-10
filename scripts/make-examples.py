@@ -1,12 +1,16 @@
-"""生成「选择案例导入」里的内置小案例：六大类（含三维瞬态）、覆盖每种支持的后缀，每个案例（含附属文件）不超过 10KB。
+"""生成「选择案例导入」里的内置小案例：十大类（含三维瞬态、三维模型、点云、图片、视频）、覆盖每种支持的后缀，每个案例（含附属文件）不超过 10KB。
 
 输出到 server/src/ai4e_viz/resources/examples/cases/<类别>/，并写 cases/index.json 作为案例清单。
-    uv run --no-project --with vtk==9.7.0 --with h5py --with torch --with numpy python scripts/make-examples.py
-（vtk 写网格，h5py 写 VTKHDF，torch 写真实的 PT/PTH；服务端运行时不需要 h5py 和 torch。）
-固定随机种子；除 ZIP 内时间戳外，重复生成内容一致。
+    uv run --no-sync python scripts/make-examples.py --groups model3d,pointcloud,image,video
+固定随机种子；重复生成内容一致。
 """
+import argparse
+import base64
 import json
 import math
+import struct
+import subprocess
+import tempfile
 import zipfile
 from collections import OrderedDict
 from pathlib import Path
@@ -36,6 +40,21 @@ INDEX = [
     ('transient-pvd-vtm', '多块流固耦合瞬态 · 5 帧（PVD + 多块 VTM）', 'transient', 'mesh', 'transient/coupled_blocks.pvd', ['transient/coupled_blocks'], {'time_steps': 5}),
     ('transient-vtkhdf-wave', '单文件瞬态行波场 · 8 帧（VTKHDF）', 'transient', 'mesh', 'transient/traveling_wave.vtkhdf', [], {'time_steps': 8}),
     ('transient-vtkh5-pulse', '单文件三维脉动温度 · 6 帧（VTKH5）', 'transient', 'mesh', 'transient/thermal_pulse.vtkh5', [], {'time_steps': 6}),
+    ('model3d-stl-flange', '阶梯圆筒法兰（STL）', 'model3d', 'mesh', 'model3d/mounting_flange.stl', []),
+    ('model3d-obj-torus', '光滑三维圆环面（OBJ）', 'model3d', 'mesh', 'model3d/torus_ring.obj', []),
+    ('model3d-ply-polyhedron', '顶点彩色多面体网格（PLY）', 'model3d', 'mesh', 'model3d/colored_polyhedron.ply', []),
+    ('model3d-glb-capsule', '流线型返回舱实体（GLB）', 'model3d', 'mesh', 'model3d/aerospace_capsule.glb', []),
+    ('model3d-gltf-bracket', '阶梯支架模型（glTF）', 'model3d', 'mesh', 'model3d/stepped_bracket.gltf', []),
+    ('model3d-off-geodesic', '测地多面体外壳（OFF）', 'model3d', 'mesh', 'model3d/geodesic_shell.off', []),
+    ('model3d-step-block', '开源 CAD 锥台壳体（STEP）', 'model3d', 'mesh', 'model3d/cad_frustum.step', []),
+    ('model3d-stp-cylinder', '开源 CAD 轴套实体（STP）', 'model3d', 'mesh', 'model3d/cad_sleeve.stp', []),
+    ('model3d-iges-cone', '开源 CAD 喷管锥体（IGES）', 'model3d', 'mesh', 'model3d/cad_nozzle.iges', []),
+    ('model3d-igs-block', '开源 CAD 球体实模（IGS）', 'model3d', 'mesh', 'model3d/cad_sphere.igs', []),
+    ('pointcloud-ply-terrain', '曲面高程真彩色点云（PLY）', 'pointcloud', 'mesh', 'pointcloud/terrain_rgb.ply', []),
+    ('pointcloud-pcd-helix', '双螺旋扫描点云（PCD）', 'pointcloud', 'mesh', 'pointcloud/helix_scan.pcd', []),
+    ('pointcloud-xyz-peak', '高斯山峰散点云（XYZ）', 'pointcloud', 'mesh', 'pointcloud/gaussian_peak.xyz', []),
+    ('pointcloud-pts-pipe', '管道截面激光扫描点云（PTS）', 'pointcloud', 'mesh', 'pointcloud/pipe_scan.pts', []),
+    ('pointcloud-las-lidar', '城市地形与建筑 LiDAR 点云（LAS）', 'pointcloud', 'mesh', 'pointcloud/urban_lidar.las', []),
     ('tensor-npy-temperature', '板面温度场 [36,64]（NPY · 2 维）', 'tensor', 'tensor', 'tensor/plate_temperature_2d.npy', []),
     ('tensor-npy-wake', '圆柱绕流 [时间,通道,Y,X] 含缺测（NPY · 4 维）', 'tensor', 'tensor', 'tensor/cylinder_wake_4d.npy', []),
     ('tensor-npy-ensemble', '集合预报 [成员,时间,层,Y,X]（NPY · 5 维）', 'tensor', 'tensor', 'tensor/ensemble_forecast_5d.npy', []),
@@ -52,6 +71,21 @@ INDEX = [
     ('chart-dat-residual', '求解器残差收敛（DAT）', 'chart', 'chart', 'chart/residual_history.dat', []),
     ('text-txt-log', '求解器运行日志（TXT）', 'text', 'text', 'text/solver_run.log.txt', []),
     ('text-json-config', '作业配置（JSON）', 'text', 'text', 'text/job_config.json', []),
+    ('image-png-heatmap', '热场等值线示意图（PNG · 含透明通道）', 'image', 'image', 'image/thermal_contour.png', []),
+    ('image-jpg-flow', '圆柱尾迹流场快照（JPG）', 'image', 'image', 'image/wake_snapshot.jpg', []),
+    ('image-jpeg-section', '网格剖面参考图（JPEG）', 'image', 'image', 'image/mesh_section.jpeg', []),
+    ('image-webp-vorticity', '涡量分布伪彩图（WebP）', 'image', 'image', 'image/vorticity_map.webp', []),
+    ('image-gif-wave', '行波演化 5 帧动图（GIF）', 'image', 'image', 'image/wave_anim.gif', []),
+    ('image-bmp-colorbar', '标定色卡位图（BMP）', 'image', 'image', 'image/calibration_card.bmp', []),
+    ('image-svg-airfoil', '翼型升阻力矢量图（SVG）', 'image', 'image', 'image/airfoil_forces.svg', []),
+    ('image-tif-microscopy', '显微 16-bit 多页切片（TIF · 2 页）', 'image', 'image', 'image/microscopy_slices.tif', []),
+    ('image-tiff-thermal', '红外热成像伪彩图（TIFF）', 'image', 'image', 'image/infrared_field.tiff', []),
+    ('video-mp4-wave', '行波演化 16 帧动画（MP4）', 'video', 'video', 'video/wave_field.mp4', []),
+    ('video-webm-vortex', '涡旋演进 16 帧动画（WebM）', 'video', 'video', 'video/vortex_shedding.webm', []),
+    ('video-mov-particles', '粒子轨道 16 帧动画（MOV）', 'video', 'video', 'video/particle_orbit.mov', []),
+    ('video-avi-heat', '热传导扩散 16 帧动画（AVI）', 'video', 'video', 'video/heat_diffusion.avi', []),
+    ('video-mkv-flow', '通道流动 16 帧动画（MKV）', 'video', 'video', 'video/channel_flow.mkv', []),
+    ('video-wmv-pulse', '脉动热源 16 帧动画（WMV）', 'video', 'video', 'video/thermal_pulse.wmv', []),
 ]
 
 
@@ -608,6 +642,474 @@ def text_cases():
     out('text/job_config.json').write_text(json.dumps(config, ensure_ascii=False, indent=2) + '\n')
 
 
+# ---------- 三维模型（含开源 CAD STEP/IGES） ----------
+
+def _write_gltf_mesh(verts: np.ndarray, indices: np.ndarray, path: Path, *, binary: bool):
+    """按 glTF 2.0 规范写出紧凑单文件 .glb 或内嵌 data-URI 的 .gltf。"""
+    v_bytes = np.ascontiguousarray(verts, dtype='<f4').tobytes()
+    i_bytes = np.ascontiguousarray(indices, dtype='<u2').tobytes()
+    pad_v = (4 - len(v_bytes) % 4) % 4
+    pad_i = (4 - len(i_bytes) % 4) % 4
+    buf = v_bytes + b'\x00' * pad_v + i_bytes + b'\x00' * pad_i
+    v_min = verts.min(axis=0).astype(float).tolist()
+    v_max = verts.max(axis=0).astype(float).tolist()
+    doc = {
+        'asset': {'version': '2.0', 'generator': 'ai4e-vis-examples'},
+        'scene': 0,
+        'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0}],
+        'meshes': [{'primitives': [{'attributes': {'POSITION': 0}, 'indices': 1}]}],
+        'accessors': [
+            {'bufferView': 0, 'componentType': 5126, 'count': int(len(verts)), 'type': 'VEC3', 'min': v_min, 'max': v_max},
+            {'bufferView': 1, 'componentType': 5123, 'count': int(len(indices)), 'type': 'SCALAR'},
+        ],
+        'bufferViews': [
+            {'buffer': 0, 'byteOffset': 0, 'byteLength': len(v_bytes), 'target': 34962},
+            {'buffer': 0, 'byteOffset': len(v_bytes) + pad_v, 'byteLength': len(i_bytes), 'target': 34963},
+        ],
+        'buffers': [{'byteLength': len(buf)}],
+    }
+    if not binary:
+        doc['buffers'][0]['uri'] = 'data:application/octet-stream;base64,' + base64.b64encode(buf).decode('ascii')
+        path.write_text(json.dumps(doc, separators=(',', ':')), encoding='utf-8')
+        return
+    json_bytes = json.dumps(doc, separators=(',', ':')).encode('utf-8')
+    json_pad = (4 - len(json_bytes) % 4) % 4
+    json_chunk = json_bytes + b' ' * json_pad
+    total_len = 12 + 8 + len(json_chunk) + 8 + len(buf)
+    header = struct.pack('<III', 0x46546C67, 2, total_len)
+    c0 = struct.pack('<II', len(json_chunk), 0x4E4F534A) + json_chunk
+    c1 = struct.pack('<II', len(buf), 0x004E4942) + buf
+    path.write_bytes(header + c0 + c1)
+
+
+def _polydata_to_tris(poly):
+    """提取三角化 vtkPolyData 的顶点数组与 uint16 索引数组。"""
+    import vtk
+    from vtk.util.numpy_support import vtk_to_numpy
+
+    tri = vtk.vtkTriangleFilter()
+    tri.SetInputData(poly)
+    tri.Update()
+    out_poly = tri.GetOutput()
+    verts = vtk_to_numpy(out_poly.GetPoints().GetData()).astype(np.float32)
+    conn = vtk_to_numpy(out_poly.GetPolys().GetConnectivityArray()).astype(np.uint16)
+    return verts, conn
+
+
+def model3d_cases():
+    """十种三维模型（含开源 CAD STEP/STP/IGES/IGS）小案例。"""
+    import vtk
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere
+    from OCP.IGESControl import IGESControl_Controller, IGESControl_Writer
+    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+
+    # 1. 二进制 STL：阶梯圆筒法兰（约 64 面）
+    cyl = vtk.vtkCylinderSource()
+    cyl.SetResolution(16)
+    cyl.SetRadius(.6)
+    cyl.SetHeight(1.2)
+    cyl.Update()
+    tri = vtk.vtkTriangleFilter()
+    tri.SetInputData(cyl.GetOutput())
+    tri.Update()
+    stl_w = vtk.vtkSTLWriter()
+    stl_w.SetFileTypeToBinary()
+    stl_w.SetFileName(str(out('model3d/mounting_flange.stl')))
+    stl_w.SetInputData(tri.GetOutput())
+    stl_w.Write()
+
+    # 2. OBJ：光滑参数圆环面
+    nu, nv = 12, 8
+    R, r = 1.0, .35
+    obj_lines = ['# AI4E-VIS Torus Model (OBJ)']
+    for i in range(nu):
+        u = 2 * math.pi * i / nu
+        for j in range(nv):
+            v = 2 * math.pi * j / nv
+            x = (R + r * math.cos(v)) * math.cos(u)
+            y = (R + r * math.cos(v)) * math.sin(u)
+            z = r * math.sin(v)
+            obj_lines.append(f'v {x:.4f} {y:.4f} {z:.4f}')
+    for i in range(nu):
+        ni = (i + 1) % nu
+        for j in range(nv):
+            nj = (j + 1) % nv
+            a, b = i * nv + j + 1, ni * nv + j + 1
+            c, d = ni * nv + nj + 1, i * nv + nj + 1
+            obj_lines.append(f'f {a} {b} {c}')
+            obj_lines.append(f'f {a} {c} {d}')
+    out('model3d/torus_ring.obj').write_text('\n'.join(obj_lines) + '\n', encoding='utf-8')
+
+    # 3. PLY：带顶点 RGB 真彩色的多面体网格
+    sph = vtk.vtkSphereSource()
+    sph.SetThetaResolution(14)
+    sph.SetPhiResolution(10)
+    sph.SetRadius(.8)
+    sph.Update()
+    surf = _bare(sph.GetOutput())
+    pts = np.array([surf.GetPoint(i) for i in range(surf.GetNumberOfPoints())])
+    rgb = np.stack([
+        np.clip((pts[:, 0] + .8) / 1.6 * 255, 0, 255),
+        np.clip((pts[:, 1] + .8) / 1.6 * 255, 0, 255),
+        np.clip((pts[:, 2] + .8) / 1.6 * 255, 0, 255),
+    ], axis=-1).astype(np.uint8)
+    surf.GetPointData().AddArray(_array('RGB', rgb, 3))
+    ply_w = vtk.vtkPLYWriter()
+    ply_w.SetFileTypeToBinary()
+    ply_w.SetArrayName('RGB')
+    ply_w.SetFileName(str(out('model3d/colored_polyhedron.ply')))
+    ply_w.SetInputData(surf)
+    ply_w.Write()
+
+    # 4. GLB：流线型锥体返回舱
+    cone = vtk.vtkConeSource()
+    cone.SetResolution(20)
+    cone.SetRadius(.7)
+    cone.SetHeight(1.4)
+    cone.Update()
+    verts, conn = _polydata_to_tris(cone.GetOutput())
+    _write_gltf_mesh(verts, conn, out('model3d/aerospace_capsule.glb'), binary=True)
+
+    # 5. glTF：内嵌 buffer 阶梯支架
+    box1 = vtk.vtkCubeSource()
+    box1.SetBounds(-1.0, 1.0, -.5, .5, 0.0, .35)
+    box1.Update()
+    box2 = vtk.vtkCubeSource()
+    box2.SetBounds(-.4, .4, -.35, .35, .35, 1.05)
+    box2.Update()
+    app = vtk.vtkAppendPolyData()
+    app.AddInputData(box1.GetOutput())
+    app.AddInputData(box2.GetOutput())
+    app.Update()
+    verts, conn = _polydata_to_tris(app.GetOutput())
+    _write_gltf_mesh(verts, conn, out('model3d/stepped_bracket.gltf'), binary=False)
+
+    # 6. OFF：测地壳体多面体
+    geo = vtk.vtkPlatonicSolidSource()
+    geo.SetSolidTypeToIcosahedron()
+    geo.Update()
+    sub = vtk.vtkLinearSubdivisionFilter()
+    sub.SetInputData(geo.GetOutput())
+    sub.SetNumberOfSubdivisions(1)
+    sub.Update()
+    gverts, gconn = _polydata_to_tris(sub.GetOutput())
+    gverts = gverts / np.linalg.norm(gverts, axis=1, keepdims=True)
+    off_lines = ['OFF', f'{len(gverts)} {len(gconn) // 3} 0']
+    off_lines += [f'{v[0]:.4f} {v[1]:.4f} {v[2]:.4f}' for v in gverts]
+    for k in range(0, len(gconn), 3):
+        off_lines.append(f'3 {gconn[k]} {gconn[k + 1]} {gconn[k + 2]}')
+    out('model3d/geodesic_shell.off').write_text('\n'.join(off_lines) + '\n', encoding='utf-8')
+
+    # 7 & 8. 开源 CAD STEP / STP（OpenCASCADE 写出标准 ISO-10303-21）
+    def write_step(shape, rel_path):
+        w = STEPControl_Writer()
+        w.Transfer(shape, STEPControl_AsIs)
+        w.Write(str(out(rel_path)))
+
+    write_step(BRepPrimAPI_MakeCone(0.85, 0.35, 1.4).Shape(), 'model3d/cad_frustum.step')
+    write_step(BRepPrimAPI_MakeCylinder(0.6, 1.6).Shape(), 'model3d/cad_sleeve.stp')
+
+    # 9 & 10. 开源 CAD IGES / IGS
+    IGESControl_Controller.Init_s()
+
+    def write_iges(shape, rel_path):
+        w = IGESControl_Writer()
+        w.AddShape(shape)
+        w.ComputeModel()
+        w.Write(str(out(rel_path)))
+
+    write_iges(BRepPrimAPI_MakeCone(0.8, 0.3, 1.5).Shape(), 'model3d/cad_nozzle.iges')
+    write_iges(BRepPrimAPI_MakeSphere(0.75).Shape(), 'model3d/cad_sphere.igs')
+
+
+# ---------- 点云 ----------
+
+def pointcloud_cases():
+    """五种点云后缀（PLY/PCD/XYZ/PTS/LAS）≤10KB 小案例，全部带真彩或物理属性。"""
+    # 1. 纯顶点二进制 PLY：曲面高程真彩色点云（0 面片）
+    gx, gy = np.meshgrid(np.linspace(-1.2, 1.2, 15), np.linspace(-1.2, 1.2, 12))
+    px, py = gx.ravel().astype(np.float32), gy.ravel().astype(np.float32)
+    pz = (0.45 * np.sin(2.0 * px) * np.cos(1.8 * py) + 0.25 * np.exp(-(px ** 2 + py ** 2))).astype(np.float32)
+    norm_z = (pz - pz.min()) / max(float(pz.max() - pz.min()), 1e-6)
+    pr = np.clip(norm_z * 255, 0, 255).astype(np.uint8)
+    pg = np.clip((1.0 - np.abs(norm_z - 0.5) * 2) * 235, 0, 255).astype(np.uint8)
+    pb = np.clip((1.0 - norm_z) * 255, 0, 255).astype(np.uint8)
+    ply_head = (
+        'ply\nformat binary_little_endian 1.0\n'
+        f'element vertex {len(px)}\n'
+        'property float x\nproperty float y\nproperty float z\n'
+        'property uchar red\nproperty uchar green\nproperty uchar blue\n'
+        'property float elevation\nend_header\n'
+    ).encode('ascii')
+    ply_body = bytearray()
+    for i in range(len(px)):
+        ply_body.extend(struct.pack('<fffBBBf', float(px[i]), float(py[i]), float(pz[i]), int(pr[i]), int(pg[i]), int(pb[i]), float(pz[i])))
+    out('pointcloud/terrain_rgb.ply').write_bytes(ply_head + bytes(ply_body))
+
+    # 2. 二进制 PCD：双螺旋扫描点云（带强度与打包 RGB）
+    n_pcd = 200
+    t = np.linspace(0, 4 * math.pi, n_pcd, dtype=np.float32)
+    arm = (np.arange(n_pcd) % 2) * math.pi
+    hx = (0.75 * np.cos(t + arm)).astype(np.float32)
+    hy = (0.75 * np.sin(t + arm)).astype(np.float32)
+    hz = np.linspace(-1.0, 1.0, n_pcd, dtype=np.float32)
+    intensity = (0.5 + 0.5 * np.sin(t * 1.5)).astype(np.float32)
+    hr = np.clip(((hz + 1.0) / 2.0) * 255, 0, 255).astype(np.uint32)
+    hg = np.clip((1.0 - np.abs(hz)) * 220 + 30, 0, 255).astype(np.uint32)
+    hb = np.clip((1.0 - (hz + 1.0) / 2.0) * 255, 0, 255).astype(np.uint32)
+    rgb_packed = ((hr << 16) | (hg << 8) | hb).astype(np.uint32)
+    pcd_head = (
+        '# .PCD v0.7 - Point Cloud Data file format\n'
+        'VERSION 0.7\nFIELDS x y z intensity rgb\nSIZE 4 4 4 4 4\n'
+        'TYPE F F F F U\nCOUNT 1 1 1 1 1\n'
+        f'WIDTH {n_pcd}\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\n'
+        f'POINTS {n_pcd}\nDATA binary\n'
+    ).encode('ascii')
+    pcd_body = bytearray()
+    for i in range(n_pcd):
+        pcd_body.extend(struct.pack('<ffffI', float(hx[i]), float(hy[i]), float(hz[i]), float(intensity[i]), int(rgb_packed[i])))
+    out('pointcloud/helix_scan.pcd').write_bytes(pcd_head + bytes(pcd_body))
+
+    # 3. 文本 XYZ：高斯山峰散点云（带表头与 intensity）
+    xx, yy = np.meshgrid(np.linspace(-1.5, 1.5, 13), np.linspace(-1.5, 1.5, 13))
+    xx, yy = xx.ravel(), yy.ravel()
+    zz = np.exp(-0.7 * (xx ** 2 + yy ** 2)) + 0.45 * np.exp(-1.5 * ((xx - 0.8) ** 2 + (yy + 0.6) ** 2))
+    xyz_lines = ['# AI4E-VIS Gaussian Peak Point Cloud', 'x y z intensity']
+    for x0, y0, z0 in zip(xx, yy, zz):
+        xyz_lines.append(f'{x0:.3f} {y0:.3f} {z0:.3f} {z0 * 100:.1f}')
+    out('pointcloud/gaussian_peak.xyz').write_text('\n'.join(xyz_lines) + '\n', encoding='utf-8')
+
+    # 4. 激光扫描仪 PTS：管道截面扫描点云（首行点数 + x y z intensity r g b）
+    nt, nz = 20, 8
+    pts_lines = [str(nt * nz)]
+    for iz in range(nz):
+        z0 = -0.8 + iz * 0.22
+        for it in range(nt):
+            ang = 2 * math.pi * it / nt
+            rad = 0.65 + 0.04 * math.sin(3 * ang + iz * 0.5)
+            inten = int(80 + 160 * (iz / max(nz - 1, 1)))
+            r_c = int(40 + 200 * (iz / max(nz - 1, 1)))
+            g_c = int(170 - 70 * abs(math.cos(ang)))
+            b_c = int(240 - 180 * (iz / max(nz - 1, 1)))
+            pts_lines.append(f'{rad * math.cos(ang):.3f} {rad * math.sin(ang):.3f} {z0:.3f} {inten} {r_c} {g_c} {b_c}')
+    out('pointcloud/pipe_scan.pts').write_text('\n'.join(pts_lines) + '\n', encoding='utf-8')
+
+    # 5. ASPRS LAS 1.2（点格式 2，含强度、分类与 RGB，220 点约 5.9 KB，居中于原点便于首帧居中显示）
+    pts_las = []
+    # 地面点（分类=2）+ 建筑屋顶（分类=6）+ 植被点（分类=4）
+    for ix in range(12):
+        for iy in range(12):
+            lx, ly = ix * 0.5 - 2.75, iy * 0.5 - 2.75
+            in_bldg = -1.25 <= lx <= 0.75 and -1.25 <= ly <= 0.75
+            if in_bldg:
+                lz, cls, inten, cr, cg, cb = 1.6, 6, 42000, 235, 125, 85
+            else:
+                lz = -0.4 + 0.15 * math.sin((lx + 2.75) * 0.7) * np.cos((ly + 2.75) * 0.7)
+                cls, inten, cr, cg, cb = 2, 18000, 110, 145, 175
+            pts_las.append((lx, ly, lz, inten, cls, cr, cg, cb))
+    for k in range(76):
+        ang = k * 0.45
+        rad = 0.2 + 0.65 * (k / 76)
+        lx, ly = 1.75 + rad * math.cos(ang), -1.45 + rad * math.sin(ang)
+        lz = -0.2 + 1.8 * (1.0 - rad / 0.9)
+        pts_las.append((lx, ly, lz, 31000, 4, 65, 210, 95))
+
+    coords = np.array([(p[0], p[1], p[2]) for p in pts_las], dtype=np.float64)
+    scale = 0.001
+    n_las = len(pts_las)
+    header = bytearray(227)
+    header[0:4] = b'LASF'
+    struct.pack_into('<BB', header, 24, 1, 2)  # LAS 1.2
+    header[26:58] = b'AI4E-VIS Example'.ljust(32, b'\x00')
+    header[58:90] = b'make-examples.py'.ljust(32, b'\x00')
+    struct.pack_into('<H', header, 94, 227)  # Header Size
+    struct.pack_into('<I', header, 96, 227)  # Offset to point data
+    struct.pack_into('<B', header, 104, 2)   # Point Data Format 2 (XYZ + Intensity + Classification + RGB)
+    struct.pack_into('<H', header, 105, 26)  # Record length
+    struct.pack_into('<I', header, 107, n_las)
+    struct.pack_into('<I', header, 111, n_las)
+    struct.pack_into('<ddd', header, 131, scale, scale, scale)
+    struct.pack_into('<ddd', header, 155, 0.0, 0.0, 0.0)
+    struct.pack_into('<dddddd', header, 179,
+                     float(coords[:, 0].max()), float(coords[:, 0].min()),
+                     float(coords[:, 1].max()), float(coords[:, 1].min()),
+                     float(coords[:, 2].max()), float(coords[:, 2].min()))
+    body = bytearray()
+    for lx, ly, lz, inten, cls, cr, cg, cb in pts_las:
+        body.extend(struct.pack(
+            '<iiiHBBbBH3H',
+            int(round(lx / scale)), int(round(ly / scale)), int(round(lz / scale)),
+            int(inten), 0x11, int(cls), 0, 0, 1,
+            int(cr) << 8, int(cg) << 8, int(cb) << 8,
+        ))
+    out('pointcloud/urban_lidar.las').write_bytes(bytes(header) + bytes(body))
+
+
+# ---------- 图片 ----------
+
+def _colormap_rgb(values: np.ndarray) -> np.ndarray:
+    """将 [0,1] 标量场映射为高对比蓝-青-黄-红伪彩 RGB (uint8)。"""
+    v = np.clip(values, 0.0, 1.0)
+    r = np.clip(1.5 - np.abs(4 * v - 3), 0, 1)
+    g = np.clip(1.5 - np.abs(4 * v - 2), 0, 1)
+    b = np.clip(1.5 - np.abs(4 * v - 1), 0, 1)
+    return (np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)
+
+
+def image_cases():
+    """九种图片后缀（PNG/JPG/JPEG/WebP/GIF/BMP/SVG/TIF/TIFF）≤10KB 小案例。"""
+    from PIL import Image, ImageDraw
+
+    # 1. PNG：含透明通道的热场等值线图 (128×96)
+    xx, yy = grid(96, 128)
+    field = np.exp(-((xx + .35) ** 2 + (yy - .1) ** 2) / .22) + .7 * np.exp(-((xx - .45) ** 2 + (yy + .25) ** 2) / .18)
+    norm = field / field.max()
+    rgb = _colormap_rgb(norm)
+    alpha = np.where(norm > .12, 255, 0).astype(np.uint8)
+    contour = np.abs((norm * 8) - np.round(norm * 8)) < .06
+    rgb[contour & (alpha > 0)] = [255, 255, 255]
+    Image.fromarray(np.dstack([rgb, alpha]), mode='RGBA').save(out('image/thermal_contour.png'), optimize=True)
+
+    # 2. JPG：圆柱尾迹流场快照 (160×100)
+    xx, yy = grid(100, 160)
+    wake = .5 + .45 * np.sin(5.0 * xx) * np.exp(-yy ** 2 / .28) * np.clip((xx + .6) / 1.0, 0, 1)
+    cyl_mask = ((xx + .55) ** 2 + yy ** 2) < .05
+    wake_rgb = _colormap_rgb(wake)
+    wake_rgb[cyl_mask] = [30, 36, 48]
+    Image.fromarray(wake_rgb, mode='RGB').save(out('image/wake_snapshot.jpg'), format='JPEG', quality=76, optimize=True)
+
+    # 3. JPEG：网格剖面参考图 (160×100)
+    img_sec = Image.new('RGB', (160, 100), (22, 31, 46))
+    draw = ImageDraw.Draw(img_sec)
+    for gx_i in range(8, 160, 16):
+        draw.line([(gx_i, 8), (gx_i, 92)], fill=(58, 92, 138), width=1)
+    for gy_i in range(10, 100, 15):
+        draw.line([(8, gy_i), (152, gy_i)], fill=(58, 92, 138), width=1)
+    draw.ellipse([54, 24, 106, 76], fill=(235, 118, 62), outline=(255, 224, 130), width=2)
+    img_sec.save(out('image/mesh_section.jpeg'), format='JPEG', quality=76, optimize=True)
+
+    # 4. WebP：涡量分布伪彩图 (160×100 RGBA)
+    vort = .5 + .5 * np.sin(4.2 * xx - .8) * np.cos(3.0 * yy) * np.exp(-.4 * (xx ** 2 + yy ** 2))
+    Image.fromarray(_colormap_rgb(vort), mode='RGB').save(out('image/vorticity_map.webp'), format='WEBP', quality=75)
+
+    # 5. GIF：5 帧波动演化动图 (72×48, 16 色)
+    gx, gy = grid(48, 72)
+    gif_frames = []
+    for step in range(5):
+        w = .5 + .48 * np.sin(4.5 * gx - step * (2 * math.pi / 5)) * np.exp(-gy ** 2 / .35)
+        gif_frames.append(Image.fromarray(_colormap_rgb(w), mode='RGB').quantize(colors=16))
+    gif_frames[0].save(out('image/wave_anim.gif'), save_all=True, append_images=gif_frames[1:], duration=150, loop=0, optimize=True)
+
+    # 6. BMP：标定色卡位图 (64×40 RGB，7734 字节 < 10KB)
+    bx, by = grid(40, 64)
+    bar = np.repeat(np.linspace(0, 1, 64)[None, :], 40, axis=0)
+    bmp_rgb = _colormap_rgb(bar)
+    bmp_rgb[:6, :] = [245, 245, 245]
+    bmp_rgb[-6:, :] = [24, 28, 36]
+    Image.fromarray(bmp_rgb, mode='RGB').save(out('image/calibration_card.bmp'), format='BMP')
+
+    # 7. SVG：翼型受力矢量示意图
+    svg = '''<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+  <rect width="320" height="180" fill="#0f172a"/>
+  <g stroke="#1e293b" stroke-width="1">
+    <line x1="0" y1="45" x2="320" y2="45"/><line x1="0" y1="90" x2="320" y2="90"/><line x1="0" y1="135" x2="320" y2="135"/>
+    <line x1="80" y1="0" x2="80" y2="180"/><line x1="160" y1="0" x2="160" y2="180"/><line x1="240" y1="0" x2="240" y2="180"/>
+  </g>
+  <path d="M 70 100 C 95 62, 175 68, 250 96 C 185 112, 108 118, 70 100 Z" fill="#38bdf8" fill-opacity="0.35" stroke="#38bdf8" stroke-width="2.5"/>
+  <line x1="145" y1="92" x2="145" y2="28" stroke="#22c55e" stroke-width="3"/>
+  <polygon points="145,20 139,32 151,32" fill="#22c55e"/>
+  <text x="154" y="34" fill="#86efac" font-family="sans-serif" font-size="13">Lift (CL)</text>
+  <line x1="145" y1="92" x2="225" y2="92" stroke="#f97316" stroke-width="3"/>
+  <polygon points="233,92 221,86 221,98" fill="#f97316"/>
+  <text x="206" y="114" fill="#fdba74" font-family="sans-serif" font-size="13">Drag (CD)</text>
+  <text x="16" y="24" fill="#e2e8f0" font-family="sans-serif" font-size="13">NACA 2412 Airfoil Forces</text>
+</svg>
+'''
+    out('image/airfoil_forces.svg').write_text(svg, encoding='utf-8')
+
+    # 8. TIF：2 页 16-bit 灰度科研显微切片（验证多页切帧 + 16-bit 拉伸）
+    mx, my = grid(48, 48)
+    p0 = (1200 + 28000 * np.exp(-((mx + .25) ** 2 + (my + .15) ** 2) / .14) + 18000 * np.exp(-((mx - .4) ** 2 + (my - .3) ** 2) / .08)).astype(np.uint16)
+    p1 = (1500 + 26000 * np.exp(-((mx - .2) ** 2 + (my + .3) ** 2) / .16) + 22000 * np.exp(-((mx + .35) ** 2 + (my - .25) ** 2) / .10)).astype(np.uint16)
+    t0, t1 = Image.fromarray(p0), Image.fromarray(p1)
+    t0.save(out('image/microscopy_slices.tif'), save_all=True, append_images=[t1], compression='tiff_deflate')
+
+    # 9. TIFF：红外热成像伪彩图 (96×64 RGB Deflate)
+    tx, ty = grid(64, 96)
+    ir = np.exp(-((tx - .1) ** 2 / .35 + (ty + .05) ** 2 / .2))
+    Image.fromarray(_colormap_rgb(ir), mode='RGB').save(out('image/infrared_field.tiff'), format='TIFF', compression='tiff_deflate')
+
+
+# ---------- 视频（6 种主流现代 + 传统封装，均 ≤ 10KB 且可真实播放） ----------
+
+def _encode_video_frames(frames: list[np.ndarray], target: Path, codec_args: list[str], fps: int = 8):
+    """使用随包 imageio-ffmpeg 将 RGB 帧序列编码为紧凑可播视频文件。"""
+    import imageio_ffmpeg
+
+    exe = imageio_ffmpeg.get_ffmpeg_exe()
+    h, w, _ = frames[0].shape
+    raw = b''.join(np.ascontiguousarray(f, dtype=np.uint8).tobytes() for f in frames)
+    cmd = [
+        exe, '-y', '-hide_banner', '-loglevel', 'error',
+        '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps),
+        '-i', 'pipe:0',
+        *codec_args,
+        str(target),
+    ]
+    proc = subprocess.run(cmd, input=raw, capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f'编码示例视频 {target.name} 失败：{proc.stderr.decode("utf-8", errors="replace")}')
+
+
+def video_cases():
+    """六种视频后缀（MP4/WebM/MOV/AVI/MKV/WMV）真实多帧 ≤10KB 小案例。"""
+    w, h, n_frames = 128, 96, 16
+    vx, vy = grid(h, w)
+
+    def make_frames(kind: str) -> list[np.ndarray]:
+        seq = []
+        for i in range(n_frames):
+            phase = 2 * math.pi * i / n_frames
+            if kind == 'wave':
+                val = .5 + .45 * np.sin(3.5 * vx - phase) * np.exp(-vy ** 2 / .5)
+            elif kind == 'vortex':
+                ang = np.arctan2(vy, vx)
+                rad = np.hypot(vx, vy)
+                val = .5 + .45 * np.sin(2 * ang - 3.5 * rad + phase) * np.exp(-rad ** 2 / .9)
+            elif kind == 'orbit':
+                cx, cy = .55 * math.cos(phase), .45 * math.sin(phase)
+                val = np.exp(-((vx - cx) ** 2 + (vy - cy) ** 2) / .08) + .35 * np.exp(-((vx + cx) ** 2 + (vy + cy) ** 2) / .12)
+            elif kind == 'heat':
+                sigma = .08 + .45 * (i / max(n_frames - 1, 1))
+                val = np.exp(-(vx ** 2 + vy ** 2) / sigma)
+            elif kind == 'channel':
+                val = .5 + .4 * np.sin(4.0 * vx - phase) * (1.0 - .6 * vy ** 2)
+            else:
+                val = (.4 + .5 * math.sin(phase) ** 2) * np.exp(-(vx ** 2 + vy ** 2) / .3)
+            seq.append(_colormap_rgb(val))
+        return seq
+
+    _encode_video_frames(make_frames('wave'), out('video/wave_field.mp4'), [
+        '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '31', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    ])
+    _encode_video_frames(make_frames('vortex'), out('video/vortex_shedding.webm'), [
+        '-c:v', 'libvpx', '-b:v', '24k', '-pix_fmt', 'yuv420p',
+    ])
+    _encode_video_frames(make_frames('orbit'), out('video/particle_orbit.mov'), [
+        '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '31', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    ])
+    _encode_video_frames(make_frames('heat'), out('video/heat_diffusion.avi'), [
+        '-c:v', 'mpeg4', '-q:v', '14', '-pix_fmt', 'yuv420p',
+    ])
+    _encode_video_frames(make_frames('channel'), out('video/channel_flow.mkv'), [
+        '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '31', '-pix_fmt', 'yuv420p',
+    ])
+    _encode_video_frames(make_frames('pulse'), out('video/thermal_pulse.wmv'), [
+        '-c:v', 'wmv2', '-q:v', '14', '-pix_fmt', 'yuv420p',
+    ])
+
+
 def write_index():
     """写案例清单并校验每个案例（含附属文件）不超过 10KB。"""
     items = []
@@ -625,7 +1127,26 @@ def write_index():
     (CASES / 'index.json').write_text(json.dumps(items, ensure_ascii=False, indent=1) + '\n')
 
 
+GENERATORS = {
+    'mesh': mesh_cases,
+    'transient': transient_cases,
+    'model3d': model3d_cases,
+    'pointcloud': pointcloud_cases,
+    'tensor': tensor_cases,
+    'torch': torch_cases,
+    'table': table_cases,
+    'chart': chart_cases,
+    'text': text_cases,
+    'image': image_cases,
+    'video': video_cases,
+}
+
+
 if __name__ == '__main__':
-    for make in (mesh_cases, transient_cases, tensor_cases, torch_cases, table_cases, chart_cases, text_cases):
-        make()
+    parser = argparse.ArgumentParser(description='生成 VIS 内置 ≤10KB 小案例')
+    parser.add_argument('--groups', default='', help='仅生成指定分组（逗号分隔），留空则生成全部分组')
+    args = parser.parse_args()
+    selected = [g.strip() for g in args.groups.split(',') if g.strip()] or list(GENERATORS)
+    for group in selected:
+        GENERATORS[group]()
     write_index()

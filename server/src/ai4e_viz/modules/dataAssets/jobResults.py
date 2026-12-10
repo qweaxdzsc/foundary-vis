@@ -14,7 +14,7 @@ from .formats import ALL_MESH_SUFFIXES, UPLOAD_ALL_SUFFIXES, format_fields
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 VERSION_DIR = re.compile(r'(?P<version>.+)-r(?P<revision>[0-9A-Za-z]+)')
 PUBLIC_FIELDS = ('artifact_id', 'project_id', 'task_id', 'version_id', 'job_id', 'submitted_at', 'status', 'name', 'relative_path')
-_COMPOSITE_ORDER = {'.pvd': 0, '.vtm': 1, '.pvtu': 2, '.pvtp': 2, '.pvti': 2, '.pvtr': 2, '.pvts': 2}
+_COMPOSITE_ORDER = {'.pvd': 0, '.vtm': 1, '.pvtu': 2, '.pvtp': 2, '.pvti': 2, '.pvtr': 2, '.pvts': 2, '.gltf': 3}
 _cache, _cache_lock = {}, threading.Lock()
 
 

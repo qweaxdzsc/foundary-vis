@@ -1,13 +1,15 @@
-/** 数据视图：服务器上的 CSV/TXT/NPY/NPZ/PT 以表格、文本或折线查看。只读，按页取数，不进入三维场景。 */
+/** 数据与媒体视图：CSV/TXT/NPY/NPZ/PT 与图片/视频分别在表格、文本、折线、张量、图片或视频视口查看。只读，不进入三维场景。 */
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Boxes,ChartLine,ChevronLeft,ChevronRight,FileText,Table2} from 'lucide-react';
+import {Boxes,ChartLine,ChevronLeft,ChevronRight,FileText,Film,Image as ImageIcon,Table2} from 'lucide-react';
 import type {VisClient} from '../api/client';
 import type {DataPreview} from '../api/types';
 import {ChartView,formatNumber} from './ChartView';
+import {ImageView} from './ImageView';
 import {TensorView} from './TensorView';
+import {VideoView} from './VideoView';
 import FORMATS from '../../../server/src/ai4e_viz/resources/formats.json';
 
-export type DataMode='table'|'text'|'chart'|'tensor';
+export type DataMode='table'|'text'|'chart'|'tensor'|'image'|'video';
 /** 打开的数据文件：授权根身份 + 根内路径；名字只用于显示。 */
 export interface DataSource {key:string;name:string;file_name?:string;root_id:string;path:string;mode:DataMode;result?:{node:string;kind:'probe'|'plot_over_line'}}
 /** 左侧资产：导入即登记，与窗口无关；只有点垃圾桶才移除。 */
@@ -32,18 +34,24 @@ export function modesFor(path:string):DataMode[]{const suffix=suffixOf(path);ret
 export function formatLabel(path:string){const suffix=suffixOf(path);return CONFIG.find(item=>item.suffixes.includes(suffix))?.label||(suffix?`${suffix} 文件`:'未知格式');}
 /** 资产能否放进某个数据窗口；探针/线段结果只进表格。 */
 export function assetFits(asset:DataAsset,mode:DataMode){return asset.result?mode==='table':fitsMode(asset.file_name||asset.path,mode);}
-/** 每种数据视图同时显示的资产上限：折线可叠加 4 条，其它一次一个。 */
-export const MODE_MAX:Record<DataMode,number>={chart:4,table:1,text:1,tensor:1};
-export const MODE_LABEL:Record<DataMode,string>={chart:'折线图',table:'表格',text:'文本',tensor:'张量'};
+/** 每种数据/媒体视图同时显示的资产上限：折线可叠加 4 条，其它一次一个。 */
+export const MODE_MAX:Record<DataMode,number>={chart:4,table:1,text:1,tensor:1,image:1,video:1};
+export const MODE_LABEL:Record<DataMode,string>={chart:'折线图',table:'表格',text:'文本',tensor:'张量',image:'图片',video:'视频'};
 /** 按配置的默认视图打开；未配置的后缀退回表格。 */
 export function defaultDataMode(path:string):DataMode{return DEFAULT_VIEW.get(suffixOf(path))||'table';}
 const PAGE=200,CHART_ROWS=5000;
 /** 0→A，25→Z，26→AA，与电子表格列号一致。 */
 export function columnLetter(index:number){let text='',n=index+1;while(n>0){const r=(n-1)%26;text=String.fromCharCode(65+r)+text;n=Math.floor((n-1)/26);}return text;}
 const show=(value:unknown)=>value===null||value===undefined?'—':typeof value==='number'?formatNumber(value):String(value);
-const MODES:{value:DataMode;label:string;icon:typeof Table2}[]=[{value:'tensor',label:'张量',icon:Boxes},{value:'table',label:'表格',icon:Table2},{value:'text',label:'文本',icon:FileText},{value:'chart',label:'折线',icon:ChartLine}];
+const MODES:{value:DataMode;label:string;icon:typeof Table2}[]=[{value:'tensor',label:'张量',icon:Boxes},{value:'table',label:'表格',icon:Table2},{value:'text',label:'文本',icon:FileText},{value:'chart',label:'折线',icon:ChartLine},{value:'image',label:'图片',icon:ImageIcon},{value:'video',label:'视频',icon:Film}];
 
 export function DataView({client,source,onMode,onLoadingChange}:{client:VisClient;source:DataSource;onMode:(mode:DataMode)=>void;onLoadingChange?:(loading:boolean)=>void}){
+ if(source.mode==='image')return <ImageView client={client} source={source} onLoadingChange={onLoadingChange}/>;
+ if(source.mode==='video')return <VideoView client={client} source={source} onLoadingChange={onLoadingChange}/>;
+ return <TabularDataView client={client} source={source} onMode={onMode} onLoadingChange={onLoadingChange}/>;
+}
+
+function TabularDataView({client,source,onMode,onLoadingChange}:{client:VisClient;source:DataSource;onMode:(mode:DataMode)=>void;onLoadingChange?:(loading:boolean)=>void}){
  const [member,setMember]=useState(''),[offset,setOffset]=useState(0),[page,setPage]=useState<DataPreview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(()=>source.mode!=='tensor'),[chartLoading,setChartLoading]=useState(()=>source.mode==='chart'),[tensorLoading,setTensorLoading]=useState(()=>source.mode==='tensor');
  const [cell,setCell]=useState<[number,number]|null>(null),[chartPage,setChartPage]=useState<DataPreview|null>(null),[xChoice,setXColumn]=useState<number|null>(null),[yColumns,setYColumns]=useState<number[]|null>(null);
  const mode=source.mode;

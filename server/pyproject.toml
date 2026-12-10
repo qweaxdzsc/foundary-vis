@@ -12,6 +12,7 @@ dependencies = ["numpy>=2.0", "vtk>=9.4", "trame>=3.5,<4", "trame-vtk>=2.8", "fa
 [project.optional-dependencies]
 workbench = []
 tensors = ["torch>=2.0", "zarr>=3.1,<4"]
+cad = ["cadquery-ocp==8.0.1.1.0", "cadquery-ocp-proxy==8.0.1.1.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ai4e_viz"]

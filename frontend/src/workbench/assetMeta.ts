@@ -59,7 +59,7 @@ function splitJobDisplayName(rawName:string):{versionId?:string;jobId?:string;sh
 export function shortDataType(asset:DataAsset):string{
  if(asset.result)return '结果';
  const mode=defaultDataMode(asset.file_name||asset.path);
- return {tensor:'张量',table:'表格',chart:'折线',text:'文本'}[mode];
+ return {tensor:'张量',table:'表格',chart:'折线',text:'文本',image:'图片',video:'视频'}[mode];
 }
 
 /** 提取数据资产的简短名称与完整来源元数据。 */
@@ -101,12 +101,15 @@ export function parseSourceMeta(source:Data):AssetProvenance{
  const {nodeName,attempt}=parseComputePath(relativePath);
  const assetId=String(source?.ref?.asset_id||'');
  const sourceKind=origin.kind==='job'||versionId||jobId?'作业结果':origin.kind==='upload'||assetId.startsWith('mesh-')?'本地上传':assetId.startsWith('file-')?'服务器 / 案例':'工作区来源';
+ const suffix=suffixOf(fileName||relativePath||'')||(origin.format?origin.format.toLowerCase():'');
+ const fullType=suffix?formatLabel(`file${suffix}`):'三维网格';
+ const shortType=fullType==='点云'?'点云':fullType==='三维模型'?'模型':'三维';
  return {
   displayName,
   fileName,
-  suffix:suffixOf(fileName||relativePath||''),
-  shortType:'三维',
-  fullType:'三维网格',
+  suffix,
+  shortType,
+  fullType,
   versionId,
   jobId,
   nodeName,

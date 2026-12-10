@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+  <rect width="320" height="180" fill="#0f172a"/>
+  <g stroke="#1e293b" stroke-width="1">
+    <line x1="0" y1="45" x2="320" y2="45"/><line x1="0" y1="90" x2="320" y2="90"/><line x1="0" y1="135" x2="320" y2="135"/>
+    <line x1="80" y1="0" x2="80" y2="180"/><line x1="160" y1="0" x2="160" y2="180"/><line x1="240" y1="0" x2="240" y2="180"/>
+  </g>
+  <path d="M 70 100 C 95 62, 175 68, 250 96 C 185 112, 108 118, 70 100 Z" fill="#38bdf8" fill-opacity="0.35" stroke="#38bdf8" stroke-width="2.5"/>
+  <line x1="145" y1="92" x2="145" y2="28" stroke="#22c55e" stroke-width="3"/>
+  <polygon points="145,20 139,32 151,32" fill="#22c55e"/>
+  <text x="154" y="34" fill="#86efac" font-family="sans-serif" font-size="13">Lift (CL)</text>
+  <line x1="145" y1="92" x2="225" y2="92" stroke="#f97316" stroke-width="3"/>
+  <polygon points="233,92 221,86 221,98" fill="#f97316"/>
+  <text x="206" y="114" fill="#fdba74" font-family="sans-serif" font-size="13">Drag (CD)</text>
+  <text x="16" y="24" fill="#e2e8f0" font-family="sans-serif" font-size="13">NACA 2412 Airfoil Forces</text>
+</svg>

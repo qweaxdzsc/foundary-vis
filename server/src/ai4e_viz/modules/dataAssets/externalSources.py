@@ -1,10 +1,12 @@
 """外部来源是只读绑定，实际位置只存在运行上下文，不进入保存配置。"""
 from pathlib import Path
 import hashlib
+import json
+from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 from ai4e_viz.infrastructure.storage.atomic import contained
 
-COMPOSITE_SUFFIXES = ('.pvd', '.vtm', '.pvtu', '.pvti', '.pvtp', '.pvtr', '.pvts')
+COMPOSITE_SUFFIXES = ('.pvd', '.vtm', '.pvtu', '.pvti', '.pvtp', '.pvtr', '.pvts', '.gltf')
 # PVD 超过该依赖数时采用轻量 stat 指纹（大小与修改时间）并按当前帧按需核验，避免百帧 OSS 全量哈希卡顿。
 LIGHTWEIGHT_PVD_DEPENDENCY_THRESHOLD = 8
 
@@ -97,8 +99,46 @@ def resolve_external(source: dict, bindings: list[dict], *, verify_all_dependenc
     return {**binding, 'path': path}
 
 
+def _gltf_external_uris(path: Path) -> list[str]:
+    """提取 glTF JSON 中引用的本地外部 buffer 与纹理 URI（忽略 data: 与网络地址）。"""
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(doc, dict):
+        return []
+    refs: list[str] = []
+    for section in ('buffers', 'images'):
+        items = doc.get(section)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            uri = item.get('uri')
+            if not isinstance(uri, str):
+                continue
+            cleaned = uri.strip()
+            if not cleaned or cleaned.startswith(('data:', 'http://', 'https://')):
+                continue
+            refs.append(unquote(cleaned))
+    return refs
+
+
+def _composite_members(current: Path) -> list[str]:
+    """提取复合 VTK XML 或 glTF JSON 声明的外部相对路径列表。"""
+    suffix = current.suffix.lower()
+    if suffix == '.gltf':
+        return _gltf_external_uris(current)
+    try:
+        tree = ET.parse(current)
+    except (ET.ParseError, OSError):
+        return []
+    return [m for node in tree.iter() if (m := (node.attrib.get('file') or node.attrib.get('Source')))]
+
+
 def inspect_composite_references(path: Path) -> tuple[list[Path], list[str]]:
-    """轻量递归解析复合 VTK XML 的引用路径，不计算文件内容哈希，分别返回存在成员与缺失成员。"""
+    """轻量递归解析复合 VTK XML 或 glTF 的引用路径，不计算文件内容哈希，分别返回存在成员与缺失成员。"""
     root = path.resolve()
     base = root.parent
     present: list[Path] = []
@@ -108,14 +148,7 @@ def inspect_composite_references(path: Path) -> tuple[list[Path], list[str]]:
     def collect(current: Path):
         if current.suffix.lower() not in COMPOSITE_SUFFIXES:
             return
-        try:
-            tree = ET.parse(current)
-        except (ET.ParseError, OSError):
-            return
-        for node in tree.iter():
-            member = node.attrib.get('file') or node.attrib.get('Source')
-            if not member:
-                continue
+        for member in _composite_members(current):
             candidate = (current.parent / member).resolve()
             if not candidate.is_relative_to(base):
                 missing.append(member)
@@ -140,7 +173,7 @@ def inspect_composite_references(path: Path) -> tuple[list[Path], list[str]]:
 
 
 def dependency_snapshot(path: Path) -> list[dict]:
-    """固定复合 VTK 的递归成员；阻止 XML 越界、循环与遗漏深层数据修订，大帧数 PVD 自动采用轻量 stat 快照。"""
+    """固定复合 VTK / glTF 的递归成员；阻止越界、循环与遗漏深层数据修订，大帧数 PVD 自动采用轻量 stat 快照。"""
     path = path.resolve()
     children: list[Path] = []
     visited = {path}
@@ -149,10 +182,7 @@ def dependency_snapshot(path: Path) -> list[dict]:
         """递归收集去重后的授权成员，先验证全部路径合法存在。"""
         if current.suffix.lower() not in COMPOSITE_SUFFIXES:
             return
-        for node in ET.parse(current).iter():
-            member = node.attrib.get('file') or node.attrib.get('Source')
-            if not member:
-                continue
+        for member in _composite_members(current):
             child = (current.parent / member).resolve()
             if not child.is_relative_to(path.parent) or not child.is_file():
                 raise ValueError('source_member_outside_root_or_missing')

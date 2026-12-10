@@ -77,7 +77,37 @@ def preview_file(request: Request, context_id: Annotated[str, Query(description=
     return preview_data_file(file, member, offset, limit)
 
 
-from .formats import TENSOR_SUFFIXES  # noqa: E402
+from .formats import MEDIA_SUFFIXES, TENSOR_SUFFIXES  # noqa: E402
+
+
+@router.get('/api/server-files/media-meta', summary='读取受控图片或视频元信息', response_description='返回媒体类型、分辨率、格式、字节数；图片含色彩模式与页数，视频含时长、帧率、编码与转码提示。只读。')
+def media_meta(
+    request: Request,
+    context_id: Annotated[str, Query(description='可信上下文标识。')],
+    root_id: Annotated[str, Query(description='授权目录根标识；_examples 为内置案例根，_uploads 为已上传媒体资产根。')],
+    path: Annotated[str, Query(description='授权根内的相对文件路径或上传资产 ID，支持图片与视频后缀。')],
+):
+    """按授权根探测图片或视频元信息，不暴露服务器绝对路径。"""
+    from .media import probe_media
+
+    _, file = server_path(request.app.state.runtime.context(context_id), root_id, path, suffixes=MEDIA_SUFFIXES)
+    return probe_media(file)
+
+
+@router.get('/api/server-files/media', summary='流式读取受控图片或视频', response_description='按授权根流式输出图片或视频字节；支持 HTTP 206 Range 拖动、科研 TIFF 按页转 PNG 预览及传统视频按需转 H.264 MP4 缓存。')
+def media_stream(
+    request: Request,
+    context_id: Annotated[str, Query(description='可信上下文标识。')],
+    root_id: Annotated[str, Query(description='授权目录根标识；_examples 为内置案例根，_uploads 为已上传媒体资产根。')],
+    path: Annotated[str, Query(description='授权根内的相对文件路径或上传资产 ID，支持图片与视频后缀。')],
+    page: Annotated[int, Query(ge=0, description='多页 TIFF 预览页号（从 0 开始）。')] = 0,
+    download: Annotated[bool, Query(description='为 true 时以附件方式下载原始未转码文件。')] = False,
+):
+    """按授权根输出受控媒体字节流，与同源 Cookie/Fetch Metadata 鉴权无缝兼容。"""
+    from .media import build_media_response
+
+    _, file = server_path(request.app.state.runtime.context(context_id), root_id, path, suffixes=MEDIA_SUFFIXES)
+    return build_media_response(file, request, page=page, download=download)
 
 
 def _dims(text: str, name: str):

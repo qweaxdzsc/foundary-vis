@@ -1,9 +1,9 @@
 /** 统一HTTP客户端；控制令牌永不进入浏览器，命令超时不盲目重放。 */
-import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, TensorSlice, Asset, ExportJob, Spec, PublicAssetList, UploadedAssetList, ActiveSessionList, SessionRenderRequest, WorkspaceUiState} from './types';
-/** 内置案例：网格案例进三维场景（openExample），数据类案例带 root_id/path，用数据视图接口读取。 */
+import type {Data, Command, Query, BackendSceneSpec, Snapshot, SessionState, RenderConnection, ViewMode, DirectoryPage, DataPreview, TensorSlice, MediaMeta, Asset, ExportJob, Spec, PublicAssetList, UploadedAssetList, ActiveSessionList, SessionRenderRequest, WorkspaceUiState} from './types';
+/** 内置案例：网格案例进三维场景（openExample），数据类与媒体类案例带 root_id/path，用对应视口接口读取。 */
 /** resources/formats.json 的一个大类：界面顺序、名称、图标、打开视图与后缀都以它为准。 */
-export interface FormatCategory {id:string;label:string;icon:string;view:'mesh'|'tensor'|'table'|'chart'|'text';opens:string;suffixes:string[]}
-export interface ExampleItem {id:string;name:string;category:string;category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text';format:string;size:number;time_steps?:number;root_id?:string;path?:string}
+export interface FormatCategory {id:string;label:string;icon:string;view:'mesh'|'tensor'|'table'|'chart'|'text'|'image'|'video';opens:string;suffixes:string[]}
+export interface ExampleItem {id:string;name:string;category:string;category_label:string;view:'mesh'|'tensor'|'table'|'chart'|'text'|'image'|'video';format:string;size:number;time_steps?:number;root_id?:string;path?:string}
 export interface UploadProgress {loaded:number;total:number;percent:number;phase:'uploading'|'processing'}
 export interface UploadTransportInit {body:FormData;headers:Record<string,string>;signal?:AbortSignal;onProgress?:(progress:UploadProgress)=>void}
 export type UploadTransport = (url:string, init:UploadTransportInit)=>Promise<Response>;
@@ -107,6 +107,8 @@ export function createVisClient(options:ClientOptions){
   locateFile:(location:string,signal?:AbortSignal)=>request<{root_id:string;directory:string;selection:{root_id:string;path:string}|null}>(`/api/server-files/locate?${new URLSearchParams({context_id:contextId,location})}`,{signal}),
   filePreview:(item:{root_id:string;path:string;member?:string;offset?:number;limit?:number},signal?:AbortSignal)=>request<DataPreview>(`/api/server-files/preview?${new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',offset:String(item.offset||0),limit:String(item.limit||200)})}`,{signal}),
   tensorSlice:(item:{root_id:string;path:string;member?:string;x?:number;y?:number;index?:number[];facet?:number|null},signal?:AbortSignal)=>{const query=new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path,member:item.member||'',index:(item.index||[]).join(',')});if(item.x!==undefined)query.set('x',String(item.x));if(item.y!==undefined)query.set('y',String(item.y));if(item.facet!==undefined&&item.facet!==null)query.set('facet',String(item.facet));return request<TensorSlice>(`/api/server-files/tensor?${query}`,{signal});},
+  mediaMeta:(item:{root_id:string;path:string},signal?:AbortSignal)=>request<MediaMeta>(`/api/server-files/media-meta?${new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path})}`,{signal}),
+  mediaUrl:(item:{root_id:string;path:string;page?:number;download?:boolean})=>{const query=new URLSearchParams({context_id:contextId,root_id:item.root_id,path:item.path});if(item.page!==undefined&&item.page>0)query.set('page',String(item.page));if(item.download)query.set('download','true');return url(`/api/server-files/media?${query}`);},
   openServerFile:(id:string,item:{root_id:string;path:string;block?:number})=>post<Snapshot>(sessionPath(id,'/files'),{context_id:contextId,...item}),
   upload:async(files:File[],signal?:AbortSignal,extra?:{relativePaths?:string[];onProgress?:(progress:UploadProgress)=>void})=>{
    const body=new FormData();
