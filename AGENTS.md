@@ -22,7 +22,7 @@ report/               独立报告前后端、契约与测试；不共用VIS数�
 server/
 ├── src/ai4e_viz/
 │   ├── service/      唯一HTTP/WS入口、worker和渲染协议装配
-│   ├── modules/      来源、读取、配置、物理场、输出和纯VTK六模块
+│   ├── modules/      来源、读取、任务与工作区存储、公共会话底座、物理场、输出和纯VTK七模块
 │   ├── readers/      底层读取
 │   ├── conversion/   转换辅助
 │   ├── infrastructure/ 技术原语

@@ -307,14 +307,15 @@ def test_empty_workspace_server_file_and_saved_revision(workspace):
     identity=saved.json()['visualization_id']
     restored=client.get('/api/visualizations/'+identity,params={'context_id':context}).json()['spec']
     assert restored==spec
+    # 任务级单人编辑锁要求旧会话释放或关闭后，新会话才能继续写入重开配置。
+    assert client.delete(base,params={'context_id':context}).status_code==200
     other=client.post('/api/phys/sessions',json={'context_id':context}).json()
     assert other['snapshot']['spec']['sources']==[]
     other_base='/api/phys/sessions/'+other['session_id']
     reopened=client.post(other_base+'/commands',json={'context_id':context,'command':{'operation':'apply','spec':restored}})
     assert reopened.status_code==200,reopened.text
     assert reopened.json()['spec']==spec
-    for url in [base,other_base]:
-        assert client.delete(url,params={'context_id':context}).status_code==200
+    assert client.delete(other_base,params={'context_id':context}).status_code==200
 
 
 def test_examples_are_explicit_and_unknown_context_is_rejected(workspace):
@@ -327,7 +328,7 @@ def test_examples_are_explicit_and_unknown_context_is_rejected(workspace):
         ('blunt-fin-flow','三维翼片外流场（Blunt Fin）','mesh'),
         ('turbine-blade','涡轮叶片','mesh'),
     ]
-    assert {e['category'] for e in examples}=={'mesh','transient','tensor','table','chart','text'}
+    assert {e['category'] for e in examples}=={'mesh','transient','model3d','pointcloud','tensor','table','chart','image','video','text'}
     session=client.post('/api/phys/sessions',json={'context_id':context}).json()
     assert session['snapshot']['spec']['sources']==[]
     base='/api/phys/sessions/'+session['session_id']

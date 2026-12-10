@@ -6,20 +6,20 @@ import hashlib
 import json
 from weakref import WeakValueDictionary
 from ai4e_viz.modules.dataAssets import dependency_snapshot, source_fingerprint, default_file_roots, normalize_file_roots, AccessContexts, active_access_context, stored_access_context
-from ai4e_viz.modules.visPhysField import Sessions
+from ai4e_viz.modules.visSession import SessionRegistry
 from ai4e_viz.modules.visIO import Exports
 from .session_worker import run
 
 
 class Runtime:
-    """每实例独立上下文、会话与导出生命周期。"""
+    """每实例独立上下文、公共会话底座与导出生命周期。"""
     def __init__(self):
-        """默认四个工作区，断连十五分钟回收。"""
+        """默认四个工作区，断连十五分钟回收，统一接入任务级单人编辑租约锁。"""
         self.contexts = {}
         self.http_context_locks = WeakValueDictionary()
         self.access = AccessContexts(self)
         self.default_file_roots = default_file_roots()
-        self.sessions = Sessions(
+        self.sessions = SessionRegistry(
             int(os.getenv('AI4E_VIS_MAX_SESSIONS', '4')),
             int(os.getenv('AI4E_VIS_SESSION_TTL', '900')),
             int(os.getenv('AI4E_VIS_SESSION_IDLE', '45')),

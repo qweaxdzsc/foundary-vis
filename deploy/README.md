@@ -27,7 +27,8 @@ docker compose -p dojo-vis-<本次版本> -f compose.193.yaml up -d
 ## NAS与OSSFS2边界
 
 - 结果来源仅使用列目录、元数据、顺序读取和VTK读取；可读挂载目录复用同一授权接口。列表不计算内容摘要，打开及固定修订核验仍可能多次完整读取文件，大文件和OSS请求延迟需单独评估。
-- `/data`必须放本地POSIX盘；SQLite/WAL、`flock`、临时文件、`fsync`和`os.replace`用于运行状态、保存与导出，不能据只读成功就认定在OSSFS2上写入安全。授权scope也应指向本地`/data`。
+- `/data`必须放本地POSIX盘；SQLite/WAL、任务单人编辑租约锁表（`vis_workspace_locks`）、`flock`、临时文件、`fsync`和`os.replace`用于运行状态、锁、保存与导出，不能据只读成功就认定在OSSFS2上写入安全。授权scope也应指向本地`/data`。
+- 任务级共享工作区写入OSS前缀 `AI4E_VIS_WORKSPACE_ROOT`（默认 `OSS_MOUNT_PATH/ai4e/vis/workspaces`，193 宿主需将 `/mnt/oss-airflow/staging/ai4e/vis/workspaces` 可写挂入容器 `/mnt/oss/staging/ai4e/vis/workspaces`）：只使用单次顺序创建写入不可变修订 JSON（`revisions/<rev:06d>-<hash12>.json`），绝不在 OSS 目录建锁文件、SQLite 或执行 `os.replace`。可通过 `AI4E_VIS_LOCK_TTL_SECONDS`（默认 30）与 `AI4E_VIS_LOCK_IDLE_SECONDS`（默认 30）调整单人锁租约与空闲自动刷盘释锁时长。
 - runs挂载使用`rslave`以接收宿主后续子挂载；宿主祖先需共享传播，容器子挂载的实际只读属性仍须现场回读。若替换的是整个runs挂载而不是子挂载，应重建容器并核验新挂载。新增OSS根必须先完成宿主挂载、容器可见性及授权，不自动开放其他机器路径。
 - 选择已完成且不再改写的结果文件；OSS目录缓存、同路径覆盖和复合VTK依赖可见性不能当成本地原子发布。未实际挂载OSSFS2时，明确报告未实测，不以NAS验证替代。
 

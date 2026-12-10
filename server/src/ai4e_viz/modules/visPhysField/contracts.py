@@ -19,6 +19,7 @@ class SessionCommand(StrictModel):
     protocol_version: Literal[1] = Field(default=1, description='协议版本。v2提供请求防重与可选修订检查；v1保留兼容。')
     request_id: str | None = Field(default=None, min_length=1, max_length=128, description='调用方生成的稳定请求标识；同一请求重试需保持一致，用于防重或查询执行结果。')
     expected_scene_revision: int | None = Field(default=None, ge=0, description='预期科学场景修订号；不匹配时返回冲突，不覆盖新状态。')
+    fencing_token: int | None = Field(default=None, ge=0, description='当前编辑锁单调栅栏令牌（可选）；持锁写操作携带以拦截过期迟到写请求。')
 
     @model_validator(mode='after')
     def validate_version(self):
@@ -30,6 +31,7 @@ class SessionCommand(StrictModel):
         if self.command.get('operation') in {
             'append_sources', 'session_command', 'render_connection',
             'session_batch', 'batch_preflight', 'render_image', 'workspace_ui_update',
+            'restore_workspace_state',
         }:
             raise ValueError('trusted_internal_operation')
         return self
@@ -84,6 +86,29 @@ class RenderConnection(StrictModel):
     revision: int = Field(description='固定配置修订号；读取时省略表示最新修订。')
 
 
+class WorkspaceLockSnapshot(BaseModel):
+    """任务级单人编辑租约锁实时状态快照。"""
+    task_key: str = Field(description='任务锁唯一主键（project_id/task_id）。')
+    project_id: str = Field(description='规范化项目标识。')
+    task_id: str = Field(description='规范化任务标识。')
+    locked: bool = Field(description='当前是否存在有效持锁编辑者。')
+    is_owner: bool = Field(default=False, description='当前请求会话是否为持锁者。')
+    holder_session_id: str | None = Field(default=None, description='当前持锁会话标识。')
+    holder_user_id: str | None = Field(default=None, description='当前持锁用户标识。')
+    holder_username: str | None = Field(default=None, description='当前持锁用户显示名称。')
+    holder_source: str | None = Field(default=None, description='持锁来源端（studio 或 standalone）。')
+    fencing_token: int = Field(default=0, description='单调递增栅栏令牌，每次授锁/释锁/接管均递增。')
+    acquired_at: float | None = Field(default=None, description='首次获取锁的 Unix 时间戳。')
+    expires_at: float | None = Field(default=None, description='当前租约到期的 Unix 时间戳。')
+    last_edit_at: float | None = Field(default=None, description='最近一次资产修改的 Unix 时间戳。')
+    dirty: bool = Field(default=False, description='持锁会话是否存在尚未落盘 OSS 的资产变动。')
+    saved_revision: int = Field(default=0, description='该任务在 OSS 上已保存的最新工作区修订号。')
+    expires_in_seconds: float = Field(default=0.0, description='距离租约到期剩余秒数。')
+    idle_seconds: float = Field(default=0.0, description='距离上次资产变更已空闲秒数。')
+    lease_ttl_seconds: float = Field(default=30.0, description='租约 TTL 配置秒数。')
+    idle_release_seconds: float = Field(default=30.0, description='无变更空闲自动释放配置秒数。')
+
+
 class SessionState(BaseModel):
     """后端事实和瞬态呈现分别修订，事件只作恢复提示。"""
     snapshot: dict = Field(description='权威科学场景快照，包含配置、数据画像和提取结果。')
@@ -94,6 +119,9 @@ class SessionState(BaseModel):
     status: Literal['ready'] = Field(description='当前状态，具体可选值见枚举。')
     presentation: dict = Field(description='临时呈现状态，不替代已保存的科学配置。')
     workspace_ui: dict = Field(default_factory=dict, description='工作台布局与非三维数据窗口同步状态，与科学场景独立。')
+    workspace_revision: int = Field(default=0, description='当前会话对应 OSS 任务工作区修订号。')
+    restore_warnings: list[str] = Field(default_factory=list, description='工作区恢复期间失效文件降级跳过告警列表。')
+    lock: WorkspaceLockSnapshot | None = Field(default=None, description='所属任务当前的单人编辑锁实时状态快照。')
 
 # 科学配置允许显式的扩展参数映射，核心结构只在后端定义并生成给前端。
 from typing import Annotated, Union
@@ -420,6 +448,7 @@ class WorkspaceUiUpdateRequest(StrictModel):
     context_id: str = Field(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')
     client_id: str | None = Field(default=None, max_length=128, description='发起方客户端标识；原样写入 updated_by 以便发起方过滤回音。')
     expected_ui_revision: int | None = Field(default=None, ge=0, description='可选预期界面修订号；不匹配时返回 409 冲突。')
+    fencing_token: int | None = Field(default=None, ge=0, description='当前编辑锁单调栅栏令牌（可选）。')
     workspace_ui: WorkspaceUiState = Field(description='需要合并更新的工作台界面状态片段。')
 
 
@@ -511,6 +540,7 @@ class BatchCommandRequest(StrictModel):
     protocol_version: Literal[2] = Field(default=2, description='批处理仅支持 v2 协议，强制具备请求防重与修订校验能力。')
     request_id: str = Field(min_length=1, max_length=128, description='调用方生成的稳定请求标识，重试时返回同一幂等结果。')
     expected_scene_revision: int | None = Field(default=None, ge=0, description='可选预期科学场景修订号；不匹配时返回 409 冲突。')
+    fencing_token: int | None = Field(default=None, ge=0, description='当前编辑锁单调栅栏令牌（可选）。')
     atomicity: Literal['rollback', 'best_effort'] = Field(default='rollback', description='失败策略：rollback 任一步失败整批回滚且修订号不变；best_effort 保留已完成步骤。')
     commands: list[dict[str, JsonValue]] = Field(min_length=1, max_length=50, description='有序步骤列表（1~50 步）；每步含 operation、可选 as 别名及对应命令参数，支持 $alias.source_id/id/view_id/asset_key 引用。')
 
@@ -541,9 +571,104 @@ class Version2SessionCommand(StrictModel):
     protocol_version: Literal[2] = Field(description='协议版本。v2提供请求防重与可选修订检查；v1保留兼容。')
     request_id: str = Field(min_length=1, max_length=128, description='调用方生成的稳定请求标识；同一请求重试需保持一致，用于防重或查询执行结果。')
     expected_scene_revision: int | None = Field(default=None, ge=0, description='预期科学场景修订号；不匹配时返回冲突，不覆盖新状态。')
+    fencing_token: int | None = Field(default=None, ge=0, description='当前编辑锁单调栅栏令牌（可选）。')
     command: Command = Field(description='业务命令。v2按operation选择对应结构；v1保留旧字典载荷。')
 
 
 class TypedSessionState(SessionState):
     """保留响应事实且给生成客户端提供完整核心场景结构。"""
     snapshot: SceneSnapshot = Field(description='权威科学场景快照，包含配置、数据画像和提取结果。')
+
+
+class TaskWorkspaceRevisionItem(BaseModel):
+    """OSS 任务工作区历史修订条目摘要。"""
+    workspace_revision: int = Field(description='递增工作区修订号。')
+    content_hash: str = Field(description='载荷内容 SHA256 摘要。')
+    updated_at: str | None = Field(default=None, description='修订保存的 ISO8601 UTC 时间。')
+    updated_by: str | None = Field(default=None, description='保存该修订的用户标识。')
+    save_reason: str | None = Field(default=None, description='触发保存的原因（如 milestone/autosave/flush:takeover）。')
+
+
+class TaskWorkspaceInfo(BaseModel):
+    """任务级共享工作区摘要、历史修订与实时编辑锁状态。"""
+    exists: bool = Field(description='OSS 上是否存在该任务已保存的工作区。')
+    project_id: str = Field(description='规范化项目标识。')
+    task_id: str = Field(description='规范化任务标识。')
+    writable: bool = Field(description='当前登录用户对该任务是否具备写权限。')
+    workspace_revision: int = Field(default=0, description='所选或最新工作区修订号。')
+    latest_revision: int = Field(default=0, description='OSS 上最新工作区修订号。')
+    content_hash: str | None = Field(default=None, description='当前修订内容摘要。')
+    updated_at: str | None = Field(default=None, description='最近保存时间。')
+    updated_by: str | None = Field(default=None, description='最近保存人。')
+    save_reason: str | None = Field(default=None, description='最近保存原因。')
+    source_count: int = Field(default=0, description='三维来源数量。')
+    data_asset_count: int = Field(default=0, description='非三维数据/图片/视频资产数量。')
+    lock: WorkspaceLockSnapshot = Field(description='该任务当前的单人编辑锁状态快照。')
+    revisions: list[TaskWorkspaceRevisionItem] = Field(default_factory=list, description='按修订号倒序排列的历史修订列表。')
+
+
+class WorkspaceLockRequest(StrictModel):
+    """任务单人编辑锁申请、续约或接管请求。"""
+    context_id: str = Field(description='可信上下文标识。')
+    action: Literal['acquire', 'renew', 'takeover'] = Field(default='acquire', description='操作类型：acquire 申请锁、renew 续约锁、takeover 强刷原会话并接管编辑。')
+    fencing_token: int | None = Field(default=None, ge=0, description='续约时可选携带的当前栅栏令牌。')
+
+
+class WorkspaceLockResponse(BaseModel):
+    """任务单人编辑锁操作响应。"""
+    acquired: bool = Field(default=False, description='是否成功持有编辑锁。')
+    renewed: bool = Field(default=False, description='续约操作时是否续约成功。')
+    idle_released: bool = Field(default=False, description='续约期间是否因满 30 秒空闲自动刷盘并释放锁。')
+    fencing_token: int = Field(default=0, description='最新栅栏令牌。')
+    lock: WorkspaceLockSnapshot = Field(description='最新单人编辑锁快照。')
+    synced_revision: int | None = Field(default=None, description='若接锁前自动对齐了 OSS 最新修订，返回同步后的修订号。')
+    state: dict | None = Field(default=None, description='若接锁前自动对齐了最新修订，返回最新权威会话状态。')
+    restore_warnings: list[str] = Field(default_factory=list, description='自动对齐期间的断链降级告警。')
+
+
+class WorkspaceSaveRequest(StrictModel):
+    """触发将当前会话快照落盘 OSS 的请求（自动保存、防抖保存或显式保存）。"""
+    context_id: str = Field(description='可信上下文标识。')
+    fencing_token: int | None = Field(default=None, ge=0, description='当前持锁栅栏令牌。')
+    reason: str = Field(default='autosave', max_length=64, description='保存触发原因标签（如 debounce/max_wait/periodic/unload/manual）。')
+
+
+class WorkspaceSaveResponse(BaseModel):
+    """OSS 任务工作区落盘回执。"""
+    workspace_revision: int = Field(description='最新落盘修订号（若内容未变化则返回原修订号）。')
+    content_hash: str = Field(description='内容 SHA256 摘要。')
+    deduplicated: bool = Field(description='本次落盘是否因内容与最新修订一致而跳过重复写入。')
+    updated_at: str | None = Field(default=None, description='保存时间。')
+    updated_by: str | None = Field(default=None, description='保存用户。')
+    save_reason: str | None = Field(default=None, description='保存原因。')
+    lock: WorkspaceLockSnapshot = Field(description='最新锁快照。')
+
+
+class WorkspaceReleaseRequest(StrictModel):
+    """主动完成编辑：先刷盘未落盘改动再释放任务编辑锁。"""
+    context_id: str = Field(description='可信上下文标识。')
+    fencing_token: int | None = Field(default=None, ge=0, description='当前持锁栅栏令牌。')
+
+
+class WorkspaceReleaseResponse(BaseModel):
+    """释放任务编辑锁回执。"""
+    released: bool = Field(description='是否实际释放了本会话持有的锁。')
+    workspace_revision: int = Field(description='释锁前最终已落盘修订号。')
+    lock: WorkspaceLockSnapshot = Field(description='释锁后的最新锁快照。')
+
+
+class WorkspaceRestoreRequest(StrictModel):
+    """将当前会话恢复或同步至 OSS 最新修订或指定历史修订。"""
+    context_id: str = Field(description='可信上下文标识。')
+    revision: int | None = Field(default=None, ge=1, description='指定要恢复的修订号；省略表示恢复 OSS 最新修订。')
+
+
+class WorkspaceRestoreResponse(BaseModel):
+    """工作区恢复/同步回执。"""
+    restored: bool = Field(description='是否找到并应用了已保存修订。')
+    workspace_revision: int = Field(description='恢复后的修订号。')
+    updated_at: str | None = Field(default=None, description='该修订的保存时间。')
+    updated_by: str | None = Field(default=None, description='该修订的保存人。')
+    restore_warnings: list[str] = Field(default_factory=list, description='失效文件降级跳过告警列表。')
+    state: dict = Field(description='恢复后的完整权威会话状态。')
+    lock: WorkspaceLockSnapshot = Field(description='当前任务锁快照。')

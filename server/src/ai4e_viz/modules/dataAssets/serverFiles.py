@@ -77,8 +77,26 @@ def server_path(context, root_id, relative='', *, directory=False, suffixes=ALL_
     if root_id == UPLOAD_ROOT_ID:
         if directory or not relative:
             raise ValueError('未授权的文件目录')
-        _, file_path = resolve_data_asset_file(relative, owner=context.get('user_id'))
-        path = Path(file_path).resolve()
+        from .upload_storage import resolve_task_upload_path
+
+        scope = context.get('scope') if isinstance(context, dict) else {}
+        project_id = (scope or {}).get('project_id')
+        task_id = (scope or {}).get('task_id')
+        path = None
+        # 优先按已登记资产 ID 定位（本人或同任务协作者均支持）；若传入任务内便携 oss_key 且本地 SQLite 无记录，直接从任务 OSS 上传根解析。
+        try:
+            _, file_path = resolve_data_asset_file(
+                relative,
+                owner=context.get('user_id'),
+                project_id=project_id,
+                task_id=task_id,
+            )
+            path = Path(file_path).resolve()
+        except (KeyError, PermissionError, ValueError):
+            candidate = resolve_task_upload_path(relative, project_id=project_id, task_id=task_id)
+            if candidate is None:
+                raise
+            path = candidate.resolve()
         if not path.is_file():
             raise FileNotFoundError('所选文件或目录不存在')
         if path.suffix.lower() not in suffixes:
