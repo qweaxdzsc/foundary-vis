@@ -45,6 +45,23 @@ class SampleProducer:
         return data, {'run_id': 'generated-export-sample', 'provider': 'explicit-test-producer', 'status': 'succeeded'}
 
 
+def assert_yaml_pixels(word, slides):
+    """读回Office实际嵌入图，防止屏幕外viewer只有成功状态却没有正文像素。"""
+    title = '生成样例：yaml-diff'
+    paragraphs = word.paragraphs
+    heading = next(index for index, paragraph in enumerate(paragraphs) if paragraph.text == title)
+    references = paragraphs[heading + 1]._p.xpath('.//a:blip/@r:embed')
+    assert len(references) == 1, 'Word缺少YAML差异图片'
+    slide = next(slide for slide in slides.slides if any(shape.has_text_frame and shape.text == title for shape in slide.shapes))
+    pictures = [shape.image.blob for shape in slide.shapes if shape.shape_type == 13]
+    assert len(pictures) == 1, 'PPT缺少YAML差异图片'
+    for content in [word.part.related_parts[references[0]].blob, pictures[0]]:
+        with Image.open(io.BytesIO(content)) as image:
+            # 生成样例第一行正文位于左上；浅灰背景不算文字，旧的纯白图在这里失败。
+            text = image.convert('RGB').crop((100, 0, min(600, image.width), min(60, image.height)))
+            assert sum(max(pixel) < 160 for pixel in text.getdata()) > 100, 'YAML差异正文未实际绘制'
+
+
 async def scenario(web_root, output, stress=False, with_viewer=False):
     """调用正式公开门面，生成五种文件并读回Office结构和ZIP原始数据。"""
     output.mkdir(parents=True, exist_ok=True)
@@ -118,6 +135,8 @@ async def scenario(web_root, output, stress=False, with_viewer=False):
             from pptx import Presentation
             word, slides = Word(output / 'report.docx'), Presentation(output / 'report.pptx')
             assert any(len(table.rows) == 28 for table in word.tables)
+            if with_viewer:
+                assert_yaml_pixels(word, slides)
             if not stress:
                 assert sum(len(shape.table.rows) - 1 for slide in slides.slides for shape in slide.shapes if shape.has_table) == 27
             else:

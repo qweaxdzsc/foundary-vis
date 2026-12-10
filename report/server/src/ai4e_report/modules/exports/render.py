@@ -5,7 +5,7 @@ import io
 import os
 
 from ...infrastructure.errors import ReportError
-from .office_layout import slide_area, text_pages, table_pages
+from .office_layout import slide_area, text_pages, table_pages, wrapped_lines
 
 
 def text_nodes(node):
@@ -75,9 +75,17 @@ async def render(format, package, markup):
             # Office原生保留标题与来源；图像只捕获同一reader的科学内容，避免重复标题。
             await page.add_style_tag(content='.report-source { display:none !important }')
             images = {}
-            for element in package['document'].get('elements', []):
+            for element in ordered(package):
                 if not native_text(element, package) and not native_table(element, package):
-                    images[element['id']] = await page.locator('[id="' + element['id'] + '"] .report-element-content').screenshot(type='png', timeout=60000)
+                    target = page.locator('[id="' + element['id'] + '"] .report-element-content')
+                    await target.scroll_into_view_if_needed(timeout=60000)
+                    # rendered只证明内容曾完成；滚动后的iframe合成层必须实际重绘，避免Office捕获白图。
+                    for iframe in await target.locator('iframe').element_handles():
+                        viewer = await iframe.content_frame()
+                        if viewer is None:
+                            raise ReportError('export_render_failed', '展示窗口已离开，未生成缺内容的文件', 422)
+                        await asyncio.wait_for(viewer.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'), timeout=60)
+                    images[element['id']] = await target.screenshot(type='png', timeout=60000)
             return await asyncio.to_thread(office, format, package, images)
         except ReportError:
             raise
@@ -160,6 +168,13 @@ def office(format, package, images):
             table_data = native_table(element, package)
             title_text = str(element.get('settings', {}).get('title') or package['name'])
             title_text, title_height, body_top, body_height = slide_area(title_text)
+            provenance_text = ' · '.join(str(package['snapshots'][identity]['provenance'].get('run_id') or identity) + ' · 数据截至 ' + str(package['snapshots'][identity]['provenance'].get('captured_at', '')) for identity in element.get('snapshots', {}).values())
+            # 多作业来源可能超过一行；提前为完整页脚留空间，不裁掉最后一份来源或覆盖科学图。
+            footer_height = max(.3, len(wrapped_lines(provenance_text + ' · 999/999', 160)) * 12 / 72 + .1)
+            footer_top = 7.35 - footer_height
+            body_height = min(body_height, footer_top - .2 - body_top)
+            if body_height < .5:
+                raise ReportError('office_source_too_long', '来源信息过长，无法在幻灯片保留完整正文，请使用Word或数据包', 422)
             content = text_nodes(element.get('settings', {}).get('content'))
             if element['type'] == 'toc':
                 content = '\n'.join(str(item.get('settings', {}).get('title', '')) for item in ordered(package) if item['type'] == 'heading')
@@ -204,9 +219,14 @@ def office(format, package, images):
                     frame.text = chunk
                     for paragraph in frame.paragraphs:
                         paragraph.font.size = Pt(18)
-                footer = slide.shapes.add_textbox(Inches(.5), Inches(7), Inches(12.3), Inches(.3)).text_frame
-                footer.text = ' · '.join(str(package['snapshots'][identity]['provenance'].get('run_id') or identity) + ' · 数据截至 ' + str(package['snapshots'][identity]['provenance'].get('captured_at', '')) for identity in element.get('snapshots', {}).values()) + (f' · {page_index + 1}/{len(chunks)}' if len(chunks) > 1 else '')
-                footer.paragraphs[0].font.size = Pt(9)
+                footer = slide.shapes.add_textbox(Inches(.5), Inches(footer_top), Inches(12.3), Inches(footer_height)).text_frame
+                footer.margin_top = footer.margin_bottom = 0
+                footer.word_wrap = True
+                footer.text = '\n'.join(wrapped_lines(provenance_text + (f' · {page_index + 1}/{len(chunks)}' if len(chunks) > 1 else ''), 160))
+                for paragraph in footer.paragraphs:
+                    paragraph.font.size = Pt(9)
+                    paragraph.line_spacing = Pt(12)
+                    paragraph.space_before = paragraph.space_after = Pt(0)
                 # 默认主题字体在不同Office系统可能不同，明确中文和西文字体。
                 for shape in slide.shapes:
                     if shape.has_text_frame:
