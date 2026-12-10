@@ -64,6 +64,10 @@ libatomic运行依赖、PPT宽表溢出、Ajv离线CSP、外部iframe拖放、Ti
 
 ## 本地合并与发布边界
 
-本地main合并证据将在完成后记录。原工作区11个未跟踪设计文件已逐文件核对，与报告分支副本完全一致；合并前保留源码外完整备份，合并后再次核对。Report分支整合`fe79140`没有冲突，不回退VIS新增功能。
+Report本地main已通过合并提交`af177d3`纳入`feat/report-module 2bb7bba`。报告分支可达main，合并时整树与报告分支一致；相对`fe79140`的VIS `frontend/`、`server/`、`contracts/`均无差异。报告运行代码与最终镜像的`93d8bcc`一致。没有推送远端。
+
+原工作区11个未跟踪设计文件已逐文件核对，与报告分支副本完全一致；合并前保留源码外完整备份并移动原目录，合并后再次逐摘要核对，未删除原稿。备份位于`/Users/jinzonghui/T3_working/.report-backups/design-before-main-20261210T181042Z`，其中`verified-copy`和`moved-original`均保留。Git祖先、父提交及文件核对事实见 [本地合并证据](evidence/code-20261210/local-merge.json)。
+
+本地发布审阅包由`scripts/release-report-193.sh`在源码外生成，包含不可变镜像标识、同提交viewer、Compose/env/nginx候选及显式apply/rollback；不连接193。正式环境采用仍需要后续确认。
 
 193、正式nginx、Studio和VIS容器、正式报告服务均未发布/重启。代码合并、真实上游集成、正式发布与正式网页验收是不同状态，不能把本记录解释为设计全部阶段正式验收通过。
