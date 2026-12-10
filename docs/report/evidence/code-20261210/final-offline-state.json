@@ -1,0 +1,45 @@
+{
+  "url": "file:///tmp/foundry-report-export-validation/verified-candidate/report.html",
+  "frames": [
+    {
+      "rendered": "true",
+      "src": ""
+    },
+    {
+      "rendered": "true",
+      "src": ""
+    },
+    {
+      "rendered": "true",
+      "src": ""
+    },
+    {
+      "rendered": "true",
+      "src": ""
+    },
+    {
+      "rendered": "true",
+      "src": ""
+    },
+    {
+      "rendered": "true",
+      "src": ""
+    }
+  ],
+  "scenes": [
+    {
+      "ready": "true",
+      "rect": {
+        "x": 403,
+        "y": -686.453125,
+        "width": 1102,
+        "height": 1102,
+        "top": -686.453125,
+        "right": 1505,
+        "bottom": 415.546875,
+        "left": 403
+      }
+    }
+  ],
+  "resources": []
+}

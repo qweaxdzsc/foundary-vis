@@ -1,0 +1,8 @@
+Report source checks: verification.md lists actual commands; backend-final.log 59 passed, web-final-tests.log 12 passed.
+Last renderer correction: test_exports.py 7 passed; actual final-candidate export_roundtrip.py --with-viewer passed all five formats and embedded YAML pixel checks.
+Old final-pixels Office files failed the new pixel regression, as expected.
+Final code image metadata carries runtime commit 93d8bcc; later commits contain evidence/documentation only.
+Studio complete required checks: 802 Core, 228 visualization, 1019 Studio; check/lint/build passed, 0 lint errors.
+Studio browser suite: 25 passed, including 4 report/viewer cases.
+Generated fixtures and controlled HTTP boundaries do not validate real upstream services.
+Warnings: existing FastAPI/Starlette and Vite notices; Pillow getdata future deprecation in integration check.

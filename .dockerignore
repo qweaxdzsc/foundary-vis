@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/.venv
+**/dist
+**/dist-offline
+**/__pycache__
+**/.pytest_cache
+**/.vite
+**/.env
+**/.env.*
+docs/report/evidence
+.context
+var
+.t3

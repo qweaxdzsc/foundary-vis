@@ -1,0 +1,15 @@
+{
+  "url": "http://127.0.0.1:28094/report/frame.html?project=p-browser&task=t-browser&report=rpt_0e1631b4923d42e28e63805155a871e1",
+  "titles": [
+    "多作业对比报告",
+    "参数差异表",
+    "结果指标对比",
+    "工作流变更图",
+    "语义变更清单",
+    "YAML差异",
+    "曲线叠加"
+  ],
+  "debugInstrumentation": false,
+  "singleUndoRemovedAll": true,
+  "redoRestoredAll": true
+}

@@ -1,0 +1,57 @@
+[
+  {
+    "path": "design.md",
+    "sha256": "129cab1068e01f29e4f87edbceb8b6a377bf2786f11c281e20b6c6e19ab8adb1",
+    "report_equal": true
+  },
+  {
+    "path": "images/curve-zoom.png",
+    "sha256": "59dfba8df9c964532d92c7ec7efba6185df74f7b78d2e166d3cc033f039d2cd2",
+    "report_equal": true
+  },
+  {
+    "path": "images/import-images.png",
+    "sha256": "150a92cbc6b219bd647207742976f61ecb5c8e6f03d4520695c2f986bea5dba0",
+    "report_equal": true
+  },
+  {
+    "path": "images/import-metrics.png",
+    "sha256": "21edb178748e2aab2be68562b548d90e43ddef5ce83eb462454ce35b08ed7f37",
+    "report_equal": true
+  },
+  {
+    "path": "images/import-vis.png",
+    "sha256": "ec5edd028f26da77f873b229790d7a20a413b36890f4d6164a54784ed52ef343",
+    "report_equal": true
+  },
+  {
+    "path": "images/job-loader.png",
+    "sha256": "6a2ef4a94ec76e2ad3b61db3a5cf64dd5aa8422f4b50361be77411ac84954342",
+    "report_equal": true
+  },
+  {
+    "path": "images/report-builder.png",
+    "sha256": "67904a999add3b62b90558c5f04eb4408cbe953cd795ceb1b46d54931cab6c60",
+    "report_equal": true
+  },
+  {
+    "path": "images/report-center.png",
+    "sha256": "d167fa6c319495631378118102f3147ca1aae9cdf21450c405c5c7c59c49acf8",
+    "report_equal": true
+  },
+  {
+    "path": "images/report-compare-changes.png",
+    "sha256": "fc151f2eb63253f14e0edae4cf5565e7e42eb098c2d8c4cca8d5ae6c1e0a552f",
+    "report_equal": true
+  },
+  {
+    "path": "images/report-compare.png",
+    "sha256": "d40ef78c71ab5887fa8054c05dbd157ea51bae05f8cb297b62d5f093f6851225",
+    "report_equal": true
+  },
+  {
+    "path": "images/report-new.png",
+    "sha256": "d3cd4de01abe2cff6539ec422d317eeca0889b1a0f10537af0b00a4402fd2300",
+    "report_equal": true
+  }
+]

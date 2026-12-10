@@ -1,0 +1,15 @@
+{
+  "boundary": "generated samples; actual installed Report services/Chromium/ffmpeg; no real Control/VIS/193 acceptance",
+  "exports": {
+    "docx": {
+      "status": "succeeded",
+      "bytes": 112667,
+      "sha256": "6cc4ede4f2b1280a8c4e03382bcd5bbc7fa872a91b6fc3eddc8e8ab4820fe819"
+    },
+    "pptx": {
+      "status": "succeeded",
+      "bytes": 127660,
+      "sha256": "a892724cf4564b2542827a4c80394ba18c94987658572f7808fa381f5810b1d3"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# 构建上下文只能包含经过install-studio-viewer校验的同提交展示产物。
+ARG REPORT_BASE
+FROM ${REPORT_BASE}
+COPY --chown=10001:10001 studio-viewer.html studio-viewer.json /opt/report/web/

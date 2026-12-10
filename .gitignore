@@ -63,3 +63,16 @@ scripts/file-browser/node_modules/
 frontend/dist-site/
 server/.venv/
 server/dist/
+
+# 独立报告工程的本机依赖与离线中间产物
+report/web/node_modules/
+report/web/dist-offline/
+report/web/.vite/
+report/server/.venv/
+# 下载读回证据保留本机，摘要和截图随任务记录提交。
+docs/report/evidence/**/*.html
+docs/report/evidence/**/*.csv
+docs/report/evidence/**/*.zip
+docs/report/evidence/**/*.pdf
+docs/report/evidence/**/*.docx
+docs/report/evidence/**/*.pptx

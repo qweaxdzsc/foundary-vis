@@ -4,7 +4,7 @@
 
 ## 目录约定
 
-本仓库根已是单一 `ai4e-viz` 包，使用 `docs/PRD/<模块>.md`，模块名与保留的六个后端模块一致。二级能力属于一级模块的功能点，不建平行产品正文。未交付能力不建空壳PRD；历史训练、报告、推荐、O3DV等模块不恢复。
+VIS使用 `docs/PRD/<模块>.md`，模块名与保留的六个后端模块一致。二级能力属于一级模块的功能点，不建平行产品正文。独立报告产品按用户已确认设计维护于 `report.md`，不恢复旧Dojo报告模块及其数据库；历史训练、推荐、O3DV等模块不恢复。报告各阶段的实际交付以实施证据为准，不以目标PRD视为已上线。
 
 `standalone.md` 只导航本包范围与接入状态；`CHANGELOG.md` 只记变更原因与历史边界，不替代现行功能正文。
 
@@ -61,6 +61,7 @@
 | `visPhysField` | [visPhysField.md](visPhysField.md) | 科学场景、分析对象与会话 |
 | `visIO` | [visIO.md](visIO.md) | 配置保存、重开、显式输出 |
 | `visEngine` | [visEngine.md](visEngine.md) | 纯VTK/数值原语 |
+| 独立Report | [report.md](report.md) | 任务报告、素材固化、排版、比较和离线交付 |
 
 ## 长期维护约定
 

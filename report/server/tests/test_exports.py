@@ -1,0 +1,139 @@
+"""固定发布、导出修订和离线数据闭包的真实SQLite与文件测试。"""
+import asyncio
+import io
+import json
+import zipfile
+from dataclasses import replace
+
+import pytest
+from ai4e_report.adapters.control import Actor
+from ai4e_report.contracts import Document, Element
+from ai4e_report.infrastructure.blobs import BlobStore
+from ai4e_report.infrastructure.errors import ReportError
+from ai4e_report.infrastructure.persistence import Database
+from ai4e_report.modules.exports import ExportService
+from ai4e_report.modules.reports import ReportService
+from ai4e_report.modules.snapshots import SnapshotService
+
+
+class NoProducer:
+    """导出测试不允许偷偷读取上游数据。"""
+
+    async def collect(self, *args):
+        """只有已有快照能进入导出。"""
+        raise AssertionError('导出不能重新取数')
+
+
+def services(settings):
+    """最小测试shell只用于冻结协议，不作为实际离线浏览器证据。"""
+    web = settings.data_root / 'web'
+    web.mkdir()
+    (web / 'offline-shell.html').write_text('<html><head><title>Report</title></head><body><script>/* 测试用shell */</script></body></html>')
+    settings = settings.model_copy(update={'web_root': web})
+    database = Database(settings.data_root)
+    blobs = BlobStore(settings.data_root, settings.max_snapshot_bytes)
+    reports = ReportService(database, settings.max_document_bytes)
+    snapshots = SnapshotService(database, blobs, reports, NoProducer())
+    reports.snapshots = snapshots
+    return ExportService(database, blobs, reports, snapshots, settings), reports
+
+
+def test_publication_keeps_fixed_content_and_readonly_export(settings):
+    """草稿改名不改变历史HTML；只读成员可导出固定修订但不能发布。"""
+    async def scenario():
+        """操作通过应用门面和真实落盘，读取回文件内容与ZIP清单。"""
+        exports, reports = services(settings)
+        actor = Actor('u', 'p', 't', True, False)
+        document = Document(elements=[Element(id='text', type='text', settings={'content': {'type': 'doc', 'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': '</script><img src=x onerror=alert(1)>'}]}]}})])
+        report = reports.create(actor, '固定报告', document, 'create')
+        pub = exports.publish(actor, report['id'], 1, 'publish')
+        assert exports.publish(actor, report['id'], 1, 'publish')['id'] == pub['id']
+        before = exports.publication_html(actor, report['id'], pub['id'])
+        assert b'\\u003c/script\\u003e' in before
+        reports.rename(actor, report['id'], 1, '新标题', 'rename')
+        assert exports.publication_html(actor, report['id'], pub['id']) == before
+        reader = replace(actor, can_edit=False)
+        with pytest.raises(ReportError, match='report_read_only'):
+            exports.publish(reader, report['id'], 2, 'denied')
+        operation = await exports.create(reader, report['id'], 1, 'zip', 'export', pub['id'])
+        await asyncio.gather(*exports.tasks.values())
+        assert exports.read(reader, report['id'], operation['id'])['status'] == 'succeeded'
+        format, content = exports.download(reader, report['id'], operation['id'])
+        assert format == 'zip'
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            assert archive.read('report.html') == before
+            assert json.loads(archive.read('report.json'))['name'] == '固定报告'
+            assert 'report.html' in json.loads(archive.read('manifest.json'))
+        with pytest.raises(ReportError):
+            exports.download(replace(reader, task_id='other'), report['id'], operation['id'])
+        await exports.close()
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('element,code', [
+    (Element(id='a', type='metric-curve', settings={'operation_id': 'op_1'}), 'snapshot_operation_pending'),
+    (Element(id='b', type='curve-overlay', settings={'operation_ids': {'j1': 'op_1', 'j2': 'op_2'}}), 'snapshot_operation_pending'),
+    (Element(id='c', type='workflow-canvas'), 'snapshot_missing'),
+    (Element(id='d', type='image'), 'snapshot_missing'),
+])
+def test_unfinished_data_refuses_export(settings, element, code):
+    """缺少数据或展示程序时拒绝，不交付带空白占位的报告。"""
+    exports, reports = services(settings)
+    actor = Actor('u', 'p', 't', True, False)
+    report = reports.create(actor, '进行中', Document(elements=[element]), 'r1')
+    with pytest.raises(ReportError, match=code):
+        exports.publish(actor, report['id'], 1, 'p1')
+
+
+def test_complete_workflow_still_requires_studio_offline_bundle(settings):
+    """即使科学快照成功，缺少同提交展示包仍不能导出空工作流。"""
+    class Producer:
+        """上游边界提供固定编译样例，快照落盘使用真实实现。"""
+        async def collect(self, *args):
+            """完整返回样例编译记录，不代表Studio集成验收。"""
+            return {'kind': 'workflow-canvas', 'compilation': {'awf_yaml': 'name: sample'}}, {'run_id': 'run1'}
+
+    async def scenario():
+        """公开固化与保存流程建立真实成功快照，再尝试发布。"""
+        exports, reports = services(settings)
+        actor = Actor('u', 'p', 't', True, False)
+        snapshots = exports.snapshots
+        snapshots.producer = Producer()
+        report = reports.create(actor, '工作流', Document(), 'r1')
+        operation = await snapshots.create(actor, None, report['id'], 's1', {'kind': 'workflow-canvas'})
+        await snapshots.tasks[operation['id']]
+        identity = snapshots.operation(actor, report['id'], operation['id'])['snapshot_id']
+        report = reports.save(actor, report['id'], 1, Document(elements=[Element(id='workflow', type='workflow-canvas', jobs=['j1'], snapshots={'j1': identity})]), 'r2', name='工作流')
+        with pytest.raises(ReportError, match='studio_offline_bundle_missing'):
+            exports.publish(actor, report['id'], report['revision'], 'p1')
+        await snapshots.close()
+    asyncio.run(scenario())
+
+
+def test_viewer_requires_clean_matching_build_metadata(settings):
+    """安装清单与实际HTML不符或含未提交代码时不生成可发布文件。"""
+    import hashlib
+    from ai4e_report.modules.exports.freeze import freeze
+
+    exports, reports = services(settings)
+    actor = Actor('u', 'p', 't', True, False)
+    web = exports.settings.web_root
+    content = b'<html>fixed studio</html>'
+    (web / 'studio-viewer.html').write_bytes(content)
+    report = {'id': 'r', 'revision': 1, 'name': 'fixed', 'document': Document(elements=[Element(id='flow', type='workflow-canvas', snapshots={'j': 's'})]).model_dump()}
+
+    class FixedSnapshots:
+        """仅替换快照读边界，测试导出程序闭包的清单校验。"""
+        def read(self, *args):
+            """返回明确的最小固定科学夹具。"""
+            return {'id': 's', 'data': {'kind': 'workflow-canvas'}, 'provenance': {}}
+
+    metadata = {'protocol': 1, 'revision': 'a' * 40, 'dirty': True, 'sha256': hashlib.sha256(content).hexdigest()}
+    for wrong in [metadata, {**metadata, 'dirty': False, 'sha256': '0' * 64}]:
+        (web / 'studio-viewer.json').write_text(json.dumps(wrong))
+        with pytest.raises(ReportError, match='studio_bundle_invalid'):
+            freeze(actor, report, FixedSnapshots(), web, 100_000)
+    (web / 'studio-viewer.json').write_text(json.dumps({**metadata, 'dirty': False}))
+    package, _, _ = freeze(actor, report, FixedSnapshots(), web, 100_000)
+    assert package['studioBuild']['revision'] == 'a' * 40
+    assert package['studioPage'] == content.decode()

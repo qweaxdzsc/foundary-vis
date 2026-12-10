@@ -1,0 +1,17 @@
+$ vitest run
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - import "./plugins/elementManifest" without a file extension (vite.config.ts:5:33). Add the file extension
+  - import "../src/elements/registry" without a file extension (plugins/elementManifest.ts:3:36). Add the file extension
+  - import "../api/types" without a file extension (src/elements/registry.ts:3:30). Add the file extension
+  - import "../api/client" without a file extension (src/elements/registry.ts:4:31). Add the file extension
+  - import "../reader/ElementView" without a file extension (src/elements/registry.ts:5:35). Add the file extension
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.5 /Users/jinzonghui/T3_working/dojo_vis-report/report/web
+
+
+ Test Files  4 passed (4)
+      Tests  12 passed (12)
+   Start at  09:40:32
+   Duration  1.22s (environment 52%, import 42%, tests 4%, transform 1%)
+

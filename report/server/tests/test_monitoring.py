@@ -1,0 +1,77 @@
+"""真实HTTP协议适配与分页检查点测试，不冒充真实MLflow运行。"""
+import asyncio
+import copy
+
+import httpx
+import pytest
+
+from ai4e_report.adapters.control import Actor, ControlClient, Credentials
+from ai4e_report.adapters.control.monitoring import ControlMonitoring
+from ai4e_report.contracts import Job, SourceRef
+from ai4e_report.infrastructure.errors import ReportError
+
+
+class MemoryCheckpoint:
+    """单独测试监控算法，快照文件持久化在其他用例中覆盖。"""
+
+    def __init__(self):
+        """每个场景保留独立页状态。"""
+        self.values = {}
+
+    def load(self, key):
+        """模拟从已提交检查点恢复副本。"""
+        return copy.deepcopy(self.values.get(key))
+
+    def save(self, key, state, *, progress):
+        """保留原始页顺序，包括重复步号。"""
+        self.values[key] = copy.deepcopy(state)
+
+
+def test_all_20001_points_and_duplicate_steps_are_retained(settings):
+    """只用任务级目录，完整取21页，重复步号不合并。"""
+    async def scenario():
+        """HTTP替身明确记录每个实际查询路径和游标。"""
+        pages = []
+        original = [{'key': 'train/loss', 'step': index // 2, 'timestamp': index, 'value': 1 / (index + 1)} for index in range(20001)]
+
+        def respond(request):
+            """103记录的最后一条包含训练，模拟作业级截断风险。"""
+            if request.url.path.endswith('/monitoring'):
+                assert '/runs/' not in request.url.path
+                records = [{'id': f'r{i}', 'name': f'other{i}', 'attempt': 1, 'metrics': []} for i in range(102)]
+                records.append({'id': 'training', 'name': 'Train', 'call_path': 'Train', 'attempt': 1, 'metrics': [original[-1]], 'tags': []})
+                return httpx.Response(200, json={'status': 'ready', 'jobs': [{'id': 'run1', 'version_id': 'v1', 'tracking_runs': records}], 'truncated': False})
+            start = int(request.url.params.get('page_token', '0'))
+            pages.append(start)
+            end = min(start + 1000, len(original))
+            return httpx.Response(200, json={'metrics': original[start:end], 'next_page_token': str(end) if end < len(original) else None})
+
+        client = ControlClient(settings, httpx.MockTransport(respond))
+        monitor = ControlMonitoring(client)
+        actor, job = Actor('u1', 'p1', 't1', True, False), Job(key='j1', version_id='v1', revision=1, run_id='run1')
+        catalog = await monitor.catalog(actor, job, Credentials('cookie', 'csrf'))
+        assert [item['name'] for item in catalog['items']] == ['train/loss']
+        result = await monitor.history(actor, job, SourceRef(kind='metric', call_path='Train', key='train/loss'), Credentials('cookie', 'csrf'), MemoryCheckpoint())
+        assert result['points'] == original
+        assert len(pages) == 21
+        assert len({point['step'] for point in result['points']}) < len(result['points'])
+        await client.close()
+    asyncio.run(scenario())
+
+
+def test_repeating_page_token_does_not_claim_complete(settings):
+    """游标循环时明确失败，不返回部分曲线当完整曲线。"""
+    async def scenario():
+        """只替换已验证的逻辑记录定位，分页仍经真实客户端。"""
+        client = ControlClient(settings, httpx.MockTransport(lambda request: httpx.Response(200, json={'metrics': [], 'next_page_token': 'same'})))
+        monitor = ControlMonitoring(client)
+
+        async def resolve(*args):
+            """此场景专注异常游标，记录身份固定。"""
+            return {'id': 'training'}
+
+        monitor.resolve = resolve
+        with pytest.raises(ReportError, match='monitor_cursor_loop'):
+            await monitor.history(Actor('u', 'p', 't', True, False), Job(key='j', version_id='v', revision=1, run_id='run'), SourceRef(kind='metric', key='loss'), Credentials('cookie', 'csrf'), MemoryCheckpoint())
+        await client.close()
+    asyncio.run(scenario())
