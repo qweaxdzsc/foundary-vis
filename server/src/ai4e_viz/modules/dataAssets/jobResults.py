@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .externalSources import COMPOSITE_SUFFIXES, inspect_composite_references
-from .formats import ALL_MESH_SUFFIXES, UPLOAD_ALL_SUFFIXES, format_fields
+from .formats import ALL_MESH_SUFFIXES, DATA_SUFFIXES, UPLOAD_ALL_SUFFIXES, format_fields
 
 # Compute 布局：<任务目录>/<版本>-r<修订>/<作业>/outputs/<节点>/attempts/<尝试>/...
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
@@ -261,7 +261,6 @@ def job_result_bindings(context, identities):
         if fields['suffix'] in ALL_MESH_SUFFIXES:
             selected.append((row, server_file_binding(context, row['root_id'], row['relative_path'])))
         else:
-            from .dataPreview import DATA_SUFFIXES
             from .serverFiles import server_path
             server_path(context, row['root_id'], row['relative_path'], suffixes=DATA_SUFFIXES)
             data_files.append({'artifact_id': identity, 'root_id': row['root_id'], 'path': row['relative_path'],

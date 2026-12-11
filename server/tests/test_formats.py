@@ -129,3 +129,86 @@ def test_job_scan_lists_all_supported_formats_and_imports_data_files(tmp_path, m
     finally:
         runtime.shutdown()
         app.state.runtime = previous
+
+
+def test_job_imports_support_media_model3d_and_pointcloud(tmp_path, monkeypatch):
+    """作业导入支持图片/视频/三维模型/点云：图片与视频走 data_files 与媒体流接口，模型与点云进三维场景。"""
+    import shutil
+    from ai4e_viz.modules.dataAssets.access import task_policy
+    from ai4e_viz.modules.dataAssets.serverFiles import CASE_DIR
+
+    runs = tmp_path / 'runs'
+    job = runs / 'p/t/v1-r2/job-media'
+    attempt = job / 'outputs/Visualize_Visualize/attempts/001'
+    attempt.mkdir(parents=True)
+    (job / 'run_report.json').write_text('{"ok":true}')
+
+    shutil.copy2(CASE_DIR / 'video/wave_field.mp4', attempt / 'sim_evolution.mp4')
+    shutil.copy2(CASE_DIR / 'image/thermal_contour.png', attempt / 'diagnostics.png')
+    shutil.copy2(CASE_DIR / 'model3d/aerospace_capsule.glb', attempt / 'twin.glb')
+    shutil.copy2(CASE_DIR / 'pointcloud/helix_scan.pcd', attempt / 'scan.pcd')
+
+    monkeypatch.setenv('AI4E_VIS_RUNS_ROOT', str(runs))
+    monkeypatch.delenv('AI4E_VIS_WORK_ROOT', raising=False)
+    policy = task_policy({'project_id': 'p', 'task_id': 't'})
+    runtime, previous = Runtime(), app.state.runtime
+    app.state.runtime = runtime
+    try:
+        cid = runtime.register({
+            'username': 'tester', 'sources': [], 'bindings': [], 'job_results': [],
+            'file_roots': policy['file_roots'], 'job_root': policy['job_root'],
+            'scope': {'project_id': 'p', 'task_id': 't', 'scope_id': 'p:t', 'root': str(tmp_path / 'saved'), 'writable': True},
+        })['context_id']
+        with TestClient(app) as client:
+            items = {row['name']: row for row in client.get('/api/job-results', params={'context_id': cid}).json()['items']}
+            assert set(items) == {'sim_evolution.mp4', 'diagnostics.png', 'twin.glb', 'scan.pcd'}
+            assert items['sim_evolution.mp4']['view'] == 'video'
+            assert items['diagnostics.png']['view'] == 'image'
+            assert items['twin.glb']['view'] == 'mesh' and items['scan.pcd']['view'] == 'mesh'
+
+            sid = client.post('/api/phys/sessions', json={'context_id': cid, 'renderer': 'local'}).json()['session_id']
+            base = f'/api/phys/sessions/{sid}/job-imports'
+
+            # 1) 单独导入视频：不再 422，且媒体元信息与 Range 206 流式播放正常
+            vid_res = client.post(base, json={'context_id': cid, 'request_id': 'req-vid', 'artifact_ids': [items['sim_evolution.mp4']['artifact_id']]})
+            assert vid_res.status_code == 200, vid_res.text
+            assert vid_res.json()['source_ids'] == []
+            [vid_df] = vid_res.json()['data_files']
+            assert vid_df['view'] == 'video' and vid_df['file_name'] == 'sim_evolution.mp4'
+
+            vid_meta = client.get('/api/server-files/media-meta', params={'context_id': cid, 'root_id': vid_df['root_id'], 'path': vid_df['path']})
+            assert vid_meta.status_code == 200, vid_meta.text
+            assert vid_meta.json()['kind'] == 'video'
+
+            vid_stream = client.get(
+                '/api/server-files/media',
+                params={'context_id': cid, 'root_id': vid_df['root_id'], 'path': vid_df['path']},
+                headers={'Range': 'bytes=0-1023'},
+            )
+            assert vid_stream.status_code == 206, vid_stream.text
+            assert len(vid_stream.content) == 1024
+
+            # 2) 混合导入图片 + 三维模型(.glb) + 点云(.pcd)
+            mix_res = client.post(base, json={
+                'context_id': cid,
+                'request_id': 'req-mix',
+                'artifact_ids': [
+                    items['diagnostics.png']['artifact_id'],
+                    items['twin.glb']['artifact_id'],
+                    items['scan.pcd']['artifact_id'],
+                ],
+            })
+            assert mix_res.status_code == 200, mix_res.text
+            assert len(mix_res.json()['source_ids']) == 2
+            [img_df] = mix_res.json()['data_files']
+            assert img_df['view'] == 'image' and img_df['file_name'] == 'diagnostics.png'
+
+            img_meta = client.get('/api/server-files/media-meta', params={'context_id': cid, 'root_id': img_df['root_id'], 'path': img_df['path']})
+            assert img_meta.status_code == 200 and img_meta.json()['kind'] == 'image'
+            img_stream = client.get('/api/server-files/media', params={'context_id': cid, 'root_id': img_df['root_id'], 'path': img_df['path']})
+            assert img_stream.status_code == 200 and img_stream.headers['content-type'].startswith('image/png')
+
+            client.delete(f'/api/phys/sessions/{sid}', params={'context_id': cid})
+    finally:
+        runtime.shutdown()
+        app.state.runtime = previous
