@@ -64,10 +64,18 @@ libatomic运行依赖、PPT宽表溢出、Ajv离线CSP、外部iframe拖放、Ti
 
 ## 本地合并与发布边界
 
-Report本地main已通过合并提交`af177d3`纳入`feat/report-module 2bb7bba`。报告分支可达main，合并时整树与报告分支一致；相对`fe79140`的VIS `frontend/`、`server/`、`contracts/`均无差异。报告运行代码与最终镜像的`93d8bcc`一致。没有推送远端。
+Report本地main已通过合并提交`af177d3`纳入`feat/report-module 2bb7bba`。报告分支可达main，合并时整树与报告分支一致；相对`fe79140`的VIS `frontend/`、`server/`、`contracts/`均无差异。该次合并的报告运行代码与导出候选镜像的`93d8bcc`一致；后续局域网兼容修正另见下节。没有推送远端。
 
 原工作区11个未跟踪设计文件已逐文件核对，与报告分支副本完全一致；合并前保留源码外完整备份并移动原目录，合并后再次逐摘要核对，未删除原稿。备份位于`/Users/jinzonghui/T3_working/.report-backups/design-before-main-20261210T181042Z`，其中`verified-copy`和`moved-original`均保留。Git祖先、父提交及文件核对事实见 [本地合并证据](evidence/code-20261210/local-merge.json)。
 
 本地发布审阅包由`scripts/release-report-193.sh`在源码外生成，包含不可变镜像标识、同提交viewer、Compose/env/nginx候选及显式apply/rollback；不连接193。正式环境采用仍需要后续确认。
 
 193、正式nginx、Studio和VIS容器、正式报告服务均未发布/重启。代码合并、真实上游集成、正式发布与正式网页验收是不同状态，不能把本记录解释为设计全部阶段正式验收通过。
+
+## 局域网交互预览（2026-12-11）
+
+按用户要求启动本机局域网预览：`http://172.16.20.203:28094/`，监听`0.0.0.0:28094`。运行当前Report源码与此前同提交viewer构建，Control/VIS边界沿已标注的受控样例；预览数据从原隔离数据复制到源码外独立目录，含三个作业、20001点曲线、指标比较与生成VTP。它不是正式数据接入或193发布。
+
+HTTP局域网实测发现浏览器不发送Fetch Metadata，导致文件GET被拒绝。`fix/report-lan-preview`仅为GET/HEAD在缺该头时增加精确同源Referer校验，写入仍须CSRF头，现有跨站/权限检查继续执行。`test_access.py`共16项通过；实际LAN浏览器固定VTP读取200、scene ready且无错误提示。原有导出镜像与发布审阅包仍对应`93d8bcc`候选，不含本次鉴权兼容修正，正式采用前须重建。
+
+预览运行记录及日志在`/Users/jinzonghui/T3_working/.report-preview/20261210/`，页面使用演示身份且数据明确标注样例；服务按用户要求保留运行。未修改正式服务，未动现有未跟踪的`server/uv.lock`。
