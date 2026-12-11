@@ -290,3 +290,5 @@
 2026-12-10 Report含三维PDF逐页视觉检查：页面保留三维标题与控件，但WebGL科学图为空白，ready回执和导出成功不足以证明打印像素。改为切换print媒体前逐场景滚入视口，捕获同一冻结场景的实际GPU画面作为PDF/Office静态图，打印隐藏交互画布与控件；HTML继续使用原交互场景。随后重建候选并逐页复验。
 
 2026-12-10 Report实际Office逐页检查：YAML差异标题下嵌入图片纯白，而同数据直接截图可见。rendered仅表示曾渲染，按文档原顺序跳动截图时iframe合成层未重新绘制；改为阅读顺序逐项滚入视口并等待子frame两帧。新增Office嵌入图正文像素回归，旧空白文件失败、修复文件通过。三作业PPT来源单行过长也已核实，改为完整换行并预留页脚面积，避免裁掉来源。
+
+2026-12-11 Report局域网HTTP实测：页面和带CSRF头的JSON请求正常，vtk.js读取固定VTP返回403 csrf_required。非安全HTTP浏览器不发送Sec-Fetch-Site，原GET/HEAD资源补齐Cookie校验只接受该头。现仅在缺少Fetch Metadata时以精确同源Referer补证，仍拒绝跨站、错scheme/端口、无来源、错误CSRF、过期身份及无CSRF写入；16项访问边界用例通过，同一LAN浏览器VTP200且scene ready，无错误提示。

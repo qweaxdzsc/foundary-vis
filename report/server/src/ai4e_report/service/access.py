@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from http.cookies import SimpleCookie, CookieError
 import secrets
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Request, Depends
 
@@ -35,9 +36,17 @@ async def task_access(request: Request, project: str, task: str) -> Access:
         raise ReportError('same_origin_required', '报告仅接受同源访问', 403)
     if origin and origin.rstrip('/') != settings.public_origin:
         raise ReportError('same_origin_required', '报告仅接受同源访问', 403)
-    # img/video和浏览器下载不能附加请求头，仅同源浏览器可由双提交Cookie补齐。
-    if not supplied and fetch_site == 'same-origin' and request.method in {'GET', 'HEAD'}:
-        supplied = expected
+    # 局域网HTTP浏览器不发送Fetch Metadata；只读资源须以精确同源Referer补证，不能放宽写入或跨站请求。
+    if not supplied and request.method in {'GET', 'HEAD'}:
+        same_origin = fetch_site == 'same-origin'
+        if not fetch_site:
+            try:
+                referrer = urlsplit(request.headers.get('referer', ''))
+                same_origin = f'{referrer.scheme}://{referrer.netloc}' == settings.public_origin
+            except ValueError:
+                same_origin = False
+        if same_origin:
+            supplied = expected
     if not cookie or not expected:
         raise ReportError('login_required', '请登录后打开报告', 401)
     if not supplied or not secrets.compare_digest(expected.encode(), supplied.encode()):

@@ -35,6 +35,30 @@ def test_origin_and_double_submit_required(client, writer):
     assert client.get(ROOT, headers=browser).status_code == 200
 
 
+@pytest.mark.parametrize('referrer,status', [
+    ('http://172.16.20.203:28094/report/frame.html?project=p1&task=t1', 200),
+    ('http://172.16.20.203:28094/', 200),
+    ('http://172.16.20.203:28095/report/frame.html', 403),
+    ('https://172.16.20.203:28094/report/frame.html', 403),
+    ('http://172.16.20.203:28094.evil.example/', 403),
+    ('http://172.16.20.203:28094@evil.example/', 403),
+    ('http://evil.example/172.16.20.203:28094/', 403),
+    ('http://[invalid/', 403),
+    ('', 403),
+])
+def test_http_resource_requires_exact_referrer_without_fetch_metadata(client, writer, referrer, status):
+    """HTTP没有Fetch Metadata时仍保留Cookie、精确来源和每次Control鉴权。"""
+    client.app.state.settings = client.app.state.settings.model_copy(update={'public_origin': 'http://172.16.20.203:28094'})
+    headers = {'cookie': writer['cookie'], 'referer': referrer}
+    assert client.get(ROOT, headers=headers).status_code == status
+    if status == 200:
+        assert client.post(ROOT, headers=headers, json={'request_id': 'no-csrf-write'}).status_code == 403
+        assert client.get(ROOT, headers={**headers, 'sec-fetch-site': 'cross-site'}).status_code == 403
+        assert client.get(ROOT, headers={**headers, 'sec-fetch-site': 'same-site'}).status_code == 403
+        assert client.get(ROOT, headers={**headers, 'x-csrf-token': 'wrong'}).status_code == 403
+        assert client.get(ROOT, headers={**headers, 'cookie': writer['cookie'].replace('writer', 'expired')}).status_code == 401
+
+
 def test_publication_view_is_fixed_sandboxed_and_task_authorized(client, writer, tmp_path):
     """新窗口历史阅读不会获得应用域权限，拒绝过期账号和跨任务身份。"""
     web = tmp_path / 'web'
