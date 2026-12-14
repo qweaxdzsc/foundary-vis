@@ -45,10 +45,11 @@ class Exports:
         self.jobs = {}
         self.lock = RLock()
 
-    def create(self, context, asset_id, revision, options):
-        """从固定修订开始输出，生成摘要不会改变配置身份。"""
+    def create(self, context, asset_id, revision, options, *, saved_override: dict | None = None):
+        """从固定修订开始输出，生成摘要不会改变配置身份；支持直接导出任务工作区固定修订。"""
         scope = context["scope"]
-        saved = read_asset(scope, asset_id, revision)
+        saved = saved_override if saved_override is not None else read_asset(scope, asset_id, revision)
+        verify_asset = saved_override is None
         export_id = uuid4().hex
         record = {
             "export_id": export_id,
@@ -74,19 +75,25 @@ class Exports:
             child.close()
             self.jobs[export_id] = (process, scope, asset_id, staging)
 
+        def _read_current():
+            from ai4e_viz.infrastructure.storage.atomic import read_json
+            if verify_asset:
+                return get_export(scope, asset_id, export_id)
+            return read_json(contained(export_root(scope, asset_id, export_id, for_read=True), "manifest.json"))
+
         def finish():
             """执行当前工作区的异步回调，保持所属操作的生命周期。"""
             try:
                 response = parent.recv() if parent.poll(600) else {"error": "export_timeout"}
                 while "progress" in response:
                     with self.lock:
-                        current = get_export(scope, asset_id, export_id)
+                        current = _read_current()
                         if current["status"] == "canceled":
                             return
                         put_export(scope, asset_id, {**current, "progress": response["progress"]})
                     response = parent.recv() if parent.poll(600) else {"error": "export_timeout"}
                 with self.lock:
-                    current = get_export(scope, asset_id, export_id)
+                    current = _read_current()
                     if current["status"] == "canceled":
                         return
                     if response.get("error"):
@@ -111,7 +118,7 @@ class Exports:
                     put_export(scope, asset_id, {**record, "status": "succeeded", "files": files})
             except Exception as exc:  # noqa: BLE001 - 进程和界面边界必须返回可见失败，不能吞掉请求。
                 with self.lock:
-                    if get_export(scope, asset_id, export_id)["status"] != "canceled":
+                    if _read_current()["status"] != "canceled":
                         target = export_root(scope, asset_id, export_id)
                         for partial in target.iterdir():
                             if partial.is_file() and partial.name != "manifest.json":

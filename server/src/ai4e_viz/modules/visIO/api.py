@@ -1,12 +1,29 @@
 """三维配置和输出接口；不装配通用图表、推荐或报告 API。"""
+import secrets
 from typing import Annotated
-from fastapi import Path, Query, Body
+from fastapi import Path, Query, Body, Header, HTTPException
 from fastapi import APIRouter,Request
+from fastapi.responses import FileResponse
 from . import list_assets,read_asset
-from .application import save_scoped
+from .application import save_scoped, list_configurations_with_exports
 from .contracts import ExportJob
+from .internal import (
+    create_task_visualization_export,
+    get_task_visualization_export,
+    list_task_visualization_exports,
+    list_task_visualizations,
+    read_task_visualization,
+    resolve_task_visualization_export_file,
+)
 from ai4e_viz.modules.visPhysField.contracts import TaskWorkspaceInfo
 router=APIRouter(tags=['配置与导出'])
+
+
+def _require_control_token(request: Request, x_control_token: str) -> None:
+    """内部中转接口只认固定服务端控制令牌，拒绝浏览器会话直接访问。"""
+    expected = request.app.state.runtime.control_token
+    if not x_control_token or not secrets.compare_digest(x_control_token.encode(), expected.encode()):
+        raise HTTPException(403, 'vis_control_token_required')
 
 
 @router.get(
@@ -28,9 +45,10 @@ def read_task_workspace(
 
 
 @router.get('/api/visualizations', summary='列出已保存可视化配置', response_description='返回当前授权项目和任务作用域内的配置列表。')
-def list_configurations(request:Request,context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')]):
+def list_configurations(request:Request,context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], include_exports: bool = False):
     """列出独立工作台的已保存配置。"""
-    return {'items':list_assets(request.app.state.runtime.context(context_id)['scope'])}
+    scope = request.app.state.runtime.context(context_id)['scope']
+    return {'items': list_configurations_with_exports(scope) if include_exports else list_assets(scope)}
 
 
 @router.get('/api/visualizations/{visualization_id}', summary='读取可视化配置修订', response_description='返回指定固定修订；省略revision时读取最新修订。')
@@ -78,7 +96,7 @@ def download_export(visualization_id: Annotated[str, Path(description='已保存
     manifest = get_export(scope, visualization_id, export_id)
     if manifest['status'] != 'succeeded' or name not in [f['name'] for f in manifest['files']]:
         raise ValueError('export_file_not_committed')
-    return FileResponse(export_root(scope, visualization_id, export_id)/name, filename=name)
+    return FileResponse(export_root(scope, visualization_id, export_id, for_read=True)/name, filename=name)
 
 
 
@@ -92,4 +110,97 @@ async def upload_recording(visualization_id: Annotated[str, Path(description='�
         if len(content) > 256*1024*1024:
             raise ValueError('recording_too_large')
     return recording(request.app.state.runtime.context(context_id)['scope'], visualization_id, revision, bytes(content))
+
+
+@router.get('/api/internal/projects/{project_id}/tasks/{task_id}/visualizations', include_in_schema=False)
+def internal_list_visualizations(
+    project_id: str,
+    task_id: str,
+    request: Request,
+    run_id: str | None = None,
+    version_id: str | None = None,
+    x_control_token: str = Header(default=''),
+):
+    """供 Control 服务端按项目任务列举已保存可视化与任务共享工作区。"""
+    _require_control_token(request, x_control_token)
+    return {'items': list_task_visualizations(project_id, task_id, run_id=run_id, version_id=version_id)}
+
+
+@router.get('/api/internal/projects/{project_id}/tasks/{task_id}/visualizations/{visualization_id}', include_in_schema=False)
+def internal_read_visualization(
+    project_id: str,
+    task_id: str,
+    visualization_id: str,
+    request: Request,
+    revision: int | None = None,
+    x_control_token: str = Header(default=''),
+):
+    """供 Control 服务端读取指定可视化或工作区的固定修订配置。"""
+    _require_control_token(request, x_control_token)
+    return read_task_visualization(project_id, task_id, visualization_id, revision=revision)
+
+
+@router.get('/api/internal/projects/{project_id}/tasks/{task_id}/visualizations/{visualization_id}/exports', include_in_schema=False)
+def internal_list_exports(
+    project_id: str,
+    task_id: str,
+    visualization_id: str,
+    request: Request,
+    revision: int | None = None,
+    x_control_token: str = Header(default=''),
+):
+    """供 Control 服务端列举已有导出与录制清单，优先复用成品。"""
+    _require_control_token(request, x_control_token)
+    return {'items': list_task_visualization_exports(project_id, task_id, visualization_id, revision=revision)}
+
+
+@router.post('/api/internal/projects/{project_id}/tasks/{task_id}/visualizations/{visualization_id}/exports', status_code=202, response_model=ExportJob, response_model_exclude_unset=True, include_in_schema=False)
+def internal_create_export(
+    project_id: str,
+    task_id: str,
+    visualization_id: str,
+    request: Request,
+    payload: dict = Body(...),
+    x_control_token: str = Header(default=''),
+):
+    """供 Control 服务端按固定修订触发全格式（含 scene3d）无头导出。"""
+    _require_control_token(request, x_control_token)
+    return create_task_visualization_export(
+        request.app.state.runtime,
+        project_id,
+        task_id,
+        visualization_id,
+        revision=int(payload['revision']),
+        options=payload['options'],
+    )
+
+
+@router.get('/api/internal/projects/{project_id}/tasks/{task_id}/visualizations/{visualization_id}/exports/{export_id}', response_model=ExportJob, response_model_exclude_unset=True, include_in_schema=False)
+def internal_export_status(
+    project_id: str,
+    task_id: str,
+    visualization_id: str,
+    export_id: str,
+    request: Request,
+    x_control_token: str = Header(default=''),
+):
+    """供 Control 服务端轮询异步导出任务状态。"""
+    _require_control_token(request, x_control_token)
+    return get_task_visualization_export(project_id, task_id, visualization_id, export_id)
+
+
+@router.get('/api/internal/projects/{project_id}/tasks/{task_id}/visualizations/{visualization_id}/exports/{export_id}/files/{name}', include_in_schema=False)
+def internal_download_export(
+    project_id: str,
+    task_id: str,
+    visualization_id: str,
+    export_id: str,
+    name: str,
+    request: Request,
+    x_control_token: str = Header(default=''),
+):
+    """供 Control 服务端受控下载已提交导出文件字节。"""
+    _require_control_token(request, x_control_token)
+    path = resolve_task_visualization_export_file(project_id, task_id, visualization_id, export_id, name)
+    return FileResponse(path, filename=name)
 

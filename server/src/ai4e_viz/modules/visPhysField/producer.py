@@ -1,11 +1,137 @@
 """物理场输出生产器，只在显式请求时写入分配的暂存目录。"""
 
 import csv
+import json
 from pathlib import Path
 
 import vtk
 
+from .modules.fieldVisualization.view import camera_spec
 from .scene import Scene
+
+MAX_SCENE3D_SURFACE_POINTS = 5_000_000
+
+
+def _extract_polydata(mesh):
+    """把任意 VTK 数据集或复合数据集抽取为可序列化表面 vtkPolyData。"""
+    if mesh is None:
+        return None
+    if mesh.IsA("vtkPolyData"):
+        return mesh
+    if mesh.IsA("vtkCompositeDataSet"):
+        geom = vtk.vtkCompositeDataGeometryFilter()
+        geom.SetInputData(mesh)
+        geom.Update()
+        return geom.GetOutput()
+    surface = vtk.vtkDataSetSurfaceFilter()
+    surface.SetInputData(mesh)
+    surface.Update()
+    return surface.GetOutput()
+
+
+def _export_scene3d(scene, options: dict, output: Path) -> list[Path]:
+    """按固定修订输出报告三维组件契约（scene.json + 多对象 .vtp 表面网格），严格守五百万点预算。"""
+    views = scene.spec.get("views") or [{"id": 0}]
+    target_view_id = options.get("view", views[0]["id"])
+    view_idx = next((i for i, v in enumerate(views) if v["id"] == target_view_id), None)
+    if view_idx is None:
+        raise ValueError("export_view_missing")
+
+    renderer = scene.renderers[view_idx] if view_idx < len(scene.renderers) else None
+    background = list(renderer.GetBackground()) if renderer is not None else list(views[view_idx].get("background", [1.0, 1.0, 1.0]))
+    raw_camera = camera_spec(renderer.GetActiveCamera()) if renderer is not None else views[view_idx].get("camera")
+    camera = None
+    if isinstance(raw_camera, dict) and all(isinstance(raw_camera.get(k), (list, tuple)) and len(raw_camera[k]) == 3 for k in ("position", "focal_point", "view_up")):
+        camera = {
+            "position": [float(v) for v in raw_camera["position"]],
+            "focal_point": [float(v) for v in raw_camera["focal_point"]],
+            "view_up": [float(v) for v in raw_camera["view_up"]],
+            "parallel_projection": bool(raw_camera.get("parallel_projection", False)),
+        }
+        ps = raw_camera.get("parallel_scale")
+        if isinstance(ps, (int, float)) and ps > 0:
+            camera["parallel_scale"] = float(ps)
+
+    max_points = int(options.get("max_surface_points", MAX_SCENE3D_SURFACE_POINTS))
+    total_points = 0
+    objects: list[dict] = []
+    written: list[Path] = []
+    source_names = {s["id"]: s.get("name") or s["id"] for s in (scene.spec.get("sources") or []) if isinstance(s, dict) and s.get("id")}
+
+    for idx, layer in enumerate(scene.spec.get("layers") or []):
+        if not layer.get("visible", True):
+            continue
+        layer_view = layer.get("view", views[0]["id"])
+        if layer_view != target_view_id:
+            continue
+        mesh = scene.datasets.get(layer.get("input"))
+        poly = _extract_polydata(mesh)
+        if poly is None or poly.GetNumberOfPoints() == 0:
+            continue
+        pts = int(poly.GetNumberOfPoints())
+        total_points += pts
+        if total_points > max_points:
+            raise ValueError("scene3d_point_budget_exceeded")
+
+        filename = f"object_{idx}.vtp"
+        vtp_path = output / filename
+        writer = vtk.vtkXMLPolyDataWriter()
+        writer.SetFileName(str(vtp_path))
+        writer.SetInputData(poly)
+        writer.SetDataModeToAscii()
+        writer.SetCompressorTypeToNone()
+        if writer.Write() == 0 or not vtp_path.is_file() or vtp_path.stat().st_size == 0:
+            raise ValueError("scene3d_export_failed")
+        written.append(vtp_path)
+
+        style = layer.get("style") or {}
+        field = layer.get("field") or {}
+        obj: dict = {
+            "id": str(layer.get("id") or f"obj-{idx}"),
+            "name": str(layer.get("name") or source_names.get(layer.get("input"), layer.get("input") or f"对象 {idx + 1}")),
+            "file": filename,
+            "visible": True,
+        }
+        if isinstance(style.get("opacity"), (int, float)):
+            obj["opacity"] = float(style["opacity"])
+        if isinstance(style.get("color"), list) and len(style["color"]) == 3:
+            obj["color"] = [float(c) for c in style["color"]]
+        array_name = field.get("name") if isinstance(field, dict) else None
+        if array_name:
+            raw_assoc = str(field.get("association") or "point").lower()
+            assoc = "cells" if raw_assoc.startswith("cell") else "points"
+            attrs = poly.GetCellData() if assoc == "cells" else poly.GetPointData()
+            arr = attrs.GetArray(array_name)
+            if arr is None:
+                # 尝试在另一侧查找字段，确保清单字段与 VTP 数据严格一致
+                other_assoc = "points" if assoc == "cells" else "cells"
+                other_attrs = poly.GetPointData() if other_assoc == "points" else poly.GetCellData()
+                if other_attrs.GetArray(array_name) is not None:
+                    assoc = other_assoc
+                    arr = other_attrs.GetArray(array_name)
+            if arr is not None:
+                obj["array"] = str(array_name)
+                obj["association"] = assoc
+                rng = style.get("range") if isinstance(style.get("range"), list) and len(style["range"]) == 2 else None
+                if rng is not None:
+                    obj["range"] = [float(rng[0]), float(rng[1])]
+                else:
+                    lo, hi = arr.GetRange()
+                    obj["range"] = [float(lo), float(hi)]
+        objects.append(obj)
+
+    if not objects:
+        raise ValueError("scene3d_empty_scene")
+
+    manifest = {
+        "schema": 1,
+        "objects": objects,
+        "background": [float(c) for c in background[:3]],
+        **({"camera": camera} if isinstance(camera, dict) else {}),
+    }
+    scene_path = output / "scene.json"
+    scene_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return [scene_path, *written]
 
 
 def csv_value(value):
@@ -129,6 +255,8 @@ def produce(bindings: list, spec: dict, options: dict, output: Path, progress=No
             select_view()
             capture(scene, path, width, height, transparent)
             return [path]
+        if kind == "scene3d":
+            return _export_scene3d(scene, options, output)
         if kind not in ("png_sequence", "mp4"):
             raise ValueError("unsupported_export_format")
         times = options.get("times") or scene.times or [None]

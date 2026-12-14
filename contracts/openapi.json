@@ -7540,6 +7540,16 @@
               "title": "Context Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_exports",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Exports",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

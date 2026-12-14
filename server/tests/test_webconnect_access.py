@@ -232,7 +232,8 @@ def test_real_worker_file_save_render_and_user_boundary(connected, tmp_path):
         client.headers['cookie']='login=bob; foundry_control_csrf_token=csrf'
         assert client.get(base,params={'context_id':cid}).status_code==403
         bob=grant(client).json()['context_id']
-        assert client.get('/api/visualizations/'+asset_id,params={'context_id':bob}).status_code==404
+        # 同任务成员共享已保存可视化配置，但仍不可越权访问他人的活动 VTK 会话。
+        assert client.get('/api/visualizations/'+asset_id,params={'context_id':bob}).status_code==200
         assert client.get(base,params={'context_id':bob}).status_code in (403,422)
         client.headers['cookie']='login=alice; foundry_control_csrf_token=csrf'
         # 模拟刷新/重新登录：撤销旧context，再申请新身份和全新worker，实际apply固定来源。

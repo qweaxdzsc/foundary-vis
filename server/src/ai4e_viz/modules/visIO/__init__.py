@@ -2,4 +2,4 @@
 from .save import save_asset, read_asset
 from .assetRepository import list_assets
 from .exports import Exports, recording
-from .exportRepository import get_export, export_root
+from .exportRepository import get_export, export_root, list_exports

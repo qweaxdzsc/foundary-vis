@@ -8,7 +8,18 @@ from ai4e_viz.infrastructure.storage.atomic import digest, file_lock, identity
 
 from ai4e_viz.modules.visTaskManage import read_file_spec, validate_file_spec, write_file_spec
 
-from .assetRepository import asset_root, commit_index, get_asset, scope_root
+from .assetRepository import asset_root, asset_root_for_read, commit_index, get_asset, scope_root
+
+
+def _source_job_ids(spec: dict) -> list[str]:
+    """从声明式来源提取去重后的关联作业编号清单。"""
+    ids: list[str] = []
+    for source in (spec or {}).get("sources") or []:
+        origin = source.get("origin") if isinstance(source, dict) else None
+        job_id = str(origin.get("job_id") or "").strip() if isinstance(origin, dict) else ""
+        if job_id and job_id not in ids:
+            ids.append(job_id)
+    return ids
 
 
 def save_asset(
@@ -19,6 +30,7 @@ def save_asset(
     visualization_id: str | None = None,
     expected_revision: int = 0,
     request_id: str | None = None,
+    actor_id: str | None = None,
 ) -> dict:
     """在作用域内原子追加配置；重复请求返回原提交，冲突不覆盖。"""
     root = scope_root(scope, write=True)
@@ -58,6 +70,9 @@ def save_asset(
             "name": name.strip(),
             "revision": revision,
             "content_hash": content_hash,
+            "source_job_ids": _source_job_ids(spec),
+            "created_by": (old or {}).get("created_by") or actor_id,
+            "updated_by": actor_id or (old or {}).get("updated_by"),
             "created_at": old["created_at"] if old else now,
             "updated_at": now,
             "request_id": request_id,
@@ -76,12 +91,13 @@ def save_asset(
 
 
 def read_asset(scope: dict, asset_id: str, revision: int | None = None) -> dict:
-    """读取固定修订；历史配置摘要独立于后续导出。"""
+    """读取固定修订；历史配置摘要独立于后续导出，兼容历史个人目录回落。"""
+    folder = asset_root_for_read(scope, asset_id)
     record = get_asset(scope, asset_id)
     selected = revision or record["revision"]
     if selected > record["revision"]:
         raise ValueError("revision_not_committed")
-    spec = read_file_spec(asset_root(scope, asset_id), selected)
+    spec = read_file_spec(folder, selected)
     content_hash = digest(spec)
     expected = record.get("revision_hashes", {}).get(
         str(selected), record["content_hash"] if selected == record["revision"] else None

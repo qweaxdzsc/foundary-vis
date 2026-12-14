@@ -35,6 +35,8 @@ from .access import (
     access_enabled,
     active_access_context,
     authorize_context,
+    rebuild_task_bindings,
     remember_context_sources,
+    task_visualization_scope,
 )
 from .repository import get_access_context as stored_access_context

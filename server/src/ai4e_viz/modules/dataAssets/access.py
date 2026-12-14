@@ -10,7 +10,10 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 import httpx
+from ai4e_viz.modules.visTaskManage.taskScope import task_scope_id, task_scope_segments
 from .repository import get_access_context, save_access_context, source_context_history
+
+_HEX64 = re.compile(r'^[0-9a-f]{64}$')
 
 logger = logging.getLogger(__name__)
 TASK_SEGMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
@@ -175,6 +178,145 @@ async def authorize_context(context_id, headers):
     return value
 
 
+def task_visualization_scope(project_id: str, task_id: str, *, writable: bool = False, user_id: str | None = None, include_legacy: bool = True) -> dict:
+    """构造任务共享可视化存储作用域；保留历史个人目录只读回落，确保同任务协作可见且不丢旧数据。"""
+    root = os.getenv('AI4E_VIS_ACCESS_ROOT')
+    if not root or not Path(root).is_absolute():
+        raise AccessDenied(503, 'vis_output_scope_not_configured')
+    base = Path(root).expanduser().resolve()
+    proj_seg, task_seg = task_scope_segments(project_id, task_id)
+    shared_root = base / 'tasks' / proj_seg / task_seg / 'visualizations'
+    legacy_roots: list[str] = []
+    seen: set[Path] = {shared_root}
+    if include_legacy:
+        if user_id:
+            own_key = hashlib.sha256(json.dumps([user_id, project_id, task_id]).encode()).hexdigest()
+            own_dir = base / own_key / 'visualizations'
+            if own_dir.is_dir() and own_dir not in seen:
+                seen.add(own_dir)
+                legacy_roots.append(str(own_dir))
+        if base.is_dir():
+            for child in sorted(base.iterdir()):
+                if not child.is_dir() or not _HEX64.fullmatch(child.name):
+                    continue
+                cand = child / 'visualizations'
+                if not cand.is_dir() or cand in seen:
+                    continue
+                # 只纳入确实包含当前项目任务资产的旧个人目录，assetRepository 仍逐条核验归属。
+                for folder in cand.iterdir():
+                    meta = folder / 'asset.json'
+                    if not meta.is_file():
+                        continue
+                    try:
+                        doc = json.loads(meta.read_text(encoding='utf-8'))
+                    except (OSError, ValueError):
+                        continue
+                    if isinstance(doc, dict) and doc.get('project_id') == project_id and doc.get('task_id') == task_id:
+                        seen.add(cand)
+                        legacy_roots.append(str(cand))
+                        break
+    return {
+        'project_id': project_id,
+        'task_id': task_id,
+        'root': str(shared_root),
+        'scope_id': task_scope_id(project_id, task_id),
+        'writable': bool(writable),
+        'legacy_roots': legacy_roots,
+    }
+
+
+def rebuild_task_bindings(project_id: str, task_id: str, spec: dict, *, source_origins: dict | None = None) -> list[dict]:
+    """无浏览器会话时按当前任务授权策略重建只读数据绑定，供服务端中转按需渲染使用。"""
+    from .application import resolve_data_asset_file
+    from .externalSources import dependency_snapshot, fingerprint
+    from .serverFiles import CASE_DIR, CASES, EXAMPLES
+    from .upload_storage import resolve_task_upload_path
+
+    target = {'project_id': project_id, 'task_id': task_id}
+    policy = task_policy(target)
+    runs_dir = Path(policy['file_roots']['runs']['path']).resolve() if 'runs' in policy['file_roots'] else None
+    case_by_id = {cid: (CASE_DIR / item['path']).resolve() for cid, item in CASES.items()}
+    example_by_id = {eid: Path(val[1]).resolve() for eid, val in EXAMPLES.items()}
+    origins_map = source_origins if isinstance(source_origins, dict) else {}
+
+    bindings: list[dict] = []
+    seen_refs: set[str] = set()
+    for source in (spec or {}).get('sources') or []:
+        ref = source.get('ref')
+        if not isinstance(ref, dict):
+            continue
+        ref_key = json.dumps(ref, sort_keys=True, ensure_ascii=False)
+        if ref_key in seen_refs:
+            continue
+        origin = source.get('origin') if isinstance(source.get('origin'), dict) else {}
+        if not origin and source.get('id') in origins_map and isinstance(origins_map[source['id']], dict):
+            origin = origins_map[source['id']]
+        candidate: Path | None = None
+        asset_id = str(ref.get('asset_id') or '').strip()
+
+        # 1. 任务作业结果相对路径（受 runs_dir containment 严格约束）
+        rel_path = str(origin.get('relative_path') or '').strip()
+        if runs_dir is not None and rel_path and not rel_path.startswith('/') and '..' not in Path(rel_path).parts:
+            probe = (runs_dir / rel_path).resolve()
+            if probe.is_relative_to(runs_dir) and probe.exists():
+                candidate = probe
+
+        # 2. 任务级上传 OSS / 本地缓存路径
+        if candidate is None and rel_path:
+            task_up = resolve_task_upload_path(rel_path, project_id=project_id, task_id=task_id)
+            if task_up is not None and task_up.exists():
+                candidate = task_up.resolve()
+
+        # 3. 任务数据资产登记路径
+        if candidate is None and asset_id:
+            try:
+                _, uploaded = resolve_data_asset_file(asset_id, project_id=project_id, task_id=task_id)
+                resolved_up = Path(uploaded).resolve()
+                if resolved_up.exists():
+                    candidate = resolved_up
+            except (KeyError, ValueError, PermissionError, FileNotFoundError):
+                pass
+
+        # 4. 内置案例与示例目录
+        if candidate is None and asset_id:
+            if asset_id in example_by_id and example_by_id[asset_id].exists():
+                candidate = example_by_id[asset_id]
+            elif asset_id in case_by_id and case_by_id[asset_id].exists():
+                candidate = case_by_id[asset_id]
+
+        # 5. 从任务 runs 目录按 revision/sha256 兜底扫描（兼容未填 origin.relative_path 的旧保存记录）
+        expected_sha = str(ref.get('revision') or ref.get('sha256') or '').strip()
+        if candidate is None and runs_dir is not None and expected_sha and runs_dir.is_dir():
+            for path in runs_dir.rglob('*'):
+                if not path.is_file():
+                    continue
+                try:
+                    if fingerprint(path) == expected_sha:
+                        candidate = path.resolve()
+                        break
+                except OSError:
+                    continue
+
+        if candidate is None:
+            continue
+
+        entry: dict = {'ref': ref, 'path': str(candidate), 'access_task': dict(target)}
+        if ref.get('revision'):
+            entry['data_revision'] = ref['revision']
+        if origin:
+            entry['origin'] = dict(origin)
+        if candidate.is_file():
+            try:
+                deps = dependency_snapshot(candidate)
+                if deps:
+                    entry['dependencies'] = deps
+            except (OSError, ValueError):
+                pass
+        bindings.append(entry)
+        seen_refs.add(ref_key)
+    return bindings
+
+
 class AccessContexts:
     """用现有Runtime登记来源，服务器决定目录和输出路径。"""
     def __init__(self, runtime):
@@ -252,10 +394,14 @@ class AccessContexts:
         from .serverFiles import CASE_DIR, CASES, EXAMPLES
         from .upload_storage import resolve_task_upload_path
         target = {'project_id': body.project_id, 'task_id': body.task_id}
-        key = hashlib.sha256(json.dumps([identity['user_id'], body.project_id, body.task_id]).encode()).hexdigest()
+        shared_key = task_scope_id(body.project_id, body.task_id)
+        legacy_key = hashlib.sha256(json.dumps([identity['user_id'], body.project_id, body.task_id]).encode()).hexdigest()
         case_paths = {(CASE_DIR / item['path']).resolve() for item in CASES.values()}
         policies, tasks, bindings = {}, [target], {}
-        for record in source_context_history(identity['user_id'], key):
+        history = list(source_context_history(identity['user_id'], shared_key))
+        if legacy_key != shared_key:
+            history.extend(source_context_history(identity['user_id'], legacy_key))
+        for record in history:
             for binding in record.get('bindings', []):
                 task = binding.get('access_task', record['active_task'])
                 task_key = (task['project_id'], task['task_id'])
@@ -299,15 +445,12 @@ class AccessContexts:
     def _grant_verified(self, body, identity, previous, recovered):
         """原子发布目录和任务集合，避免与来源追加或另一次切换互相覆盖。"""
         target = {'project_id': body.project_id, 'task_id': body.task_id}
-        root = os.getenv('AI4E_VIS_ACCESS_ROOT')
-        if not root or not Path(root).is_absolute():
-            raise AccessDenied(503, 'vis_output_scope_not_configured')
-        key = hashlib.sha256(json.dumps([identity['user_id'], body.project_id, body.task_id]).encode()).hexdigest()
+        scope = task_visualization_scope(body.project_id, body.task_id, writable=identity['writable'], user_id=identity['user_id'])
         # 宿主只用任务目录；不存在时为空，不继承独立站的全局目录。
         policy = task_policy(target)
         context = {**(self.runtime.context(body.context_id) if previous else {}),
                    'username': identity['user_id'], 'user_id': identity['user_id'],
-                   'scope': {**target, 'root': str(Path(root)/key/'visualizations'), 'scope_id': key, 'writable': identity['writable']},
+                   'scope': scope,
                    'file_roots': policy['file_roots'], 'job_root': policy['job_root'], 'job_results': []}
         if not previous:
             context['bindings'] = recovered['bindings']
