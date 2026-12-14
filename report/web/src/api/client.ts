@@ -8,10 +8,11 @@ export class ApiError extends Error {
 
 export interface CatalogItem {
   id: string; name: string; type: string; group?: string; source: SourceRef; read_state: string
-  reason?: string; unit?: string | null; last_value?: number | null; step?: number; steps?: number[]; thumbnail?: string
+  reason?: string; unit?: string | null; last_value?: number | null; step?: number; steps?: number[]; points_count?: number; thumbnail?: string
+  kind?: string; revision?: number; format?: string
 }
 export interface Catalog { items: CatalogItem[]; state: string; truncated?: boolean; reason?: string; reason_code?: string }
-export interface JobDirectory { versions: { version_id: string; name: string; revision: number; jobs: { id: string; status: string; revision: number; created_at: string; submitted_at?: string; duration_seconds?: number | null }[]; truncated: boolean }[]; truncated: boolean; reason?: string }
+export interface JobDirectory { versions: { version_id: string; name: string; description?: string; revision: number; jobs: { id: string; status: string; revision: number; created_at: string; submitted_at?: string; duration_seconds?: number | null }[]; truncated: boolean }[]; truncated: boolean; reason?: string }
 export interface Operation { id: string; status: 'queued' | 'running' | 'needs_login' | 'succeeded' | 'failed' | 'canceled' | 'interrupted'; snapshot_id: string | null; progress: Record<string, number>; error_code: string | null }
 export interface Snapshot { id: string; kind: string; created_at: string; provenance: Record<string, unknown>; data: Record<string, unknown> }
 

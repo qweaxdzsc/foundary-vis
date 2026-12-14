@@ -206,6 +206,10 @@ class SnapshotService:
                 connection.execute('INSERT INTO snapshots VALUES(?,?,?,?,?,?,?)', (snapshot_id, actor.project_id, actor.task_id, payload['kind'], canonical(provenance).decode(), stored['sha256'], now))
                 expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
                 connection.execute("INSERT INTO snapshot_refs VALUES(?,?,'pending',?)", (report_id, snapshot_id, expiry))
+                # 缺输入是固定作业的可核实事实，通知编辑器刷新时保留已有内容。
+                if provenance.get('missing_input'):
+                    connection.execute('UPDATE snapshot_operations SET progress=? WHERE id=?',
+                                       (canonical({'missing_input': provenance['missing_input']}).decode(), identity))
                 connection.execute("UPDATE snapshot_operations SET status='succeeded',result=?,updated_at=?,error_code=NULL WHERE id=?", (snapshot_id, now, identity))
         except asyncio.CancelledError:
             self._status(identity, 'interrupted', 'operation_interrupted')

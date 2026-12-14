@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ReportApi } from '../src/api/client'
 import { emptyDocument, type ReportRecord } from '../src/api/types'
+import { importTiles } from '../src/builder/state/science'
 import { useEditor } from '../src/builder/state/editor'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -23,6 +24,27 @@ function editor(api: ReportApi) {
 }
 
 describe('保存调度', () => {
+  it('批量导入两条曲线与一张图片，首次保存含全部素材，整批可撤销重做', async () => {
+    const api = new ReportApi('p', 't', 'https://studio.test/report/frame.html')
+    api.create = vi.fn(async () => record('批量'))
+    const state = editor(api)
+    const tiles = ['residual', 'drag', 'pressure'].map((key, index) => ({
+      id: key, label: key, type: index === 2 ? 'image' : 'metric-curve',
+      source: { kind: index === 2 ? 'monitor-image' as const : 'metric' as const, key, attempt: 'latest' as const },
+    }))
+    const additions = tiles.map(tile => ({ id: tile.id, version: 1, type: tile.type, sources: [tile.source] }))
+    act(() => state().update(doc => importTiles(doc, tiles, additions)))
+    await act(async () => { await state().persist() })
+    const first = vi.mocked(api.create).mock.calls[0][1]
+    expect(first.tiles).toEqual(tiles)
+    expect(first.elements?.map(el => [el.id, el.layout?.x, el.layout?.y])).toEqual([
+      ['residual', 0, 0], ['drag', 6, 0], ['pressure', 0, 8],
+    ])
+    act(() => state().undo())
+    expect(state().document).toEqual(emptyDocument())
+    act(() => state().redo())
+    expect(state().document).toEqual(first)
+  })
   it('同一帧多个作业完成更新不会互相覆盖，撤销保持整条命令', () => {
     const state = editor(new ReportApi('p', 't', 'https://studio.test/report/frame.html'))
     act(() => state().change({ schema: 1, elements: [{ id: 'comparison', version: 1, type: 'curve-overlay', snapshots: { a: 'old-a', b: 'old-b' } }] }))

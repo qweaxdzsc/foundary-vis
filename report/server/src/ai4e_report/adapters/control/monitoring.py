@@ -81,8 +81,36 @@ class ControlMonitoring:
                 key = metric['key']
                 source = SourceRef(kind='metric', call_path=path, key=key)
                 identity = hashlib.sha256(source.model_dump_json().encode()).hexdigest()[:24]
-                items.append({'id': identity, 'name': key, 'group': path + '/' + (key.rsplit('/', 1)[0] if '/' in key else '其他指标'), 'type': 'metric-curve', 'last_value': metric.get('value'), 'step': metric.get('step'), 'unit': tags.get('unit.' + key), 'source': source.model_dump(exclude_none=True), 'read_state': 'ready'})
-        return {'items': items, 'state': catalog['state'], 'truncated': catalog['truncated']}
+                items.append({'id': identity, 'name': key, 'group': path + '/' + (key.rsplit('/', 1)[0] if '/' in key else '其他指标'), 'type': 'metric-curve', 'last_value': metric.get('value'), 'step': metric.get('step'), **({'points_count': metric.get('points_count') or metric.get('count')} if (metric.get('points_count') or metric.get('count')) is not None else {}), 'unit': tags.get('unit.' + key), 'source': source.model_dump(exclude_none=True), 'read_state': 'ready'})
+        state = catalog['state']
+        reason_map = {
+            'disabled': ('monitoring_disabled', '当前控制服务未启用 MLflow 监控'),
+            'unavailable': ('monitoring_unavailable', 'MLflow 监控服务暂不可用，请稍后重试'),
+        }
+        extra = {'reason_code': reason_map[state][0], 'reason': reason_map[state][1]} if state in reason_map else {}
+        return {'items': items, 'state': state, 'truncated': catalog['truncated'], **extra}
+
+    async def runtime_tags(self, actor: Actor, job: Job, credentials: Credentials) -> dict:
+        """从任务监控记录提取 Control 白名单透传的运行时/资源/实例标签，禁用或不可用时如实降级。"""
+        prefixes = ('awf.runtime.', 'awf.resource.', 'awf.instance.')
+        keep_keys = {'awf.monitor_protocol', 'awf.call_path', 'awf.experiment_name'}
+        try:
+            catalog = await self.records(actor, job, credentials)
+        except ReportError as error:
+            if error.status in {401, 403}:
+                raise
+            return {'state': 'unavailable', 'tags': {}, 'reason_code': error.code, 'reason': error.message}
+        state = catalog['state']
+        if state != 'ready':
+            reason = '当前控制服务未启用 MLflow 监控' if state == 'disabled' else 'MLflow 监控服务暂不可用'
+            return {'state': state, 'tags': {}, 'reason_code': 'monitoring_' + state, 'reason': reason}
+        tags: dict[str, str] = {}
+        for record in catalog['records']:
+            for item in record.get('tags', []):
+                key = str(item.get('key') or '')
+                if key in keep_keys or key.startswith(prefixes):
+                    tags[key] = str(item.get('value') or '')
+        return {'state': 'ready', 'tags': tags}
 
     async def preview(self, actor, job, source, credentials):
         """预览只加载抽样，返回明确标记防止被当成完整历史。"""

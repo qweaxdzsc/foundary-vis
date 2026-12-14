@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import zipfile
 
+from ...adapters.studio import StudioViewer, installed_viewer
 from ...contracts import Document
 from ...infrastructure.errors import ReportError
 
@@ -17,8 +18,8 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':')).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
 
 
-def freeze(actor, report, snapshots, web_root: Path, max_bytes):
-    """读取已成功的引用，不在导出时向上游重新取数。"""
+def freeze(actor, report, snapshots, web_root: Path, max_bytes, viewer: StudioViewer | None = None):
+    """只读取成功的科学快照，按需核对当前 Studio 阅读器。"""
     document = Document.model_validate(report['document'])
     if any(element.settings.get('operation_id') or element.settings.get('operation_ids') for element in document.elements):
         raise ReportError('snapshot_operation_pending', '报告仍有未完成的固化操作，请完成或移除后导出', 409)
@@ -56,18 +57,8 @@ def freeze(actor, report, snapshots, web_root: Path, max_bytes):
     package = {'name': report['name'], 'document': report['document'], 'revision': report['revision'], 'snapshots': values, 'files': files, 'element_types': element_types}
     studio_needed = any(element.type in {'workflow-canvas', 'parameters', 'parameter-diff', 'workflow-diff', 'change-list', 'yaml-diff', 'metric-comparison'} for element in document.elements)
     if studio_needed:
-        studio = web_root / 'studio-viewer.html'
-        if not studio.is_file():
-            raise ReportError('studio_offline_bundle_missing', '报告包含工作流或差异表，尚缺Studio同提交离线展示包', 503)
-        metadata = web_root / 'studio-viewer.json'
-        try:
-            build = json.loads(metadata.read_text())
-            content = studio.read_bytes()
-            if build.get('protocol') != 1 or build.get('dirty') is not False or not isinstance(build.get('revision'), str) or len(build['revision']) != 40 or build.get('sha256') != hashlib.sha256(content).hexdigest():
-                raise ValueError('invalid fixed viewer')
-        except (OSError, ValueError, TypeError) as error:
-            raise ReportError('studio_bundle_invalid', 'Studio展示包来源或摘要不匹配，请重新安装同提交的干净构建', 503) from error
-        package['studioPage'] = content.decode()
+        build, page = viewer.load() if viewer is not None else installed_viewer(web_root)
+        package['studioPage'] = page
         package['studioBuild'] = build
     markup = shell.read_text()
     policy = "default-src 'none'; script-src 'unsafe-inline' blob: data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; frame-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"

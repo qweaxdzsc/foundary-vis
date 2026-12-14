@@ -95,7 +95,7 @@ def test_complete_workflow_still_requires_studio_offline_bundle(settings):
 
     async def scenario():
         """公开固化与保存流程建立真实成功快照，再尝试发布。"""
-        exports, reports = services(settings)
+        exports, reports = services(settings.model_copy(update={'studio_viewer_origin': None}))
         actor = Actor('u', 'p', 't', True, False)
         snapshots = exports.snapshots
         snapshots.producer = Producer()
@@ -118,7 +118,7 @@ def test_viewer_requires_clean_matching_build_metadata(settings):
     exports, reports = services(settings)
     actor = Actor('u', 'p', 't', True, False)
     web = exports.settings.web_root
-    content = b'<html>fixed studio</html>'
+    content = b'<html><head><meta name="studio-revision" content="' + b'a' * 40 + b'"></head></html>'
     (web / 'studio-viewer.html').write_bytes(content)
     report = {'id': 'r', 'revision': 1, 'name': 'fixed', 'document': Document(elements=[Element(id='flow', type='workflow-canvas', snapshots={'j': 's'})]).model_dump()}
 
@@ -137,3 +137,74 @@ def test_viewer_requires_clean_matching_build_metadata(settings):
     package, _, _ = freeze(actor, report, FixedSnapshots(), web, 100_000)
     assert package['studioBuild']['revision'] == 'a' * 40
     assert package['studioPage'] == content.decode()
+
+
+def test_studio_upgrade_preserves_publication_and_skips_unused_viewer(settings):
+    """同一实例跨版本发布和导出，历史下载、纯文字及权限失败均不访问 Studio。"""
+    import hashlib
+    import httpx
+
+    class Producer:
+        """仅模拟工作流的科学输入，持久化和发布使用真实实现。"""
+        async def collect(self, *args):
+            """创建一个可被发布的已完成快照。"""
+            return {'kind': 'workflow-canvas', 'compilation': {'awf_yaml': 'name: sample'}}, {'run_id': 'run1'}
+
+    calls = []
+    revision = 'a' * 40
+
+    def studio(request):
+        """替换公开静态服务器，记录每次核对版本及实际下载的次数。"""
+        assert request.url.host == 'studio.example' and not request.url.query
+        assert not {'authorization', 'cookie', 'x-csrf-token'} & request.headers.keys()
+        calls.append(request.url.path)
+        if not revision:
+            raise httpx.ReadTimeout('test')
+        body = f'<meta name="studio-revision" content="{revision}">'.encode()
+        if request.url.path == '/studio-viewer.json':
+            return httpx.Response(200, json={'protocol': 1, 'revision': revision, 'dirty': False, 'sha256': hashlib.sha256(body).hexdigest()})
+        assert request.url.path == '/studio-viewer.html'
+        return httpx.Response(200, content=body)
+
+    async def scenario():
+        """旧发布冻结 A，升级后并发提交只生成一次新文件，断网仍可读回 A。"""
+        nonlocal revision
+        exports, reports = services(settings)
+        exports.viewer.transport = httpx.MockTransport(studio)
+        actor = Actor('u', 'p', 't', True, False)
+        report_id = reports.create(actor, '工作流', Document(), 'r1')['id']
+        exports.publish(actor, report_id, 1, 'text')
+        snapshots = exports.snapshots
+        snapshots.producer = Producer()
+        operation = await snapshots.create(actor, None, report_id, 's1', {'kind': 'workflow-canvas'})
+        await snapshots.tasks[operation['id']]
+        identity = snapshots.operation(actor, report_id, operation['id'])['snapshot_id']
+        reports.save(actor, report_id, 1, Document(elements=[Element(id='flow', type='workflow-canvas', snapshots={'j': identity})]), 'r2')
+        with pytest.raises(ReportError, match='report_read_only'):
+            exports.publish(replace(actor, can_edit=False), report_id, 2, 'denied')
+        assert calls == []
+        pub = exports.publish(actor, report_id, 2, 'original')
+        original = exports.publication_html(actor, report_id, pub['id'])
+        assert revision.encode() in original
+        revision = 'b' * 40
+        tasks = await asyncio.gather(*(exports.create(actor, report_id, 2, 'html', 'new') for _ in range(2)))
+        assert tasks[0]['id'] == tasks[1]['id']
+        await asyncio.gather(*exports.tasks.values())
+        updated = exports.download(actor, report_id, tasks[0]['id'])[1]
+        assert revision.encode() in updated and updated != original
+        new_pub = exports.publish(actor, report_id, 2, 'updated')
+        assert exports.publication_html(actor, report_id, new_pub['id']) == updated
+        assert calls.count('/studio-viewer.html') == 2 and calls.count('/studio-viewer.json') == 4
+        revision = None
+        with pytest.raises(ReportError, match='studio_bundle_unavailable'):
+            exports.publish(actor, report_id, 2, 'offline')
+        count = len(calls)
+        assert exports.publish(actor, report_id, 2, 'original') == pub
+        historical = await exports.create(actor, report_id, 2, 'html', 'history', pub['id'])
+        await asyncio.gather(*exports.tasks.values())
+        assert exports.download(actor, report_id, historical['id'])[1] == original
+        assert len(calls) == count
+        await snapshots.close()
+        await exports.close()
+
+    asyncio.run(scenario())

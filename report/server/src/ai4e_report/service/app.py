@@ -10,7 +10,7 @@ from ..infrastructure.config import Settings
 from ..infrastructure.errors import ReportError
 from ..infrastructure.persistence import Database
 from ..infrastructure.lease import RuntimeLease
-from ..adapters.control import ControlClient
+from ..adapters.control import ControlArtifacts, ControlClient, ControlVisualizations
 from ..modules.reports import ReportService
 from ..modules.reports.api import router as reports_router
 from ..modules.catalog import CatalogService
@@ -49,8 +49,12 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
     app.state.database = Database(settings.data_root)
     app.state.reports = ReportService(app.state.database, settings.max_document_bytes)
     app.state.blobs = BlobStore(settings.data_root, settings.max_snapshot_bytes)
-    app.state.vis_bridge = VisBridge(settings, app.state.blobs) if settings.artifact_provider == 'vis_bridge' else None
-    app.state.catalog = CatalogService(control, app.state.blobs, app.state.vis_bridge)
+    vis_provider = settings.effective_visualization_provider
+    needs_vis_bridge = settings.artifact_provider == 'vis_bridge' or vis_provider == 'vis_bridge'
+    app.state.vis_bridge = VisBridge(settings, app.state.blobs) if needs_vis_bridge else None
+    artifact_adapter = app.state.vis_bridge if settings.artifact_provider == 'vis_bridge' else ControlArtifacts(control, app.state.blobs)
+    vis_adapter = app.state.vis_bridge if vis_provider == 'vis_bridge' else ControlVisualizations(control, app.state.blobs)
+    app.state.catalog = CatalogService(control, app.state.blobs, artifact_adapter, vis_adapter)
     app.state.snapshots = SnapshotService(app.state.database, app.state.blobs, app.state.reports, app.state.catalog)
     app.state.reports.snapshots = app.state.snapshots
     app.state.exports = ExportService(app.state.database, app.state.blobs, app.state.reports, app.state.snapshots, settings)

@@ -34,5 +34,13 @@ export function directContext(): ReportContext | null {
   const params = new URL(location.href).searchParams
   const projectId = params.get('project'), taskId = params.get('task')
   if (!projectId || !taskId) return null
-  return { projectId, taskId, projectName: projectId, taskName: taskId, reportId: params.get('report') ?? undefined, theme: 'light', locale: 'zh' }
+  return {
+    projectId,
+    taskId,
+    projectName: params.get('projectName') || projectId,
+    taskName: params.get('taskName') || taskId,
+    reportId: params.get('report') ?? undefined,
+    theme: params.get('theme') === 'dark' ? 'dark' : 'light',
+    locale: params.get('locale') === 'en' ? 'en' : 'zh',
+  }
 }

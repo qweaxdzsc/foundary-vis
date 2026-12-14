@@ -1,5 +1,6 @@
 """报告专属VIS授权、稳定逻辑产物路径和固定修订PNG。"""
 import asyncio
+import base64
 import hashlib
 import io
 import json
@@ -23,7 +24,7 @@ class VisBridge:
     def __init__(self, settings, blobs, transport=None):
         """授权缓存只存内存，和用户工作台使用不同context。"""
         self.settings, self.blobs = settings, blobs
-        self.http = httpx.AsyncClient(base_url=settings.vis_url.rstrip('/') + '/', transport=transport, timeout=60, follow_redirects=False)
+        self.http = httpx.AsyncClient(base_url=settings.vis_url.rstrip('/') + '/', transport=transport, timeout=60, follow_redirects=False, trust_env=False)
         self.contexts = {}
         self.locks = {}
 
@@ -117,7 +118,7 @@ class VisBridge:
     async def visualizations(self, actor, credentials, job):
         """读取配置来源关联作业，多个来源都保留，未知来源不伪造关联。"""
         context = await self.context(actor, credentials)
-        listing = await self._request('GET', '/api/visualizations', credentials, params={'context_id': context})
+        listing = await self._request('GET', '/api/visualizations', credentials, params={'context_id': context, 'include_exports': True})
         items = []
         for item in listing.get('items', []):
             identity, revision = item.get('visualization_id'), item.get('revision')
@@ -128,8 +129,17 @@ class VisBridge:
             associated = {origin['job_id'] for origin in origins if origin.get('job_id')}
             if associated and job.run_id not in associated:
                 continue
-            source = SourceRef(kind='visualization', visualization_id=identity, revision=revision)
-            items.append({'id': identity + ':' + str(revision), 'name': item.get('name', identity), 'type': 'visualization', 'group': '已保存的可视化' if associated else '未关联作业', 'source': source.model_dump(exclude_none=True), 'read_state': 'ready'})
+            for entry in item.get('exports') or []:
+                eid = entry.get('export_id')
+                if not eid or entry.get('revision') != revision or entry.get('status') != 'succeeded' or entry.get('format') != 'png':
+                    continue
+                if not any(f.get('name', '').lower().endswith('.png') for f in entry.get('files') or []):
+                    continue
+                source = SourceRef(kind='visualization', visualization_id=identity, revision=revision, export_id=eid)
+                items.append({'id': f'{identity}:{revision}:{eid}', 'name': f"{item.get('name', identity)} · 图片 · {eid[:8]}",
+                              'type': 'visualization', 'format': 'png', 'revision': revision,
+                              'group': '可视化成品' if associated else '未关联作业',
+                              'source': source.model_dump(exclude_none=True), 'read_state': 'ready'})
         return context, items
 
     async def catalog(self, actor, credentials, job, source):
@@ -153,10 +163,26 @@ class VisBridge:
         return context, matches[0]
 
     async def preview(self, actor, credentials, job, source):
-        """表格仅预览首200行；媒体预览由完整固化入口分别处理。"""
+        """表格仅预览首200行；图片返回缩放缩略图供目录预览。"""
+        if source.kind == 'visualization':
+            content, _ = await self._read_png(actor, credentials, job, source)
+            with Image.open(io.BytesIO(content)) as image:
+                image.thumbnail((480, 300))
+                out = io.BytesIO()
+                image.save(out, format='PNG')
+            return {'thumbnail': 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode(), 'sampled': True}
         if source.kind != 'artifact':
-            raise ReportError('preview_not_available', '此项预览需要先生成固定修订图片', 409)
+            raise ReportError('preview_not_available', '此项没有图片预览', 409)
         context, item = await self._artifact(actor, credentials, job, source)
+        if item['type'] == 'image':
+            params = {'context_id': context, 'root_id': 'runs', 'path': item['_vis_path']}
+            data, _ = await self._request('GET', '/api/server-files/media', credentials, params=params, binary=True)
+            cleaned = clean_image(data)
+            with Image.open(io.BytesIO(cleaned)) as img:
+                img.thumbnail((480, 300))
+                buf = io.BytesIO()
+                img.save(buf, format='PNG')
+            return {'thumbnail': 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode(), 'sampled': True}
         if item['type'] != 'table':
             raise ReportError('preview_not_available', '此媒体将在导入时固化，目录显示类型图标', 409)
         return await self._request('GET', '/api/server-files/preview', credentials, params={'context_id': context, 'root_id': 'runs', 'path': item['_vis_path'], 'offset': 0, 'limit': 200})
@@ -170,7 +196,14 @@ class VisBridge:
         source = sources[0]
         provenance = {**provenance, 'provider': 'vis_bridge'}
         if source.kind == 'visualization':
-            return await self._visualization(actor, credentials, job, source, checkpoint, provenance)
+            if kind != 'visualization':
+                raise ReportError('material_type_mismatch', '临时来源仅提供已导出的 PNG 成品', 409)
+            content, configuration = await self._read_png(actor, credentials, job, source)
+            stored = self.blobs.put(content)
+            return {'kind': 'visualization', 'configuration': configuration, 'files': [
+                {'name': 'visualization.png', 'media_type': 'image/png', **stored}], 'static': True}, {
+                **provenance, 'visualization_id': source.visualization_id, 'revision': source.revision,
+                'export_id': source.export_id, 'export_format': 'png'}
         if source.kind != 'artifact':
             raise ReportError('material_not_supported', '此来源尚不能完整固化', 503)
         context, item = await self._artifact(actor, credentials, job, source)
@@ -218,10 +251,10 @@ class VisBridge:
                 break
         return {'kind': 'table', 'columns': columns, 'rows': rows, 'total_rows': total, 'parsed': True, 'note': '由临时来源解析，数值来自原文件；此快照不是原文件'}, provenance
 
-    async def _visualization(self, actor, credentials, job, source, checkpoint, provenance):
-        """固定修订输出是异步任务，不能把202响应当PNG。"""
-        if not source.visualization_id or not source.revision:
-            raise ReportError('visualization_revision_required', '必须选择可视化的固定修订')
+    async def _read_png(self, actor, credentials, job, source):
+        """只下载选定输出；没有成品身份的旧磁贴需重新选择，已有快照不变。"""
+        if not source.visualization_id or not source.revision or not source.export_id:
+            raise ReportError('visualization_export_unavailable', '请从目录重新选择已有成品', 409)
         context = await self.context(actor, credentials)
         base = '/api/visualizations/' + quote(source.visualization_id, safe='')
         configuration = await self._request('GET', base, credentials, params={'context_id': context, 'revision': source.revision})
@@ -230,32 +263,16 @@ class VisBridge:
             raise ReportError('visualization_job_mismatch', '该可视化不属于当前选择的作业', 403)
         if configuration.get('revision') != source.revision:
             raise ReportError('visualization_revision_mismatch', '可视化修订与选择不一致', 409)
-        saved = checkpoint.load('visualization-export')
-        if saved:
-            export_id = saved['export_id']
-        else:
-            operation = await self._request('POST', base + '/exports', credentials, body={'context_id': context, 'revision': source.revision, 'options': {'format': 'png', 'width': 1600, 'height': 1000}})
-            export_id = operation.get('export_id')
-            if not export_id:
-                raise ReportError('vis_protocol_error', '可视化输出未返回任务身份', 502)
-            checkpoint.save('visualization-export', {'export_id': export_id}, progress={'outputs': 0})
-        for _ in range(600):
-            operation = await self._request('GET', base + '/exports/' + quote(export_id, safe=''), credentials, params={'context_id': context})
-            if operation.get('revision') != source.revision or operation.get('visualization_id') != source.visualization_id:
-                raise ReportError('visualization_revision_mismatch', '可视化输出不属于所选固定修订', 409)
-            if operation.get('status') == 'succeeded':
-                break
-            if operation.get('status') in {'failed', 'canceled'}:
-                raise ReportError('visualization_export_failed', '此固定修订的图片输出失败，请重试', 409)
-            await asyncio.sleep(0.5)
-        else:
-            raise ReportError('visualization_export_timeout', '固定修订的图片仍未生成，可稍后续取', 504)
+        export_id = source.export_id
+        operation = await self._request('GET', base + '/exports/' + quote(export_id, safe=''), credentials, params={'context_id': context})
+        if (operation.get('export_id') != export_id or operation.get('visualization_id') != source.visualization_id
+                or operation.get('revision') != source.revision or operation.get('format') != 'png'
+                or operation.get('status') != 'succeeded'):
+            raise ReportError('visualization_export_unavailable', '此成品不可用，请刷新目录', 409)
         files = [item for item in operation.get('files', []) if item.get('name', '').lower().endswith('.png')]
         if not files:
             raise ReportError('visualization_export_empty', '成功输出中没有PNG图片', 502)
         content, media_type = await self._request('GET', base + '/exports/' + quote(export_id, safe='') + '/files/' + quote(files[0]['name'], safe=''), credentials, params={'context_id': context}, binary=True)
         if files[0].get('sha256') and hashlib.sha256(content).hexdigest() != files[0]['sha256']:
             raise ReportError('visualization_file_changed', '可视化输出文件摘要不匹配', 409)
-        content, media_type = clean_image(content), 'image/png'
-        stored = self.blobs.put(content)
-        return {'kind': 'visualization', 'configuration': configuration, 'files': [{'name': 'visualization.png', 'media_type': media_type, **stored}], 'static': True}, {**provenance, 'visualization_id': source.visualization_id, 'revision': source.revision}
+        return clean_image(content), configuration

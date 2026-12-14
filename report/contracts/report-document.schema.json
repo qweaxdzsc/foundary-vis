@@ -247,6 +247,21 @@
           "default": null,
           "title": "Case"
         },
+        "export_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.:@-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Export Id"
+        },
         "key": {
           "anyOf": [
             {
@@ -378,6 +393,14 @@
         },
         "source": {
           "$ref": "#/$defs/SourceRef"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "maxItems": 8,
+          "title": "Sources",
+          "type": "array"
         },
         "type": {
           "maxLength": 64,

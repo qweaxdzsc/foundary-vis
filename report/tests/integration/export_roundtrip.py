@@ -67,7 +67,7 @@ async def scenario(web_root, output, stress=False, with_viewer=False):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='report-export-data-') as temporary:
         root = Path(temporary)
-        settings = Settings(data_root=root, control_url='https://unused.invalid/api/v1', public_origin='https://unused.invalid', web_root=web_root)
+        settings = Settings(studio_viewer_origin=None, data_root=root, control_url='https://unused.invalid/api/v1', public_origin='https://unused.invalid', web_root=web_root)
         database, blobs = Database(root), BlobStore(root, settings.max_snapshot_bytes)
         reports = ReportService(database, settings.max_document_bytes)
         snapshots = SnapshotService(database, blobs, reports, SampleProducer(blobs))

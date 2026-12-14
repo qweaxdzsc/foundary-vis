@@ -17,19 +17,30 @@ uv build --wheel --project report/server
 启动时显式提供源码外、独占的POSIX数据根，固定Control地址与公开origin。数据根不得放在对象存储上；SQLite实例使用文件锁，不能两个写入进程共用。服务读取`REPORT_WEB_ROOT`，缺构建时明确503。
 
 ```sh
+# 连接 staging Control（注意必须包含 /api/v1 前缀）
 REPORT_CONTROL_URL=https://staging.foundry.uniforceai.com/api/v1 \
 REPORT_PUBLIC_ORIGIN=https://staging.foundry.uniforceai.com \
 REPORT_WEB_ROOT=/绝对路径/report-web \
 PYTHONPATH=report/server/src \
 /Users/jinzonghui/T3_working/dojo_vis/.venv/bin/python -P -m ai4e_report \
   --data-root /独立数据盘/report --host 127.0.0.1 --port 8092
+
+# 本地三方同源联调：Control(6838) + Report(8092) + Studio(6836)
+# 1) Report 后端：REPORT_CONTROL_URL=http://127.0.0.1:6838/api/v1 REPORT_PUBLIC_ORIGIN=http://127.0.0.1:6836
+# 2) Studio 开发服：STUDIO_CONTROL_TARGET=http://127.0.0.1:6838 STUDIO_VIS_TARGET=http://127.0.0.1:8091 STUDIO_REPORT_TARGET=http://127.0.0.1:8092 pnpm local
 ```
 
-生产配置示例在`deploy/report.env.example`。凭据来自当前HTTP请求且只在内存转发，不写配置、快照、导出或日志。`vis_bridge`仍是默认产物来源；运行中只取当前能读到的内容，明确不可读与截断，不填造结果。
+生产配置示例在`deploy/report.env.example`。凭据来自当前HTTP请求且只在内存转发，不写配置、快照、导出或日志。`REPORT_ARTIFACT_PROVIDER`与`REPORT_VISUALIZATION_PROVIDER`可独立配置（默认均为`vis_bridge`，后者未设置时跟随前者）；切为`control`后，可视化列表、缩略图预览、已完成成品的只读导入（`png`/`scene3d`/`mp4`/`webm`/`csv`/`png_sequence`）均经Control公开中转路由完成（需在Control配置`CONTROL_VIS_BASE_URL`与`CONTROL_VIS_CONTROL_TOKEN`，并与VIS的`AI4E_VIS_CONTROL_TOKEN`一致）。导入按固定修订和 export_id 标识成品；不再由报告创建 VIS 导出任务。旧版 vis_bridge 仅列举现成 PNG，需要 VIS 支持 include_exports。运行中只取当前能读到的内容，明确不可读与截断，不填造结果。
 
 ## Studio共享viewer
 
-Studio最新任务分支构建同时产生在线`embed/viewer.html`与离线`studio-viewer.html/json`。Report只安装产物，不导入Studio源码。离线包需使用干净提交构建；安装和每次冻结都校验协议、提交和实际HTML摘要。
+工作流画布通过 Studio 的 `ReadOnlyCanvas` 挂载编辑器原有的 `Canvas`、`NodeCard` 和 `FoundryLine`。只读会话接收固定文档，节点发生重叠时复用修订回放的位置避让逻辑，快照坐标不变。`VersionCompareDag` 只供版本比较使用。Report 负责传递内容和分配显示区域，画布内核由 Studio 维护。
+
+[画布同步方案与验收](../docs/report/studio-canvas-sync.md)记录分仓改动、版本时序和回退方式。正常部署只需一次安装支持同步的 Report。之后由 Studio 同一次构建发布在线入口 `/embed/viewer.html`、清单 `/studio-viewer.json` 和离线单文件 `/studio-viewer.html`。在线草稿重新打开后跟随 Studio。新发布或从草稿导出时，Report 向 Studio 核对清单，仅在缓存缺失或版本变化时取包。旧发布及离线文件保留原阅读器。Studio 不可达或校验失败时，相关新导出明确失败。
+
+默认读取 `REPORT_PUBLIC_ORIGIN`，要求 HTTPS 或同机回环地址。局域网 HTTP 联调让浏览器继续访问原局域网地址，同时在 Report 服务端设置 `REPORT_STUDIO_VIEWER_ORIGIN=http://127.0.0.1:6836`。开发服仅提供与当前干净提交匹配的 Studio 构建，修改 Studio 后执行常规构建。服务端请求不携带用户凭据，网关须允许 Report 直接读取这两个静态文件。
+
+仅隔离安装使用 `REPORT_STUDIO_VIEWER_ORIGIN=installed`，先构建 Report 前端，再显式安装离线包。
 
 ```sh
 python3 report/scripts/install-studio-viewer.py \
@@ -40,7 +51,7 @@ python3 report/scripts/install-studio-viewer.py \
 
 `--allow-dirty`仅用于明确的安装排障；正式冻结仍拒绝dirty构建。在线宿主提供`/embed/viewer.html`，Report入口为`/vis-backend/report/frame.html`，任务路由由Studio持有。消息只含公开任务身份和选定意图，不含Cookie/CSRF或任意服务URL。包含工作流/差异的报告缺少正确viewer时拒绝导出。
 
-基础镜像：`docker build -f deploy/Dockerfile.report -t <镜像> --build-arg REPORT_REVISION=<提交> .`。把已校验的viewer两文件放在独立构建上下文，使用`deploy/Dockerfile.report-viewer`和`--build-arg REPORT_BASE=<不可变基础镜像摘要>`组成候选。镜像仅含报告、Chromium、Office导出和必要媒体/字体依赖，不含VIS服务。
+基础镜像：`docker build -f deploy/Dockerfile.report -t <镜像> --build-arg REPORT_REVISION=<提交> .`。同步模式直接使用基础镜像。仅隔离模式把已校验的viewer两文件放在独立构建上下文，使用`deploy/Dockerfile.report-viewer`和`--build-arg REPORT_BASE=<不可变基础镜像摘要>`组成候选。镜像仅含报告、Chromium、Office导出和必要媒体/字体依赖，不含VIS服务。
 
 ## 用户如何编辑与扩展
 
@@ -73,4 +84,4 @@ ai4e-report --data-root /data/report gc
 
 `python3 report/scripts/provider-parity.py bridge.zip control.zip --output parity.json`核对真实导出包的清单、所有字节摘要和完整科学值。工具不切换来源；全任务、多成员、运行中和固定修订的真实上游四项条件未满足前，保留bridge。
 
-`scripts/release-report-193.sh <新输出目录> <镜像摘要> <viewer目录>`只生成本地审阅包，不访问193。`report/release/apply.sh`和`rollback.sh`为另行授权后在目标机器显式执行的容器更新/备份恢复脚本；网关和Studio更新仍需配套发布审核。脚本本次仅做语法检查，未在193执行。正式发布及Agent正式网页冒烟是两项独立验收，不能以本地测试替代。
+`scripts/release-report-193.sh <新输出目录> <镜像摘要> [隔离安装的viewer目录]`只生成本地审阅包，不访问193。`report/release/apply.sh`和`rollback.sh`为另行授权后在目标机器显式执行的容器更新/备份恢复脚本；网关和Studio更新仍需配套发布审核。两种本地审阅包均已检查，未在193执行。正式发布及Agent正式网页冒烟是两项独立验收，不能以本地测试替代。

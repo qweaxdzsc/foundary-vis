@@ -16,13 +16,14 @@ from .metrics import evaluation_metrics
 class CatalogService:
     """统一素材门面，对外不暴露底层临时提供方身份。"""
 
-    def __init__(self, control, blobs, artifacts=None):
-        """仅装配公开适配器，不访问VIS内部文件或类。"""
+    def __init__(self, control, blobs, artifacts=None, visualizations=None):
+        """分别装配作业产物与可视化提供方，互不冲突，不访问VIS内部类。"""
         self.resources = ControlResources(control)
         self.monitoring = ControlMonitoring(control)
         self.images = MonitorImages(self.monitoring, blobs)
         self.blobs = blobs
         self.artifacts = artifacts
+        self.visualizations = visualizations if visualizations is not None else artifacts
         self.cache = CatalogCache()
         self.running_ttl = control.settings.running_catalog_ttl
 
@@ -54,7 +55,7 @@ class CatalogService:
             return cached
         value = await self._catalog(actor, credentials, job, source)
         if value.get('state') != 'unavailable':
-            ttl = 3600 if run.get('status') in {'succeeded', 'failed', 'canceled', 'completed'} else self.running_ttl
+            ttl = self.running_ttl if source == 'visualizations' or run.get('status') not in {'succeeded', 'failed', 'canceled', 'completed'} else 3600
             self.cache.write(key, value, ttl)
         return value
 
@@ -67,7 +68,9 @@ class CatalogService:
                 return await self.images.catalog(actor, job, credentials)
             if source == 'overview':
                 return {'state': 'ready', 'items': [{'id': kind, 'name': name, 'type': kind, 'source': {'kind': ref}, 'read_state': 'ready'} for kind, name, ref in [('job-info', '作业信息', 'run'), ('key-metrics', '关键指标', 'run'), ('steps', '步骤与用时', 'run'), ('environment', '运行环境', 'environment'), ('workflow-canvas', '工作流画布', 'compilation'), ('parameters', '参数表', 'compilation'), ('yaml', 'YAML原文', 'compilation')]], 'truncated': False}
-            if source in {'artifacts', 'visualizations', 'images'} and self.artifacts:
+            if source == 'visualizations' and self.visualizations:
+                return await self.visualizations.catalog(actor, credentials, job, source)
+            if source in {'artifacts', 'images'} and self.artifacts:
                 return await self.artifacts.catalog(actor, credentials, job, source)
             raise ReportError('source_not_available', '此来源尚未提供可读取的接口', 503)
         except ReportError as error:
@@ -92,6 +95,8 @@ class CatalogService:
             return await self.monitoring.preview(actor, job, source, credentials)
         if source.kind == 'monitor-image':
             return await self.images.preview(actor, job, source, credentials)
+        if source.kind == 'visualization' and self.visualizations:
+            return await self.visualizations.preview(actor, credentials, job, source)
         if self.artifacts:
             return await self.artifacts.preview(actor, credentials, job, source)
         raise ReportError('preview_not_available', '此素材暂不能预览', 503)
@@ -105,17 +110,60 @@ class CatalogService:
             raise ReportError('run_required', '此素材需要选择一次真实运行')
         run = await self.resources.run(actor, job, credentials) if job.run_id else None
         provenance = {'version_id': job.version_id, 'run_id': job.run_id, 'job_name': job.display_name, 'status': run.get('status') if run else None, 'sources': payload['sources'], 'provider': 'control'}
-        if kind in {'job-info', 'steps'}:
+        if kind == 'job-info':
             return {'kind': kind, 'run': run}, provenance
+        if kind == 'steps':
+            step_run = await self.resources.steps(actor, job, credentials)
+            data = {'kind': kind, 'run': step_run}
+            # 监控记录可能并行、跨日期，不能替代步骤或用于计算作业总耗时。
+            if not step_run.get('steps'):
+                try:
+                    catalog = await self.monitoring.records(actor, job, credentials)
+                except ReportError as error:
+                    if error.status in {401, 403}:
+                        raise
+                    data['monitoring_state'] = 'unavailable'
+                else:
+                    data['monitoring_state'] = 'truncated' if catalog['truncated'] else catalog['state']
+                    if data['monitoring_state'] == 'ready':
+                        fields = ('name', 'call_path', 'status', 'start_time', 'end_time')
+                        data['tracking_runs'] = [{key: item.get(key) for key in fields} for item in catalog['records']]
+            if not step_run.get('steps') or step_run.get('steps_warning'):
+                provenance['missing_input'] = 'steps'
+            return data, provenance
         if kind in {'workflow-canvas', 'parameters', 'yaml'}:
-            compilation = await self.resources.compilation(actor, job, credentials)
+            compilation = await self.resources.compilation(actor, job, credentials, include_document=kind != 'yaml')
             compilation = dict(compilation)
-            if isinstance(compilation.get('awf_yaml'), str):
-                compilation['awf_yaml'] = redact_yaml(compilation['awf_yaml'])
+            text = compilation.pop('awf_yaml', None)
+            if kind == 'yaml':
+                compilation.pop('document', None)
+                state, safe = 'missing', ''
+                if isinstance(text, str) and text.strip():
+                    digest = compilation.get('yaml_sha256')
+                    if not digest:
+                        state = 'unverified'
+                    elif hashlib.sha256(text.encode()).hexdigest() != digest:
+                        state = 'mismatch'
+                    else:
+                        safe = redact_yaml(text)
+                        state = 'verified'
+                        if safe.startswith('[原文无法安全解析') or safe.strip() == 'null\n...':
+                            state, safe = 'invalid', ''
+                compilation.update(awf_yaml=safe, yaml_state=state)
+                provenance.update(yaml_state=state, redacted=bool(safe))
             provenance.update({'compilation_id': compilation.get('id'), 'revision': compilation.get('revision')})
+            if compilation.get('document_source') == 'revision' or not job.run_id:
+                provenance['document_source'] = 'revision'
+            document = compilation.get('document')
+            has_nodes = isinstance(document, dict) and bool(document.get('nodes'))
+            if not (compilation.get('awf_yaml') if kind == 'yaml' else has_nodes):
+                provenance['missing_input'] = 'yaml' if kind == 'yaml' else 'nodes'
             return {'kind': kind, 'compilation': compilation}, provenance
         if kind == 'environment':
-            return {'kind': kind, 'environment': await self.resources.environment(actor, job, credentials)}, provenance
+            env = await self.resources.environment(actor, job, credentials, monitoring=self.monitoring)
+            if env['source_states']['details']['state'] != 'ready':
+                provenance['missing_input'] = 'environment'
+            return {'kind': kind, 'environment': env}, provenance
         if kind == 'key-metrics':
             try:
                 records = await self.monitoring.records(actor, job, credentials)
@@ -163,6 +211,8 @@ class CatalogService:
             return {'kind': kind, 'series': series}, provenance
         if kind == 'image' and len(sources) == 1 and sources[0].kind == 'monitor-image':
             return await self.images.collect(actor, job, sources[0], credentials, provenance)
+        if sources and sources[0].kind == 'visualization' and self.visualizations:
+            return await self.visualizations.collect(actor, credentials, job, kind, sources, checkpoint, provenance)
         if self.artifacts:
             return await self.artifacts.collect(actor, credentials, job, kind, sources, checkpoint, provenance)
         raise ReportError('material_not_supported', '该素材的完整固化能力尚未就绪', 503)

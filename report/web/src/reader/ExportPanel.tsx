@@ -5,8 +5,9 @@ import { ReportApi, type ExportOperation, type Publication } from '../api/client
 import { identity, type Document } from '../api/types'
 
 /** 导出请求失败不会自动用另一个修订重试。 */
-export function ExportPanel({ api, open, canEdit, document, flush, onClose }: { api: ReportApi; open: boolean; canEdit: boolean; document: Document; flush: () => Promise<{ id: string; revision: number }>; onClose: () => void }) {
-  const [format, setFormat] = useState('html'), [operation, setOperation] = useState<ExportOperation | null>(null), [publications, setPublications] = useState<Publication[]>([]), [reportId, setReportId] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+export function ExportPanel({ api, open, initialFormat = 'html', canEdit, document, flush, onClose }: { api: ReportApi; open: boolean; initialFormat?: string; canEdit: boolean; document: Document; flush: () => Promise<{ id: string; revision: number }>; onClose: () => void }) {
+  const [format, setFormat] = useState(initialFormat), [operation, setOperation] = useState<ExportOperation | null>(null), [publications, setPublications] = useState<Publication[]>([]), [reportId, setReportId] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  useEffect(() => { if (open) setFormat(initialFormat) }, [open, initialFormat])
   useEffect(() => { if (!open) return; let active = true; setError(''); void flush().then(async record => { if (active) { setReportId(record.id); setPublications(await api.publications(record.id)) } }, error => { if (active) setError(error.message) }); return () => { active = false } }, [open, api])
   useEffect(() => {
     if (!operation || !['queued', 'running'].includes(operation.status)) return

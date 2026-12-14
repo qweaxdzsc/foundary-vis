@@ -1,32 +1,278 @@
-/** 真实网格内容与标题拖柄；拖动期间屏蔽iframe避免指针流中断。 */
-import { useEffect, useState, type DragEvent } from 'react'
-import { Button, Empty } from 'antd'
-import { GripHorizontal, Trash2 } from 'lucide-react'
+/** 白色纸面 12 列网格画布：无框清爽排版、顶边拖柄、实时落点虚线框与空白双模板起始页。 */
+import { useState, type DragEvent, type RefObject } from 'react'
+import { Button } from 'antd'
+import { FolderInput, Pencil } from 'lucide-react'
 import { GridLayout, useContainerWidth, type Layout as GridItems } from 'react-grid-layout'
-import type { Element } from '../../api/types'
+import type { Element, Job, Layout, Tile } from '../../api/types'
 import { elementDefinition } from '../../elements/registry'
-import { contents } from '../../reader/contents'
+import { contents, elementTitle } from '../../reader/contents'
 import { ElementView, type ReaderSource } from '../../reader/ElementView'
+import { normalizeJobStatus } from '../../theme/theme'
+import { dropTarget, insertAtLayout } from './layout'
+
+export interface DragPayload {
+  type?: string
+  tile?: Tile
+}
+
+/** 编辑显示标题时只改报告设置，不重取数据、不覆盖原始名称。 */
+export function EditableTitle({ title, editable, onSave }: {
+  title: string; editable: boolean; onSave: (title: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  if (!editable) return <h4>{title}</h4>
+  if (!editing) return (
+    <h4>
+      <button className="rename-title" type="button" aria-label={'修改标题 ' + title} title="修改标题" onClick={() => setEditing(true)}>
+        <span>{title}</span><Pencil size={13} />
+      </button>
+    </h4>
+  )
+  return (
+    <input className="edit-title" aria-label="编辑元素标题" maxLength={200} defaultValue={title} autoFocus
+      onFocus={e => e.currentTarget.select()}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Escape') event.currentTarget.value = title
+        if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+      }}
+      onBlur={event => {
+        const next = event.currentTarget.value.trim()
+        setEditing(false)
+        if (next && next !== title) onSave(next)
+      }}
+    />
+  )
+}
 
 /** 元素内容只读快照，布局在一次拖放结束后作为一条命令提交。 */
-export function Canvas({ elements, source, selected, editable, onSelect, onLayout, onRemove, onSettings, onDrop }: { elements: Element[]; source: ReaderSource; selected: string | null; editable: boolean; onSelect: (id: string) => void; onLayout: (layout: GridItems) => void; onRemove: (id: string) => void; onSettings: (id: string, value: Record<string, unknown>) => void; onDrop: (event: DragEvent, target?: string, region?: 'before' | 'after' | 'middle') => void }) {
-  const { width, containerRef, mounted } = useContainerWidth(), [dragging, setDragging] = useState(false)
-  const [externalDragging, setExternalDragging] = useState(false)
-  useEffect(() => {
-    // 外部素材的原生拖放也要穿过iframe；仅网格内部拖动的回调无法覆盖此路径。
-    const start = (event: globalThis.DragEvent) => { if (event.dataTransfer?.types.includes('application/x-foundry-report')) setExternalDragging(true) }
-    const finish = () => setExternalDragging(false)
-    window.addEventListener('dragstart', start); window.addEventListener('dragend', finish); window.addEventListener('drop', finish)
-    return () => { window.removeEventListener('dragstart', start); window.removeEventListener('dragend', finish); window.removeEventListener('drop', finish) }
-  }, [])
-  const layout = elements.map(item => ({ i: item.id, x: item.layout?.x ?? 0, y: item.layout?.y ?? 0, w: item.layout?.w ?? 6, h: item.layout?.h ?? 8, minW: elementDefinition(item.type)?.minW ?? 1, minH: elementDefinition(item.type)?.minH ?? 1 }))
-  return <div ref={containerRef} className={'report-canvas' + (dragging || externalDragging ? ' report-dragging' : '')} onDragOver={event => { if (editable) event.preventDefault() }} onDrop={event => { if (editable) { event.preventDefault(); onDrop(event) } }}>
-    {!elements.length && <Empty description="从左侧点击或拖入元素，开始整理科学报告"/>}
-    {mounted && <GridLayout width={width} layout={layout} gridConfig={{ cols: 12, rowHeight: 24, margin: [12, 12], containerPadding: [0, 0] }} dragConfig={{ enabled: editable, handle: '.report-drag-handle' }} resizeConfig={{ enabled: editable }} onDragStart={() => setDragging(true)} onResizeStart={() => setDragging(true)} onDragStop={items => { setDragging(false); onLayout(items) }} onResizeStop={items => { setDragging(false); onLayout(items) }}>
-      {elements.map(element => <article id={element.id} key={element.id} className={'report-element' + (selected === element.id && editable ? ' selected' : '')} onClick={() => onSelect(element.id)} onDragOver={event => { if (editable) { event.preventDefault(); event.stopPropagation() } }} onDrop={event => { if (!editable) return; event.preventDefault(); event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(), ratio = (event.clientY - rect.top) / rect.height; onDrop(event, element.id, ratio < .3 ? 'before' : ratio > .7 ? 'after' : 'middle') }}>
-        <header className="report-drag-handle">{editable && <GripHorizontal size={14}/>}<strong>{String(element.settings?.title || elementDefinition(element.type)?.name || element.type)}</strong>{editable && <Button size="small" type="text" aria-label="删除元素" icon={<Trash2 size={13}/>} onClick={event => { event.stopPropagation(); onRemove(element.id) }}/>}</header>
-        <div className="report-element-body"><ElementView element={element} headings={contents(elements)} source={source} editable={editable} onSettings={value => onSettings(element.id, value)}/></div>
-      </article>)}
-    </GridLayout>}
-  </div>
+export function Canvas({
+  reportName, onRename,
+  elements,
+  jobs,
+  currentJob,
+  source,
+  selected,
+  editable,
+  dragPayloadRef,
+  onSelect,
+  onLayout,
+  onSettings,
+  onBusyChange,
+  onDropAt,
+  onMergeMetric,
+  onOpenLoader,
+  onApplyTrainTemplate,
+  onApplyCompareTemplate,
+}: {
+  reportName?: string
+  onRename: (name: string) => void
+  elements: Element[]
+  jobs: Job[]
+  currentJob?: Job
+  source: ReaderSource
+  selected: string | null
+  editable: boolean
+  dragPayloadRef: RefObject<DragPayload | undefined>
+  onSelect: (id: string | null) => void
+  onLayout: (layout: GridItems) => void
+  onSettings: (id: string, value: Record<string, unknown>) => void
+  onBusyChange: (busy: boolean) => void
+  onDropAt: (payload: DragPayload, pos: Required<Layout>) => void
+  onMergeMetric: (targetId: string, tile: Tile) => void
+  onOpenLoader: () => void
+  onApplyTrainTemplate: () => void
+  onApplyCompareTemplate: () => void
+}) {
+  const { width, containerRef, mounted } = useContainerWidth()
+  const [ghost, setGhost] = useState<Required<Layout> | null>(null)
+  const [onto, setOnto] = useState<string | null>(null)
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    const payload = dragPayloadRef.current
+    if (!payload || !editable) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+
+    // 指标磁贴拖到同一作业曲线中部：高亮“加入这张图”
+    if (payload.tile?.type === 'metric-curve' && currentJob) {
+      const el = (event.target as HTMLElement).closest?.('.item') as HTMLElement | null
+      const hit = el ? elements.find(item => item.id === el.dataset.item) : undefined
+      if (hit?.type === 'metric-curve' && hit.jobs?.length === 1 && hit.jobs[0] === currentJob.key && el) {
+        const rect = el.getBoundingClientRect()
+        if (Math.abs((event.clientY - rect.top) / rect.height - 0.5) < 0.3) {
+          setOnto(hit.id)
+          setGhost(null)
+          return
+        }
+      }
+    }
+    setOnto(null)
+
+    const gridEl = event.currentTarget.querySelector('.grid')
+    if (!gridEl) return
+    const box = gridEl.getBoundingClientRect()
+    const defType = payload.tile?.type ?? payload.type ?? 'text'
+    const def = elementDefinition(defType)
+    const size = { w: def?.w ?? 6, h: def?.h ?? 8 }
+    const col = Math.max(0, Math.min(11, Math.floor((event.clientX - box.left) / ((box.width + 16) / 12))))
+    const row = Math.max(0, Math.floor((event.clientY - box.top) / 40))
+    const next = dropTarget(elements, col, row, size)
+    if (!ghost || ghost.x !== next.x || ghost.y !== next.y || ghost.w !== next.w || ghost.h !== next.h) {
+      setGhost(next)
+    }
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const payload = dragPayloadRef.current
+    if (!payload || !editable) {
+      setGhost(null)
+      setOnto(null)
+      onBusyChange(false)
+      return
+    }
+    if (onto && payload.tile) {
+      onMergeMetric(onto, payload.tile)
+    } else if (ghost) {
+      onDropAt(payload, ghost)
+    }
+    setGhost(null)
+    setOnto(null)
+    onBusyChange(false)
+  }
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setGhost(null)
+      setOnto(null)
+    }
+  }
+
+  const shown: (Element | { id: 'ghost'; layout: Required<Layout> })[] = ghost
+    ? insertAtLayout(elements, { id: 'ghost', type: 'text', version: 1, layout: ghost }, ghost)
+    : elements
+
+  const layoutItems = shown.map(item => ({
+    i: item.id,
+    x: item.layout?.x ?? 0,
+    y: item.layout?.y ?? 0,
+    w: item.layout?.w ?? 6,
+    h: item.layout?.h ?? 8,
+    minW: item.id === 'ghost' ? 2 : (elementDefinition((item as Element).type)?.minW ?? 3),
+    minH: item.id === 'ghost' ? 2 : (elementDefinition((item as Element).type)?.minH ?? 2),
+  }))
+
+  const headings = contents(elements)
+  const succeededJobs = jobs.filter(j => normalizeJobStatus(j.status).kind === 'ok')
+  const trainDisabled = succeededJobs.length < 1
+  const compareDisabled = succeededJobs.length < 2
+
+  return (
+    <main className="stage">
+      <div
+        className="paper"
+        onDragEnter={handleDragOver}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onDragLeave={handleDragLeave}
+        onClick={event => {
+          if (!(event.target as HTMLElement).closest('.item')) onSelect(null)
+        }}
+      >
+        {reportName !== undefined && (editable
+          ? <input className="paper-name" aria-label="报告标题" maxLength={200} value={reportName} onChange={e => onRename(e.target.value)} />
+          : <h1 className="paper-name">{reportName}</h1>)}
+        <div ref={containerRef}>
+          {mounted && (
+            <GridLayout
+              className="grid"
+              width={width}
+              layout={layoutItems}
+              gridConfig={{ cols: 12, rowHeight: 28, margin: [16, 12], containerPadding: [0, 0] }}
+              dragConfig={{ enabled: editable, handle: '.grab' }}
+              resizeConfig={{ enabled: editable, handles: ['se'] }}
+              onDragStart={() => onBusyChange(true)}
+              onResizeStart={() => onBusyChange(true)}
+              onDragStop={items => {
+                onBusyChange(false)
+                onLayout(items)
+              }}
+              onResizeStop={items => {
+                onBusyChange(false)
+                onLayout(items)
+              }}
+            >
+              {shown.map(raw => {
+                if (raw.id === 'ghost') return <div key="ghost" className="ghost" />
+                const element = raw as Element
+                const def = elementDefinition(element.type)
+                const isSelected = selected === element.id && editable
+                const isOnto = onto === element.id
+                const title = elementTitle(element, def?.name)
+                return (
+                  <section
+                    id={element.id}
+                    key={element.id}
+                    data-item={element.id}
+                    data-kind={element.type}
+                    className={`item${isSelected ? ' sel' : ''}${isOnto ? ' onto' : ''}`}
+                    onMouseDownCapture={() => editable && onSelect(element.id)}
+                  >
+                    {editable && <div className="grab" title="拖动" />}
+                    {isOnto && <b className="hint">加入这张图</b>}
+                    {title && <EditableTitle title={title} editable={editable}
+                      onSave={value => onSettings(element.id, { ...element.settings, title: value, customTitle: true })} />}
+                    <div className="item-body">
+                      <ElementView
+                        element={element}
+                        jobs={jobs}
+                        headings={headings}
+                        source={source}
+                        editable={editable}
+                        onSettings={value => onSettings(element.id, value)}
+                      />
+                    </div>
+                  </section>
+                )
+              })}
+            </GridLayout>
+          )}
+        </div>
+
+        {!shown.length && editable && (
+          <div className="start">
+            <h2>{jobs.length ? '从模板开始，或拖入元素' : '先加载作业'}</h2>
+            {!jobs.length && (
+              <Button type="primary" icon={<FolderInput size={15} />} onClick={onOpenLoader}>
+                加载作业
+              </Button>
+            )}
+            <div className="tpls">
+              <button type="button" disabled={trainDisabled} onClick={onApplyTrainTemplate}>
+                <i className="mini train">
+                  <b />
+                  <b />
+                  <b />
+                  <b />
+                </i>
+                <strong>训练报告</strong>
+                <small>{trainDisabled ? '加载成功的作业后可用' : '关键指标、结果图、曲线、画布'}</small>
+              </button>
+              <button type="button" disabled={compareDisabled} onClick={onApplyCompareTemplate}>
+                <i className="mini compare">
+                  <b />
+                  <b />
+                  <b />
+                  <b />
+                </i>
+                <strong>对比报告</strong>
+                <small>{compareDisabled ? '加载至少 2 个成功的作业后可用' : '参数差异、叠加曲线、指标对比'}</small>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  )
 }

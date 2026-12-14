@@ -940,6 +940,8 @@ export interface components {
             call_path?: string | null;
             /** Case */
             case?: string | null;
+            /** Export Id */
+            export_id?: string | null;
             /** Key */
             key?: string | null;
             /**
@@ -987,6 +989,8 @@ export interface components {
              */
             label: string;
             source: components["schemas"]["SourceRef"];
+            /** Sources */
+            sources?: components["schemas"]["SourceRef"][];
             /** Type */
             type: string;
         };

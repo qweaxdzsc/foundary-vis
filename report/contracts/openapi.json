@@ -886,6 +886,20 @@
             ],
             "title": "Case"
           },
+          "export_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.:@-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Id"
+          },
           "key": {
             "anyOf": [
               {
@@ -1051,6 +1065,14 @@
           },
           "source": {
             "$ref": "#/components/schemas/SourceRef"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "maxItems": 8,
+            "title": "Sources",
+            "type": "array"
           },
           "type": {
             "maxLength": 64,
