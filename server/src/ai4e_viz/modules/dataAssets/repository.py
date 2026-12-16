@@ -238,7 +238,12 @@ def source_context_history(user_id: str, scope_id: str) -> list[dict]:
     """回读同用户同保存作用域的历史绑定证据；不将历史记录当作当前授权。"""
     with transaction(_database_path()) as connection:
         connection.execute('CREATE TABLE IF NOT EXISTS vis_access_contexts (context_id TEXT PRIMARY KEY, body TEXT NOT NULL)')
-        rows = connection.execute('SELECT body FROM vis_access_contexts').fetchall()
+        # 仅反序列化实际有绑定的当前用户记录，避免每次进入都加载全站历史会话。
+        rows = connection.execute(
+            "SELECT body FROM vis_access_contexts WHERE json_extract(body, '$.user_id') = ? "
+            "AND json_extract(body, '$.scope.scope_id') = ? AND json_array_length(body, '$.bindings') > 0 "
+            "ORDER BY rowid", (user_id, scope_id),
+        ).fetchall()
     values = [json.loads(row[0]) for row in rows]
     return [value for value in values if value.get('user_id') == user_id and value.get('scope', {}).get('scope_id') == scope_id]
 

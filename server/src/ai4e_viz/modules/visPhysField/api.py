@@ -534,10 +534,23 @@ class JobImport(BaseModel):
 
 
 @router.get('/api/job-results/summary', summary='列出授权任务的作业产物轻量摘要', tags=['服务与授权'])
-def list_job_results_summary(request: Request, context_id: str):
+async def list_job_results_summary(request: Request, context_id: str):
     """按版本与作业返回支持文件总数及格式大类计数，供红点计数与首屏懒加载使用。"""
-    from ai4e_viz.modules.dataAssets import job_results_summary
-    return job_results_summary(request.app.state.runtime.context(context_id))
+    from starlette.concurrency import run_in_threadpool
+    from ai4e_viz.modules.dataAssets import AccessDenied, active_access_context, authorize_context, job_results_summary
+    prepared = getattr(request.state, 'vis_summary', None)
+    if prepared is None:
+        return await run_in_threadpool(job_results_summary, request.app.state.runtime.context(context_id))
+    snapshot, lock = prepared
+    result = await run_in_threadpool(job_results_summary, snapshot)
+    async with lock:
+        # 慢盘扫描期间允许显隐、切任务、撤销。复核完成之前不提交任何产物信息。
+        verified = await authorize_context(context_id, request.state.vis_auth_headers)
+        current = active_access_context(context_id)
+        if any(record['user_id'] != request.state.vis_user_id or record['active_task'] != snapshot['scope']
+               for record in (verified, current)):
+            raise AccessDenied(403, 'vis_context_mismatch')
+        return result
 
 
 @router.get('/api/job-results', summary='列出授权任务的作业产物', tags=['服务与授权'])

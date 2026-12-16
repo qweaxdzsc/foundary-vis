@@ -5,5 +5,7 @@ import {prepareBrowserCrypto} from './browserCrypto';
 import {FrameApp} from './frame/FrameApp';
 import './style.css';
 import './frame.css';
+// 嵌入页与宿主握手时并行下载渲染器，实际建连仍须经过服务端授权。
+void import('./render/RenderViewport').catch(()=>{});
 prepareBrowserCrypto();
 createRoot(document.getElementById('root')!).render(<FrameApp baseUrl={visBaseUrl(location.href)} assetsUrl={new URL('vendor/jupyterlab/',location.href).href}/>);

@@ -236,3 +236,34 @@ def test_job_results_summary_and_lazy_version_filter(tmp_path, monkeypatch):
     finally:
         runtime.shutdown()
         app.state.runtime = previous
+
+
+def test_parallel_scan_keeps_scope_order_and_checks_new_reports(tmp_path, monkeypatch):
+    """独立作业能并行，顺序和任务身份稳定，新结束作业立即可见。"""
+    from threading import Barrier
+    from ai4e_viz.modules.dataAssets import jobResults
+
+    for name in ('b', 'a', 'c'):
+        job = tmp_path / 'v1-r1' / name
+        folder = job / 'outputs/n/attempts/1'
+        folder.mkdir(parents=True)
+        (folder / 'field.vtk').write_text('# vtk')
+        if name != 'c':
+            (job / 'run_report.json').write_text('{"ok":true}')
+    both = Barrier(2)
+    original = jobResults._job_files
+
+    def concurrent(job):
+        """必须有两个独立作业进入扫描，单线程会超时。"""
+        both.wait(timeout=3)
+        return original(job)
+
+    monkeypatch.setattr(jobResults, '_job_files', concurrent)
+    rows = jobResults.scan_task_jobs(tmp_path, 'p', 't')
+    assert [row['job_id'] for row in rows] == ['a', 'b']
+    monkeypatch.setattr(jobResults, '_job_files', original)
+    (tmp_path / 'v1-r1/c/run_report.json').write_text('{"ok":false}')
+    assert [r['status'] for r in jobResults.scan_task_jobs(tmp_path, 'p', 't')] == ['succeeded', 'succeeded', 'failed']
+    other = jobResults.scan_task_jobs(tmp_path, 'p', 't2')
+    assert all(row['task_id'] == 't2' for row in other)
+    assert other[0]['artifact_id'] != rows[0]['artifact_id']

@@ -4,6 +4,8 @@ import json
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from weakref import WeakValueDictionary
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +18,9 @@ VERSION_DIR = re.compile(r'(?P<version>.+)-r(?P<revision>[0-9A-Za-z]+)')
 PUBLIC_FIELDS = ('artifact_id', 'project_id', 'task_id', 'version_id', 'job_id', 'submitted_at', 'status', 'name', 'relative_path')
 _COMPOSITE_ORDER = {'.pvd': 0, '.vtm': 1, '.pvtu': 2, '.pvtp': 2, '.pvti': 2, '.pvtr': 2, '.pvts': 2, '.gltf': 3}
 _cache, _cache_lock = {}, threading.Lock()
+_job_locks = WeakValueDictionary()
+# 所有任务共享上限，避免每个浏览器各自创建一批挂载盘扫描线程。
+_scans = ThreadPoolExecutor(max_workers=4, thread_name_prefix='job-index')
 
 
 def _version_of_dir(version_dir):
@@ -38,15 +43,18 @@ def _attempt_order(name):
 
 def _filter_composite_companions(files: list[Path]) -> tuple[list[Path], dict[Path, int]]:
     """识别 .pvd/.vtm/.pvtu 等复合主文件及其引用的子块文件，隐藏附属文件避免重复导入。"""
-    resolved_set = {f.resolve() for f in files}
     composites = sorted(
         [f for f in files if f.suffix.lower() in COMPOSITE_SUFFIXES],
         key=lambda f: (_COMPOSITE_ORDER.get(f.suffix.lower(), 9), str(f)),
     )
+    if not composites:
+        return files, {}
+    resolved_paths = {f: f.resolve() for f in files}
+    resolved_set = set(resolved_paths.values())
     companions: set[Path] = set()
     companion_counts: dict[Path, int] = {}
     for entry in composites:
-        resolved = entry.resolve()
+        resolved = resolved_paths[entry]
         if resolved in companions:
             continue
         present, _ = inspect_composite_references(resolved)
@@ -54,7 +62,7 @@ def _filter_composite_companions(files: list[Path]) -> tuple[list[Path], dict[Pa
         if matched:
             companion_counts[resolved] = len(matched)
             companions.update(matched)
-    kept = [f for f in files if f.resolve() not in companions]
+    kept = [f for f in files if resolved_paths[f] not in companions]
     return kept, companion_counts
 
 
@@ -94,12 +102,20 @@ def _temporal_step_count(path: Path) -> int:
 
 def _job_rows(task_dir, project, task, version_dir, job):
     """已结束（有运行报告）的作业才进清单；按报告修改时间缓存，未变化不重复遍历。"""
+    key = (str(task_dir / version_dir / job), project, task)
+    with _cache_lock:
+        lock = _job_locks.setdefault(key, threading.Lock())
+    with lock:
+        return _read_job(task_dir, project, task, version_dir, job, key)
+
+
+def _read_job(task_dir, project, task, version_dir, job, key):
+    """同一作业串行核对时间戳，目录复用时也按项目和任务隔离。"""
     job_dir = task_dir / version_dir / job
     try:
         stamp = (job_dir / 'run_report.json').stat().st_mtime_ns
     except OSError:
         return []
-    key = str(job_dir)
     with _cache_lock:
         hit = _cache.get(key)
     if hit and hit[0] == stamp:
@@ -142,15 +158,22 @@ def scan_task_jobs(task_dir, project, task, version_ids=None, job_ids=None):
     task_dir = Path(task_dir)
     wanted_versions = set(version_ids) if version_ids else None
     wanted_jobs = set(job_ids) if job_ids else None
-    rows = []
+    jobs = []
     for version_dir in _dirs(task_dir):
         if wanted_versions is not None and _version_of_dir(version_dir) not in wanted_versions:
             continue
         for job in _dirs(task_dir / version_dir):
             if wanted_jobs is not None and job not in wanted_jobs:
                 continue
-            rows.extend(_job_rows(task_dir, project, task, version_dir, job))
-    return rows
+            jobs.append((version_dir, job))
+
+    def read(pair):
+        """并发扫描独立作业，按原目录顺序合并结果。"""
+        return _job_rows(task_dir, project, task, *pair)
+
+    if len(jobs) <= 1:
+        return read(jobs[0]) if jobs else []
+    return [row for group in _scans.map(read, jobs) for row in group]
 
 
 def _rows(context, version_ids=None, job_ids=None):

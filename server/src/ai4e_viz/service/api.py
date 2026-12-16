@@ -12,7 +12,7 @@ from ai4e_viz.modules.visIO.api import router as configurations
 from ai4e_viz.modules.visPhysField.api import router as physical
 from .runtime import Runtime
 from .access import AccessMiddleware
-from ai4e_viz.modules.dataAssets import AccessDenied
+from ai4e_viz.modules.dataAssets import AccessDenied, access_enabled
 from ai4e_viz.modules.visSession import WorkspaceLockedError
 
 
@@ -25,6 +25,8 @@ async def lifespan(app):
             await asyncio.sleep(30)
             app.state.runtime.access.reap()
             app.state.runtime.sessions.reap()
+    if access_enabled():
+        app.state.runtime.sessions.enable_standby()
     task=asyncio.create_task(reap())
     try:
         yield

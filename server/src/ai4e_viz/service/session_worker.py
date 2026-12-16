@@ -1,6 +1,14 @@
 """无完整UI的工作进程：VTK、业务命令和WSLink共用主事件循环。"""
 
 import asyncio
+from contextlib import suppress
+from pathlib import Path
+
+
+def _worker_name(name):
+    """Linux 运维可区分未绑定的空白进程和必须保护的用户会话。"""
+    with suppress(OSError):
+        Path('/proc/self/comm').write_text(name, encoding='ascii')
 
 
 def prepare(connection) -> None:
@@ -10,8 +18,11 @@ def prepare(connection) -> None:
         from ai4e_viz.modules.visPhysField import Scene  # noqa: F401
         from .rendering import RenderRuntime  # noqa: F401
 
-        if connection.poll(20):
-            run(connection, *connection.recv())
+        # 空白进程由父端计时或关闭管道回收，只能被分配一次。
+        _worker_name('vis-standby')
+        arguments = connection.recv()
+        _worker_name('vis-session')
+        run(connection, *arguments)
     except (EOFError, OSError):
         pass
     finally:
@@ -36,6 +47,19 @@ def run(connection, bindings: list, spec: dict, port: int, secret: str) -> None:
         session.render_connections = rendering.connection
 
         async def service():
+            """可读管道立即唤醒同一事件循环。无 add_reader 的平台沿用定时轮询。"""
+            loop = asyncio.get_running_loop()
+            wake = asyncio.Event()
+            try:
+                loop.add_reader(connection.fileno(), wake.set)
+            except (NotImplementedError, OSError, ValueError):
+                return await handle(None)
+            try:
+                await handle(wake)
+            finally:
+                loop.remove_reader(connection.fileno())
+
+        async def handle(wake):
             """IPC和播放逐次执行，所有VTK访问保持同一线程。"""
             while True:
                 if connection.poll():
@@ -55,12 +79,21 @@ def run(connection, bindings: list, spec: dict, port: int, secret: str) -> None:
                 if session.tick():
                     rendering.sync()
                     rendering.publish()
-                await asyncio.sleep(.02)
+                if wake is None:
+                    await asyncio.sleep(.02)
+                else:
+                    wake.clear()
+                    if not connection.poll():
+                        with suppress(TimeoutError):
+                            async with asyncio.timeout(.02):
+                                await wake.wait()
+                    else:
+                        await asyncio.sleep(0)
 
         @server.controller.add('on_server_ready')
         def ready(**kwargs):
             """真实协议就绪后发布会话，页面不再参与业务初始化。"""
-            connection.send({'result': scene.snapshot()})
+            connection.send({'state': session.state()})
             asyncio.create_task(service())
 
         server.start(host='127.0.0.1', port=port, open_browser=False, show_connection_info=False, timeout=0)

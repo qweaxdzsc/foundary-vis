@@ -17,7 +17,7 @@ CLI的 `--ssl-certfile` / `--ssl-keyfile`（或 `AI4E_VIS_SSL_CERTFILE` / `AI4E_
 - `POST /api/phys/sessions/{identity}/files`：JSON为 `{"context_id":"…","root_id":"…","path":"作业/result.vtk"}`，可加非负整数 `block` 选择复合块。加载成功返回场景快照；不上传、不复制原文件。失败保留现有场景及绑定。
 - `GET /api/examples?context_id=…`：返回独立案例id和名称。
 - `POST /api/phys/sessions/{identity}/examples`：JSON为 `{"context_id":"…","example_id":"turbine-blade"}`，明确加载包内案例。
-- `POST /api/phys/sessions`：未显式提供spec时创建空场景；显式spec及已有保存修订仍按固定引用读取，接口其余字段不变。
+- `POST /api/phys/sessions`：未显式提供spec时创建空场景；显式spec及已有保存修订仍按固定引用读取。传入 `client_source: "studio"` 时可额外返回 `initial_state`，包含场景、呈现、界面修订、事件序号、状态、呈现参数和已恢复的工作台布局。与顶层 `snapshot`、`workspace_revision`、`restore_warnings`、`lock` 组成完整初始状态。旧服务缺少该字段时仍须回读状态，事件连接和重连继续复核。
 
 路径和绑定仅在服务器内部保存；以上上下文身份沿用本机工作台边界，不构成生产身份认证或任意跨域授权。
 

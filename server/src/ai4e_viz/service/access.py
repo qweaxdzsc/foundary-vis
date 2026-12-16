@@ -4,7 +4,9 @@ import anyio
 import json
 import os
 import secrets
-from contextlib import suppress
+from contextlib import nullcontext, suppress
+from copy import deepcopy
+from time import perf_counter
 from http.cookies import SimpleCookie
 from email.message import Message
 from urllib.parse import unquote
@@ -86,6 +88,9 @@ class AccessMiddleware:
         if identity:
             locks = scope['app'].state.runtime.http_context_locks
             lock = locks.setdefault(identity, asyncio.Lock())
+            scope.setdefault('state', {})['vis_started'] = perf_counter()
+            if path == '/api/job-results/summary' and scope['method'] == 'GET' and not headers.get('x-control-token'):
+                return await self._serve(scope, receive, send, summary_lock=lock)
             async with lock:
                 return await self._serve(scope, receive, send)
         return await self._serve(scope, receive, send)
@@ -97,7 +102,7 @@ class AccessMiddleware:
         root = scope.get('root_path', '')
         return path[len(root):] if root and path.startswith(root+'/') else path
 
-    async def _serve(self, scope, receive, send):
+    async def _serve(self, scope, receive, send, *, summary_lock=None):
         """提取各现有接口的context并拒绝多处不一致，独立站行为保持兼容。"""
         path = self._path(scope)
         if scope['type'] not in ('http', 'websocket') or not access_enabled() or not path.startswith('/api/') or path == '/api/health':
@@ -131,12 +136,20 @@ class AccessMiddleware:
                 identity = parts[3]
             if not identity:
                 raise AccessDenied(401, 'vis_context_required')
-            value = await authorize_context(identity, auth)
-            runtime.access.remember_verified_auth(identity, auth)
-            context = runtime.context(identity)
-            if scope['type'] == 'http':
-                context['scope']['writable'] = value['scope']['writable']
-            scope.setdefault('state', {})['vis_user_id'] = value['user_id']
+            # 只读摘要仅在取得授权快照和提交结果时持锁。其他操作仍由外层锁覆盖整个请求。
+            async with summary_lock or nullcontext():
+                checked = perf_counter()
+                value = await authorize_context(identity, auth)
+                runtime.access.remember_verified_auth(identity, auth)
+                context = runtime.context(identity)
+                if scope['type'] == 'http':
+                    context['scope']['writable'] = value['scope']['writable']
+                scope.setdefault('state', {})['vis_user_id'] = value['user_id']
+                authorized = perf_counter()
+                if summary_lock is not None:
+                    snapshot = deepcopy({key: context.get(key) for key in ('file_roots', 'job_root', 'job_results')})
+                    snapshot['scope'] = dict(value['active_task'])
+                    scope['state']['vis_summary'] = (snapshot, summary_lock)
             # 只读用户仍可临时科学操作与视口浏览，上传/保存/导出/工作区写锁属于持久写入。
             workspace_write = path.startswith('/api/phys/sessions/') and path.endswith(('/workspace/lock', '/workspace/save', '/workspace/release'))
             if scope['type'] == 'http' and scope['method'] in ('POST', 'PUT', 'PATCH') and (path == '/api/artifacts' or path.startswith('/api/visualizations') or workspace_write) and not value['scope']['writable']:
@@ -150,6 +163,11 @@ class AccessMiddleware:
                 """授权响应禁止被网关或浏览器跨用户缓存。"""
                 if message['type'] == 'http.response.start':
                     message['headers'] = [(k,v) for k,v in message.get('headers',[]) if k.lower() != b'cache-control'] + [(b'cache-control',b'private, no-store')]
+                    if 'vis_started' in scope['state']:
+                        # 只记录分段时长，避免在响应里暴露身份、目录或会话信息。
+                        queued = checked - scope['state']['vis_started']
+                        timing = f'queue;dur={queued*1000:.1f}, auth;dur={(authorized-checked)*1000:.1f}, handler;dur={(perf_counter()-authorized)*1000:.1f}'
+                        message['headers'].append((b'server-timing', timing.encode()))
                 await send(message)
             return await self.app(scope, receive, private_send)
         async def recheck():

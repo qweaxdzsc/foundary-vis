@@ -575,3 +575,48 @@ def test_ws_recheck_uses_refreshed_auth_and_grace_window(connected, monkeypatch)
             ws.receive_json()
     assert get_access_context(cid)['revoked'] is True
 
+
+
+@pytest.mark.parametrize('change', ['none', 'switch', 'revoke'])
+def test_summary_scan_releases_context_and_revalidates(connected, monkeypatch, change):
+    """阻塞作业盘时显隐请求可先完成，切换与撤权不会泄漏之前的结果。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from ai4e_viz.modules import dataAssets
+
+    client, runtime = connected
+    cid = grant(client).json()['context_id']
+    scanning, resume = Event(), Event()
+
+    def scan(snapshot):
+        """模拟挂载盘长时间无响应。"""
+        scanning.set()
+        assert resume.wait(5)
+        return {'task_id': snapshot['scope']['task_id'], 'total_files': 42}
+
+    monkeypatch.setattr(dataAssets, 'job_results_summary', scan)
+    monkeypatch.setattr(runtime.sessions, 'command', lambda *_args, **_kwargs: {'ok': True})
+    url = '/api/job-results/summary?context_id=' + cid
+    assert client.get(url, headers={'X-VIS-Context': 'other'}).status_code == 403
+    assert not scanning.is_set()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        slow = pool.submit(client.get, url)
+        try:
+            assert scanning.wait(2)
+            fast = pool.submit(client.post, '/api/phys/sessions/fake/commands', json={
+                'context_id': cid, 'command': {'operation': 'visibility', 'visible': True}})
+            response = fast.result(timeout=2)
+            assert response.status_code == 200, response.text
+            assert 'queue;dur=' in response.headers['server-timing']
+            if change == 'switch':
+                assert grant(client, context_id=cid, task_id='other').status_code == 201
+            if change == 'revoke':
+                assert client.delete('/api/access-contexts/'+cid).status_code == 204
+        finally:
+            resume.set()
+        response = slow.result(timeout=2)
+    assert response.headers['cache-control'] == 'private, no-store'
+    if change == 'none':
+        assert response.status_code == 200 and response.json()['total_files'] == 42
+    else:
+        assert response.status_code == 403 and 'total_files' not in response.json()

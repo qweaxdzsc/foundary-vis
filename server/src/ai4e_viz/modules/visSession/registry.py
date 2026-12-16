@@ -79,6 +79,7 @@ class SessionRegistry:
         self._prepare_worker = prepare_worker
         self._spare = None
         self._stopping = False
+        self._keep_spare = False
         self.items: dict[str, dict] = {}
         self.lock = RLock()
         self.lock_manager = lock_manager or WorkspaceLockManager()
@@ -114,11 +115,18 @@ class SessionRegistry:
             pipe.close()
             stop_process(process)
 
+    def enable_standby(self) -> None:
+        """动态授权服务最多保留一个无数据、无端口、无锁的空白 VTK 进程。"""
+        self._keep_spare = True
+        self.prepare_next_worker()
+
     def prepare_next_worker(self) -> None:
-        """首次授权后，让一次性进程导入 VTK，与 iframe 下载和绑定恢复并行。"""
+        """在容量内提前加载 VTK，非驻留模式仍在 12 秒后回收。"""
         if self._prepare_worker is None or not self.lock.acquire(blocking=False):
             return
         try:
+            if self._spare and not self._spare[0].is_alive():
+                self._discard_spare(self._spare[0])
             if self._stopping or self._spare or len(self.items) >= self.maximum:
                 return
             if any(item.get("warmup") for item in self.items.values()):
@@ -131,7 +139,8 @@ class SessionRegistry:
                 timer = Timer(12, self._discard_spare, args=(process,))
                 timer.daemon = True
                 self._spare = (process, parent, timer)
-                timer.start()
+                if not self._keep_spare:
+                    timer.start()
             except (OSError, RuntimeError):
                 self._spare = None
                 parent.close()
@@ -256,8 +265,11 @@ class SessionRegistry:
                 raise ValueError(response["error"])
 
             channel = Channel(parent)
+            initial = response.get("state")
             if restored_ui:
-                channel.call({"operation": "workspace_ui_update", "workspace_ui": restored_ui})
+                updated = channel.call({"operation": "workspace_ui_update", "workspace_ui": restored_ui})
+                if initial is not None:
+                    initial.update(updated)
 
             self.items[identity] = {
                 "process": process,
@@ -278,6 +290,8 @@ class SessionRegistry:
                 "pending_events": [],
             }
 
+        if self._keep_spare:
+            self.prepare_next_worker()
         lock_snap = self.lock_manager.status(
             task_info["project_id"],
             task_info["task_id"],
@@ -288,7 +302,10 @@ class SessionRegistry:
         return {
             "session_id": identity,
             "status": "ready",
-            "snapshot": response["result"],
+            # 仅 Studio 消费完整初始状态，保留旧 worker 和独立站的原有返回结构。
+            "snapshot": initial["snapshot"] if initial is not None else response["result"],
+            **({"initial_state": {key: value for key, value in initial.items() if key != "snapshot"}}
+               if initial is not None and client_source == "studio" else {}),
             "context_id": context["context_id"],
             "secret": secret,
             "workspace_revision": restored_revision,
@@ -993,6 +1010,8 @@ class SessionRegistry:
             with item["operation_lock"]:
                 stop_process(item["process"])
                 item["channel"].connection.close()
+            if self._keep_spare:
+                self.prepare_next_worker()
         return {"session_id": identity, "status": "closed"}
 
     def reap(self) -> None:

@@ -15,6 +15,26 @@ function clientStub(){return {initialize:vi.fn(async()=>{}),createSession:vi.fn(
 beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;Socket.all=[];vi.stubGlobal('WebSocket',Socket);host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();vi.useRealTimers();});
 describe('会话生命周期',()=>{
+ it('Studio 已授权创建回执直接恢复权威状态，事件接通后复核且不保存连接密钥',async()=>{
+  const client=Object.assign(clientStub(),{contextId:'granted'});
+  const {snapshot:scene,...state}=snapshot('created',4);
+  vi.mocked(client.createSession).mockResolvedValueOnce({session_id:'new',secret:'private',initial_state:state,snapshot:scene,workspace_revision:7} as any);
+  await act(async()=>root.render(<Observer client={client} session={{ownership:'owned',clientSource:'studio'}}/>));
+  expect(client.initialize).not.toHaveBeenCalled();
+  expect(client.state).not.toHaveBeenCalled();
+  expect(current.status).toBe('ready');
+  expect(current.state?.scene_revision).toBe(4);
+  expect(current.workspaceRevision).toBe(7);
+  expect(current.state).not.toHaveProperty('secret');
+  await act(async()=>Socket.all[0].onopen?.());
+  expect(client.state).toHaveBeenCalledOnce();
+ });
+ it('Studio 对旧服务的创建回执保留权威回读',async()=>{
+  const client=Object.assign(clientStub(),{contextId:'granted'});
+  await act(async()=>root.render(<Observer client={client} session={{ownership:'owned',clientSource:'studio'}}/>));
+  expect(client.state).toHaveBeenCalledOnce();
+  expect(current.status).toBe('ready');
+ });
  it('宿主授权未完成时不发起bootstrap或会话请求，启用后再初始化',async()=>{
   const client=clientStub();
   await act(async()=>root.render(<Observer client={client} session={{ownership:'owned',...{enabled:false}}}/>));

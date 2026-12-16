@@ -398,11 +398,11 @@ class AccessContexts:
         target = {'project_id': body.project_id, 'task_id': body.task_id}
         shared_key = task_scope_id(body.project_id, body.task_id)
         legacy_key = hashlib.sha256(json.dumps([identity['user_id'], body.project_id, body.task_id]).encode()).hexdigest()
-        case_paths = {(CASE_DIR / item['path']).resolve() for item in CASES.values()}
+        case_paths = None
         policies, tasks, bindings = {}, [target], {}
-        history = list(source_context_history(identity['user_id'], shared_key))
+        history = await asyncio.to_thread(source_context_history, identity['user_id'], shared_key)
         if legacy_key != shared_key:
-            history.extend(source_context_history(identity['user_id'], legacy_key))
+            history.extend(await asyncio.to_thread(source_context_history, identity['user_id'], legacy_key))
         for record in history:
             for binding in record.get('bindings', []):
                 task = binding.get('access_task', record['active_task'])
@@ -424,7 +424,11 @@ class AccessContexts:
                 path = Path(binding['path']).resolve()
                 allowed = any(path.is_relative_to(Path(root['path']).resolve()) for root in policy['file_roots'].values())
                 # 显式包案例（含全部 61 个内置小案例）和任务内上传使用各自门面；不能借上传ID恢复其他任务的私人路径。
-                allowed = allowed or any(path == Path(value[1]).resolve() for value in EXAMPLES.values()) or path in case_paths
+                if not allowed:
+                    if case_paths is None:
+                        case_paths = {(CASE_DIR / item['path']).resolve() for item in CASES.values()}
+                        case_paths.update(Path(value[1]).resolve() for value in EXAMPLES.values())
+                    allowed = path in case_paths
                 if not allowed:
                     try:
                         _, uploaded = resolve_data_asset_file(

@@ -238,3 +238,29 @@ def test_prepared_worker_is_empty_single_use_and_cancelable():
     assert not last.is_alive()
     registry.prepare_next_worker()
     assert registry._spare is None
+
+
+def test_standby_replenishes_without_reusing_session_data():
+    """验证真实 worker 仅消费一次、容量封顶、初始状态一致和退出回收。"""
+    from ai4e_viz.service.session_worker import prepare
+    from ai4e_viz.modules.visSession import SessionRegistry
+    registry = SessionRegistry(worker=session_worker, prepare_worker=prepare, maximum=2)
+    try:
+        registry.enable_standby()
+        first = registry._spare[0]
+        assert not registry.items
+        result = registry.create({'context_id': 'one', 'bindings': []}, default_spec([]), client_source='studio')
+        assert registry.get(result['session_id'], 'one')['process'] is first
+        state = registry.command(result['session_id'], 'one', {'operation': 'session_state'})
+        assert {**result['initial_state'], 'snapshot': result['snapshot']} == state
+        second = registry._spare[0]
+        assert first is not second
+        next_session = registry.create({'context_id': 'two', 'bindings': []}, default_spec([]))
+        assert registry.get(next_session['session_id'], 'two')['process'] is second
+        assert registry._spare is None
+        registry.close(result['session_id'], 'one')
+        third = registry._spare[0]
+        assert third not in (first, second)
+    finally:
+        registry.shutdown()
+    assert not any(process.is_alive() for process in (first, second, third))

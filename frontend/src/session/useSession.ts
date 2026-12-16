@@ -100,9 +100,12 @@ export function useVisSession(client:VisClient,options:SessionOptions,initialMod
   setStatus(options.enabled===false?'idle':'initializing');setError('');
   if(options.enabled!==false)void (async()=>{
    try{
-    await client.initialize();
+    // 已由 Studio 交接授权的创建请求本身即校验 context，独立站与借用仍先初始化。
+    const granted=options.clientSource==='studio'&&options.ownership==='owned'&&!options.id&&!!client.contextId;
+    if(!granted)await client.initialize();
+    else await Promise.resolve(); // 保留卸载、StrictMode 重挂取消窗口。
     if(disposed)return;
-    let sid=options.id;
+    let sid=options.id,initial:SessionState|undefined;
     if(!sid){
      if(options.ownership==='borrowed')throw new Error('借用会话必须提供会话身份');
      const createOpts:CreateSessionOptions|undefined=(options.restoreTaskWorkspace!==undefined||options.workspaceRevision!==undefined||options.clientSource!==undefined)?{
@@ -122,17 +125,21 @@ export function useVisSession(client:VisClient,options:SessionOptions,initialMod
       setRestoreWarnings(created.restore_warnings);
      }
      if(created.lock){syncLock(created.lock);}
+     // 只接收权威状态，连接密钥和上下文不进入 React 或命令回执。
+     if(granted&&created.initial_state&&created.snapshot&&typeof created.workspace_revision==='number'){
+      initial={...created.initial_state,snapshot:created.snapshot,lock:created.lock,workspace_revision:created.workspace_revision,restore_warnings:created.restore_warnings};
+     }
     }
     if(disposed||version!==generation.current)return;
     currentId.current=sid;setId(sid);
-    await refresh(sid,version);
+    if(initial)apply(initial,version,sid);else await refresh(sid,version);
     if(isCurrent(version,sid)){setStatus('ready');}
    }catch(exc){
     if(!disposed&&version===generation.current){setError((exc as Error).message);setStatus('failed');}
    }
   })();
   return()=>{disposed=true;window.removeEventListener('pagehide',pagehide);if(generation.current===version){generation.current++;currentId.current='';}release();};
- },[client,options.id,options.ownership,options.enabled,options.warmup,options.restoreTaskWorkspace,options.workspaceRevision,options.clientSource,initialMode,initialSpec,refresh,isCurrent,syncLock,retry]);
+ },[client,options.id,options.ownership,options.enabled,options.warmup,options.restoreTaskWorkspace,options.workspaceRevision,options.clientSource,initialMode,initialSpec,refresh,isCurrent,syncLock,retry,apply]);
 
  /** 事件只使快照失效；初连和重连都回读权威状态，并实时消费同任务锁/新版本广播事件。 */
  useEffect(()=>{
