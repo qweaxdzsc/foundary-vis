@@ -57,7 +57,11 @@ class ControlMonitoring:
         latest = {}
         for record in records:
             key = (record.get('call_path') or record.get('name', ''), record.get('case'))
-            rank = (record.get('attempt', 1), record.get('start_time') or '', record.get('id') or '')
+            # CAE 的批次和子工况共享 call_path，且 Control 可能不返回 case 字段。
+            # 同次尝试优先用含各工况曲线的批次，避免被最后启动的单个工况覆盖。
+            batch = any(tag.get('key') == 'awf.runtime.cae_role' and tag.get('value') == 'batch'
+                        for tag in record.get('tags') or [])
+            rank = (record.get('attempt', 1), batch, record.get('start_time') or '', record.get('id') or '')
             if key not in latest or rank > latest[key][0]:
                 latest[key] = (rank, record)
         return {key: value[1] for key, value in latest.items()}

@@ -110,3 +110,19 @@ def test_refresh_keeps_metric_and_image_case(settings):
                     await monitor.resolve(actor, job, source.model_copy(update={'case': None}), credentials)
         await client.close()
     asyncio.run(scenario())
+
+
+def test_cae_batch_survives_later_case_records():
+    """Control 同一路径的批次包含全部工况，最后启动的子工况不能覆盖它。"""
+    def record(role, start, attempt=1):
+        """模拟 CAE 任务级监控目录中没有独立 case 字段的记录。"""
+        return {'call_path': 'Execute_CAE', 'attempt': attempt, 'start_time': start,
+                'tags': [{'key': 'awf.runtime.cae_role', 'value': role}]}
+
+    batch = record('batch', 1)
+    cases = [record('case', i) for i in range(2, 102)]
+    key = ('Execute_CAE', None)
+    for records in ([batch, *cases], [*cases, batch]):
+        assert ControlMonitoring.latest_records(records)[key] == batch
+    retry = record('batch', 103, 2)
+    assert ControlMonitoring.latest_records([batch, retry, *cases])[key] == retry
