@@ -65,6 +65,12 @@ def _export_scene3d(scene, options: dict, output: Path) -> list[Path]:
         if layer_view != target_view_id:
             continue
         mesh = scene.datasets.get(layer.get("input"))
+        # 取实际显示的标量和颜色表，保留分量、模长、用户指定范围和色带。
+        actor = scene.actors.get(layer.get("id"))
+        mapper = actor.GetMapper() if actor is not None else None
+        field = layer.get("field") or {}
+        if field and mapper and mapper.GetInput() is not None:
+            mesh = mapper.GetInput()
         poly = _extract_polydata(mesh)
         if poly is None or poly.GetNumberOfPoints() == 0:
             continue
@@ -85,7 +91,6 @@ def _export_scene3d(scene, options: dict, output: Path) -> list[Path]:
         written.append(vtp_path)
 
         style = layer.get("style") or {}
-        field = layer.get("field") or {}
         obj: dict = {
             "id": str(layer.get("id") or f"obj-{idx}"),
             "name": str(layer.get("name") or source_names.get(layer.get("input"), layer.get("input") or f"对象 {idx + 1}")),
@@ -102,22 +107,22 @@ def _export_scene3d(scene, options: dict, output: Path) -> list[Path]:
             assoc = "cells" if raw_assoc.startswith("cell") else "points"
             attrs = poly.GetCellData() if assoc == "cells" else poly.GetPointData()
             arr = attrs.GetArray(array_name)
-            if arr is None:
-                # 尝试在另一侧查找字段，确保清单字段与 VTP 数据严格一致
-                other_assoc = "points" if assoc == "cells" else "cells"
-                other_attrs = poly.GetPointData() if other_assoc == "points" else poly.GetCellData()
-                if other_attrs.GetArray(array_name) is not None:
-                    assoc = other_assoc
-                    arr = other_attrs.GetArray(array_name)
-            if arr is not None:
-                obj["array"] = str(array_name)
-                obj["association"] = assoc
-                rng = style.get("range") if isinstance(style.get("range"), list) and len(style["range"]) == 2 else None
-                if rng is not None:
-                    obj["range"] = [float(rng[0]), float(rng[1])]
-                else:
-                    lo, hi = arr.GetRange()
-                    obj["range"] = [float(lo), float(hi)]
+            if arr is None or arr.GetNumberOfComponents() != 1:
+                if not attrs.GetArray("__vis_scalar"):
+                    assoc = "points" if assoc == "cells" else "cells"
+                    attrs = poly.GetPointData() if assoc == "points" else poly.GetCellData()
+                arr = attrs.GetArray("__vis_scalar")
+                if arr is None:
+                    raise ValueError("scene3d_field_missing")
+                obj["field_label"] = f"{array_name} ({field.get('component', 'magnitude')})"
+                array_name = "__vis_scalar"
+            obj.update(array=str(array_name), association=assoc)
+            lut = mapper.GetLookupTable() if mapper else None
+            if lut and lut.IsA("vtkLookupTable") and 2 <= lut.GetNumberOfTableValues() <= 256:
+                obj["palette"] = [list(lut.GetTableValue(i)[:3]) for i in range(lut.GetNumberOfTableValues())]
+                obj["range"] = list(mapper.GetScalarRange())
+            else:
+                obj["range"] = list((layer.get("color") or {}).get("range") or arr.GetRange())
         objects.append(obj)
 
     if not objects:

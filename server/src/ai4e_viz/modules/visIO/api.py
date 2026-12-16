@@ -1,12 +1,13 @@
 """三维配置和输出接口；不装配通用图表、推荐或报告 API。"""
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import Path, Query, Body, Header, HTTPException
 from fastapi import APIRouter,Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from . import list_assets,read_asset
 from .application import save_scoped, list_configurations_with_exports
-from .contracts import ExportJob
+from .contracts import ExportJob, SurfaceSelection
+from .surfaces import asset_listing, surface_bytes, workspace_data
 from .internal import (
     create_task_visualization_export,
     get_task_visualization_export,
@@ -45,10 +46,34 @@ def read_task_workspace(
 
 
 @router.get('/api/visualizations', summary='列出已保存可视化配置', response_description='返回当前授权项目和任务作用域内的配置列表。')
-def list_configurations(request:Request,context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], include_exports: bool = False):
+def list_configurations(request:Request,context_id:Annotated[str, Query(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')], include_exports: bool = False, include_assets: bool = False):
     """列出独立工作台的已保存配置。"""
-    scope = request.app.state.runtime.context(context_id)['scope']
-    return {'items': list_configurations_with_exports(scope) if include_exports else list_assets(scope)}
+    context = request.app.state.runtime.context(context_id)
+    scope = context['scope']
+    items = list_configurations_with_exports(scope) if include_exports else list_assets(scope)
+    return {'items': items, **({'assets': asset_listing(context, items)} if include_assets else {})}
+
+
+@router.post('/api/task-workspace/surface', summary='读取已授权的网格或派生对象表面', response_class=Response,
+             responses={200: {'content': {'application/octet-stream': {}}, 'description': '首行 JSON 清单，随后按清单顺序排列 VTP 文件字节。'}})
+def read_surface(request: Request, selection: SurfaceSelection):
+    """只读投影固定对象，既不打开工作台也不保存导出。"""
+    context = request.app.state.runtime.context(selection.context_id)
+    return Response(surface_bytes(context, selection), media_type='application/octet-stream')
+
+
+@router.get('/api/task-workspace/data', summary='读取自动保存的媒体或表格分页')
+def read_workspace_data(request: Request, context_id: str, job_id: str, version_id: str,
+                        kind: Literal['image', 'video', 'table'], revision: int = Query(ge=1), index: int = Query(ge=0),
+                        offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=10000)):
+    """不允许用户提交服务端路径，只读经过重新授权的修订成员。"""
+    from ai4e_viz.modules.dataAssets import MEDIA_SUFFIXES, PREVIEW_DATA_SUFFIXES, preview_data_file, server_path
+    context = request.app.state.runtime.context(context_id)
+    asset = workspace_data(context, revision, index, job_id, version_id, kind)
+    _, file = server_path(context, asset['root_id'], asset['path'], suffixes=MEDIA_SUFFIXES | PREVIEW_DATA_SUFFIXES)
+    if file.suffix.lower() in MEDIA_SUFFIXES:
+        return FileResponse(file, filename=file.name)
+    return preview_data_file(file, '', offset, limit)
 
 
 @router.get('/api/visualizations/{visualization_id}', summary='读取可视化配置修订', response_description='返回指定固定修订；省略revision时读取最新修订。')

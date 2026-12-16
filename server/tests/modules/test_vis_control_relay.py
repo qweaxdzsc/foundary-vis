@@ -231,3 +231,73 @@ def test_task_shared_storage_legacy_fallback_workspace_and_internal_relay(tmp_pa
             assert exp_list.status_code == 200
             assert any(e["export_id"] == done["export_id"] and e["status"] == "succeeded" for e in exp_list.json()["items"])
             assert client.get(f"{base}/{vid}/exports/{done['export_id']}/files/not-in-manifest.txt", headers=auth_headers).status_code == 422
+
+
+def test_workspace_surface_tree(tmp_path, monkeypatch):
+    """自动保存的网格和隐藏切片可单独取回，使用真实 VTK 文件并校验作业隔离。"""
+    from ai4e_viz.modules.dataAssets import job_result_bindings, job_results
+    from ai4e_viz.modules.visPhysField import default_spec
+    from ai4e_viz.modules.visIO.surfaces import asset_listing, surface_bytes, workspace_data
+    from ai4e_viz.modules.visIO.contracts import SurfaceSelection
+    monkeypatch.setenv('AI4E_VIS_WORKSPACE_ROOT', str(tmp_path / 'workspaces'))
+    monkeypatch.delenv('OSS_ACCESS_KEY_ID', raising=False)
+    root = tmp_path / 'runs'
+    mesh = root / 'v1/job1/outputs/solve/attempts/001/fields.vtk'
+    mesh.parent.mkdir(parents=True)
+    (root / 'v1/job1/run_report.json').write_text('{"ok":true}')
+    volume = vtk.vtkImageData()
+    volume.SetDimensions(6, 6, 6)
+    values = vtk.vtkFloatArray()
+    values.SetName('pressure')
+    for i in range(216):
+        values.InsertNextValue(i * 0.01)
+    volume.GetPointData().SetScalars(values)
+    writer = vtk.vtkDataSetWriter()
+    writer.SetFileName(str(mesh))
+    writer.SetInputData(volume)
+    assert writer.Write()
+    context = {'scope': {'project_id': 'p', 'task_id': 't', 'root': str(tmp_path / 'assets')},
+               'job_root': 'runs', 'file_roots': {'runs': {'path': str(root), 'id': 'runs', 'name': 'runs'}}}
+    identity = job_results(context)['items'][0]['artifact_id']
+    bundle = job_result_bindings(context, [identity])
+    spec = default_spec(bundle['sources'])
+    sid = spec['sources'][0]['id']
+    spec['pipeline'] = [{'id': 'section', 'name': '切面 1', 'input': sid, 'type': 'slice',
+                         'parameters': {'origin': [2, 2, 2], 'normal': [1, 0, 0], 'crinkle': False}}]
+    spec['layers'].append({'id': 'section-layer', 'input': 'section', 'visible': False, 'view': 0,
+                           'field': {'name': 'pressure', 'association': 'point'}})
+    image = mesh.with_name('result.png')
+    image.write_bytes(b'test')
+    asset = dict(key='png', file_name=image.name, root_id='runs', path=image.relative_to(root).as_posix(),
+                 job_id='job1', version_id='v1')
+    save_task_workspace('p', 't', spec=spec, source_origins={sid: spec['sources'][0]['origin']},
+                        workspace_ui={'data_assets': [asset]}, updated_by='alice')
+    tree = asset_listing(context, [])[0]
+    assert tree['nodes'][1]['parent'] == sid
+    assert tree['data'][0]['view'] == 'image'
+    assert workspace_data(context, 1, 0, 'job1', 'v1', 'image')['file_name'] == image.name
+    with pytest.raises(PermissionError):
+        workspace_data(context, 1, 0, 'job1', 'v2', 'image')
+    with pytest.raises(ValueError, match='type_mismatch'):
+        workspace_data(context, 1, 0, 'job1', 'v1', 'table')
+    assert str(root) not in str(tree)
+    opts = dict(context_id='ctx', job_id='job1', version_id='v1')
+    selected = SurfaceSelection(**opts, visualization_id='workspace', revision=1, node='section')
+    with pytest.raises(PermissionError):
+        surface_bytes(context, selected.model_copy(update={'job_id': 'other'}))
+    for choice in [selected, SurfaceSelection(**opts, artifact_id=identity)]:
+        response = surface_bytes(context, choice)
+        header, raw = response.split(b'\n', 1)
+        info = json.loads(header)
+        assert len(info['files']) == 1 and info['files'][0]['sha256'] == hashlib.sha256(raw).hexdigest()
+        parsed = vtk.vtkXMLPolyDataReader()
+        parsed.ReadFromInputStringOn()
+        parsed.SetInputString(raw)
+        parsed.Update()
+        result = parsed.GetOutput()
+        assert result.GetNumberOfPoints() and result.GetPointData().GetArray('pressure')
+        if choice == selected:
+            assert result.GetBounds()[:2] == (2, 2)
+            assert info['scene']['objects'][0]['array'] == 'pressure'
+        else:
+            assert result.GetBounds()[:2] == (0, 5)

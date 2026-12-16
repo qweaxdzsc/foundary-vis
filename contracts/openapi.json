@@ -3478,6 +3478,87 @@
         "title": "SourceRemoveCommand",
         "type": "object"
       },
+      "SurfaceSelection": {
+        "additionalProperties": false,
+        "description": "选择一个已授权的作业网格或一个工作区/命名配置中的固定对象，不接受文件路径。",
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "context_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Context Id",
+            "type": "string"
+          },
+          "job_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "version_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Version Id",
+            "type": "string"
+          },
+          "visualization_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9_-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visualization Id"
+          }
+        },
+        "required": [
+          "context_id",
+          "job_id",
+          "version_id"
+        ],
+        "title": "SurfaceSelection",
+        "type": "object"
+      },
       "TaskWorkspaceInfo": {
         "description": "任务级共享工作区摘要、历史修订与实时编辑锁状态。",
         "properties": {
@@ -7525,6 +7606,160 @@
         ]
       }
     },
+    "/api/task-workspace/data": {
+      "get": {
+        "description": "不允许用户提交服务端路径，只读经过重新授权的修订成员。",
+        "operationId": "read_workspace_data_api_task_workspace_data_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "context_id",
+            "required": true,
+            "schema": {
+              "title": "Context Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "image",
+                "video",
+                "table"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取自动保存的媒体或表格分页",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
+    "/api/task-workspace/surface": {
+      "post": {
+        "description": "只读投影固定对象，既不打开工作台也不保存导出。",
+        "operationId": "read_surface_api_task_workspace_surface_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SurfaceSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "首行 JSON 清单，随后按清单顺序排列 VTP 文件字节。"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取已授权的网格或派生对象表面",
+        "tags": [
+          "配置与导出"
+        ]
+      }
+    },
     "/api/visualizations": {
       "get": {
         "description": "列出独立工作台的已保存配置。",
@@ -7548,6 +7783,16 @@
             "schema": {
               "default": false,
               "title": "Include Exports",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_assets",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Assets",
               "type": "boolean"
             }
           }

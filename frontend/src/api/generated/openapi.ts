@@ -804,6 +804,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/task-workspace/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取自动保存的媒体或表格分页
+         * @description 不允许用户提交服务端路径，只读经过重新授权的修订成员。
+         */
+        get: operations["read_workspace_data_api_task_workspace_data_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-workspace/surface": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 读取已授权的网格或派生对象表面
+         * @description 只读投影固定对象，既不打开工作台也不保存导出。
+         */
+        post: operations["read_surface_api_task_workspace_surface_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visualizations": {
         parameters: {
             query?: never;
@@ -2951,6 +2991,26 @@ export interface components {
              * @enum {string}
              */
             operation: "source_remove";
+        };
+        /**
+         * SurfaceSelection
+         * @description 选择一个已授权的作业网格或一个工作区/命名配置中的固定对象，不接受文件路径。
+         */
+        SurfaceSelection: {
+            /** Artifact Id */
+            artifact_id?: string | null;
+            /** Context Id */
+            context_id: string;
+            /** Job Id */
+            job_id: string;
+            /** Node */
+            node?: string | null;
+            /** Revision */
+            revision?: number | null;
+            /** Version Id */
+            version_id: string;
+            /** Visualization Id */
+            visualization_id?: string | null;
         };
         /**
          * TaskWorkspaceInfo
@@ -5335,11 +5395,84 @@ export interface operations {
             };
         };
     };
+    read_workspace_data_api_task_workspace_data_get: {
+        parameters: {
+            query: {
+                context_id: string;
+                job_id: string;
+                version_id: string;
+                kind: "image" | "video" | "table";
+                revision: number;
+                index: number;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_surface_api_task_workspace_surface_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SurfaceSelection"];
+            };
+        };
+        responses: {
+            /** @description 首行 JSON 清单，随后按清单顺序排列 VTP 文件字节。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_configurations_api_visualizations_get: {
         parameters: {
             query: {
                 /** @description 可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。 */
                 context_id: string;
+                include_exports?: boolean;
+                include_assets?: boolean;
             };
             header?: never;
             path?: never;

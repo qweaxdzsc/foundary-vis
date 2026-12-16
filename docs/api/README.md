@@ -87,3 +87,11 @@ Studio 宿主模式下，作业清单由 VIS 在 Control 已授权任务的目�
 ## Studio 动态接入候选
 
 `feat/vis_webconnect` 新增宿主身份验证、VIS动态context申请与撤销，既有session、统一业务与渲染接口继续复用。调用、权限、环境配置、可信目录/作业映射和入口维护人交接见 [Studio同域接入](WEB_CONNECT.md)。源码候选与正式部署分别验收；当前文档不表示staging入口已接通。
+
+## 任务工作区只读资产接口
+
+- `GET /api/visualizations?context_id=…&include_assets=true` 保留 `items`，增加 `assets`。每棵树包含工作区或命名配置的身份、修订、名称及 `nodes`。节点的 `parent` 指向输入。工作区额外返回 `data`，用固定修订中的序号标识表格和媒体。未传开关时响应不变。
+- `POST /api/task-workspace/surface` 在请求体中提供 `context_id`、`job_id`、`version_id` 和作业 `artifact_id`，或在相同上下文和作业下改用 `visualization_id`、`revision`、`node`。自动保存的工作区用 `workspace`。服务端重验来源，沿依赖链仅生成选中对象的表面。二进制响应首行为 UTF-8 JSON，含 `scene` 和 `files`，换行后按清单顺序拼接 VTP。接收端逐个验证名称、长度和 SHA-256。表面上限五百万点，文件合计上限 128 MiB，报告实例还可设置更低上限。
+- `GET /api/task-workspace/data` 接受 `context_id`、`job_id`、`version_id`、`revision`、`index`、`kind`（image、video 或 table）。媒体返回文件，数据沿用原预览协议，支持 `offset` 和 `limit` 分页。
+
+项目和任务来自已授权的 VIS 上下文。接口不接受客户端指定的本地路径。已关联其他作业或版本、源失效、修订缺失或超限时拒绝取数，不回退到其他修订。读取不会创建命名配置、工作台会话或持久导出记录。

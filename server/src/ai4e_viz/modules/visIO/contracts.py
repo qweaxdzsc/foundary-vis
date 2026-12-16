@@ -31,3 +31,15 @@ class ExportJob(BaseModel):
     files: list[ExportFile] = Field(description='已成功提交的输出文件清单。')
     progress: ExportProgress | None = Field(default=None, description='输出任务帧进度；未提供时不虚构百分比。')
     error: str | None = Field(default=None, description='失败原因；未失败时可省略或为null。')
+
+
+class SurfaceSelection(BaseModel):
+    """选择一个已授权的作业网格或一个工作区/命名配置中的固定对象，不接受文件路径。"""
+    model_config = ConfigDict(extra='forbid')
+    context_id: str = Field(min_length=1, max_length=512)
+    job_id: str = Field(min_length=1, max_length=256)
+    version_id: str = Field(min_length=1, max_length=256)
+    artifact_id: str | None = Field(default=None, min_length=1, max_length=512)
+    visualization_id: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_-]{1,128}$')
+    revision: int | None = Field(default=None, ge=1)
+    node: str | None = Field(default=None, min_length=1, max_length=1024)
