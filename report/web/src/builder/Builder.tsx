@@ -504,6 +504,17 @@ export function Builder({
     }
     const latest = live.current
 
+    // 弹窗每次都读取最新工作区，左侧磁贴同步本次选中的修订。
+    const selectedAssets = items.filter(item => item.source.kind === 'geometry' || item.source.kind === 'visualization')
+    if (selectedAssets.length) {
+      setCatalogs(previous => {
+        const catalog = previous.visualizations
+        const ids = new Set(selectedAssets.map(item => item.id))
+        const existing = (catalog?.items ?? []).filter(item => !ids.has(item.id))
+        return { ...previous, visualizations: { ...catalog, state: 'ready', items: [...existing, ...selectedAssets] } }
+      })
+    }
+
     // 单项替换模式（从右侧属性面板“重新选择素材”触发）
     if (replacement.current) {
       if (!current || items.length !== 1) {
@@ -559,7 +570,7 @@ export function Builder({
         label: item.name,
         source: item.source,
         sources: [item.source],
-        jobs: item.source.kind === 'visualization' && current ? [current.key] : [],
+        jobs: (item.source.kind === 'visualization' || item.source.kind === 'geometry') && current ? [current.key] : [],
       })
     }
 
@@ -876,7 +887,7 @@ export function Builder({
   const exportMenu = {
     items: [
       { key: 'html', label: '离线 HTML', icon: <FileText size={14} /> },
-      { key: 'pdf', label: 'PDF', icon: <FileText size={14} /> },
+      { key: 'pdf', label: 'PDF（静态排版）', icon: <FileText size={14} /> },
       { key: 'more', label: '更多导出与发布版本…', icon: <Download size={14} /> },
       ...(editable
         ? [

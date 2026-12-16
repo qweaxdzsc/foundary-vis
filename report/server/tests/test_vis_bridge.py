@@ -88,3 +88,64 @@ def test_truncated_text_never_becomes_complete_snapshot(settings):
             await bridge.collect(None, Credentials('', ''), None, 'table', [SourceRef(kind='artifact', step_id='s', path='file.json')], MemoryCheckpoint(), {})
         await bridge.close()
     asyncio.run(scenario())
+
+
+def test_automatic_workspace_and_direct_mesh(settings):
+    """无显式导出时，原始网格和派生切面可分别选择，摘要失败不生成快照。"""
+    async def scenario():
+        """模拟 VIS 网络边界，来源匹配、传输和快照文件校验使用真实适配器。"""
+        import json
+        fields = b'<VTKFile type="PolyData"></VTKFile>'
+        manifest = {'scene': {'schema': 1, 'objects': [
+            {'id': 'cut', 'name': '切面', 'file': 'surface.vtp', 'array': 'pressure',
+             'palette': [[0, 0, 1], [1, 0, 0]]}]},
+            'files': [{'name': 'surface.vtp', 'size': len(fields), 'sha256': hashlib.sha256(fields).hexdigest()}]}
+        packet = json.dumps(manifest).encode() + b'\n' + fields
+        selections = []
+
+        def respond(request):
+            """模拟两个任务内作业，当前作业看不到另一作业的源和派生节点。"""
+            if request.url.path == '/api/access-contexts':
+                return httpx.Response(201, json={'context_id': 'limited', 'expires_at': time.time() + 300})
+            if request.url.path == '/api/job-results':
+                return httpx.Response(200, json={'items': [
+                    {'project_id': 'p', 'task_id': 't', 'version_id': 'v', 'job_id': 'run', 'artifact_id': 'mesh',
+                     'name': 'fields.vtk', 'view': 'mesh', 'relative_path': 'outputs/CAE/attempts/001/case-001/fields.vtk'}]})
+            if request.url.path == '/api/visualizations':
+                assert request.url.params['include_assets'] == 'true'
+                return httpx.Response(200, json={'items': [], 'assets': [
+                    {'visualization_id': 'workspace', 'name': '任务工作区', 'revision': 8, 'nodes': [
+                        {'id': 'base', 'name': 'fields.vtk', 'job_id': 'run'},
+                        {'id': 'cut', 'parent': 'base', 'name': '切面', 'kind': 'slice'},
+                        {'id': 'other', 'name': 'elsewhere', 'job_id': 'different'},
+                        {'id': 'hidden', 'name': 'private', 'parent': 'other'}],
+                     'data': [{'index': 1, 'name': 'pressure.csv', 'view': 'table', 'job_id': 'run'}]}]})
+            if request.url.path == '/api/task-workspace/data':
+                params = request.url.params
+                assert [params[k] for k in ('job_id', 'version_id', 'kind', 'revision', 'index')] == ['run', 'v', 'table', '8', '1']
+                return httpx.Response(200, json={'kind': 'table', 'columns': ['p'], 'rows': [[4]], 'total_rows': 1})
+            assert request.url.path == '/api/task-workspace/surface' and request.method == 'POST'
+            selections.append(json.loads(request.content))
+            return httpx.Response(200, content=packet)
+
+        bridge = VisBridge(settings, BlobStore(settings.data_root, settings.max_snapshot_bytes), httpx.MockTransport(respond))
+        actor, creds = Actor('u', 'p', 't', True, False), Credentials('test', 'test')
+        job = Job(key='j', version_id='v', revision=1, run_id='run')
+        assets = (await bridge.catalog(actor, creds, job, 'visualizations'))['items']
+        assert [a['name'] for a in assets] == ['fields.vtk', '切面', 'pressure.csv']
+        table, _ = await bridge.collect(actor, creds, job, 'table', [SourceRef.model_validate(assets[2]['source'])], None, {})
+        assert table['rows'] == [[4]]
+        assert assets[1]['tree'] == ['任务工作区', 'fields.vtk'] and assets[1]['parent'] == 'base'
+        raw = (await bridge.catalog(actor, creds, job, 'artifacts'))['items'][0]
+        for item in (assets[1], raw):
+            assert item['type'] == 'scene3d'
+            data, prov = await bridge.collect(actor, creds, job, 'scene3d', [SourceRef.model_validate(item['source'])], None, {})
+            assert data['scene']['objects'][0]['array'] == 'pressure' and prov['provider'] == 'vis_bridge'
+            assert bridge.blobs.read(data['files'][0]['sha256']) == fields
+        assert selections[0]['node'] == 'cut' and selections[0]['revision'] == 8
+        assert selections[1]['artifact_id'] == 'mesh' and 'path' not in selections[1]
+        for broken in (packet[:-1], packet + b'!', packet[:-1] + b'!'):
+            with pytest.raises(ReportError, match='geometry_manifest_incomplete'):
+                bridge._decode_surface(broken)
+        await bridge.close()
+    asyncio.run(scenario())

@@ -1,6 +1,6 @@
-/** 统一科学素材选择器：导入过程监控（指标/系统资源/图像）与导入可视化结果（已保存可视化/作业产物），1:1 对齐设计图。 */
+/** 统一科学素材选择器：导入过程监控（指标/系统资源/图像）与导入可视化资产（任务工作区/命名配置/作业产物），1:1 对齐设计图。 */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Checkbox, Empty, Input, Menu, Modal, Pagination, Segmented, Select, Slider, Spin, Tag } from 'antd'
+import { Alert, Button, Checkbox, Empty, Input, Menu, Modal, Pagination, Segmented, Select, Slider, Spin, Tag, Tree } from 'antd'
 import { Box, Film, Image as ImageIcon, Search, Table2 } from 'lucide-react'
 import type { Catalog, CatalogItem, ReportApi } from '../../api/client'
 import type { Job } from '../../api/types'
@@ -55,7 +55,7 @@ function imageCase(item: CatalogItem): string | null {
   return match ? match[1] : null
 }
 
-/** 文件类型由目录中的已完成输出决定，名称和筛选均不改变来源。 */
+/** 素材类型由源对象确定，筛选不转换产物。 */
 function visKindLabel(item: CatalogItem): '三维' | '图片' | '表格' | '视频' {
   if (item.type === 'scene3d') return '三维'
   if (item.type === 'table') return '表格'
@@ -71,6 +71,53 @@ const KIND_ICON = {
   表格: Table2,
   视频: Film,
 } as const
+
+interface Branch {
+  key: string
+  label: string
+  items: CatalogItem[]
+  children: Branch[]
+}
+
+/** 用修订及节点身份组树，同名文件不会合并，选中父节点可浏览整条派生链。 */
+function assetBranches(items: CatalogItem[]) {
+  const nodes = new Map<string, Branch>()
+  const groups = new Map<string, Branch>()
+  const branch = (key: string, label: string): Branch => ({ key, label, children: [], items: [] })
+  const nodeKey = (item: CatalogItem, key?: string | null) =>
+    '0.' + JSON.stringify([item.source.visualization_id, item.revision, key])
+  for (const item of items) {
+    const key = nodeKey(item, item.source.key)
+    if (item.source.kind === 'geometry') nodes.set(key, branch(key, item.name))
+  }
+  for (const item of items) {
+    const id = item.tree ? nodeKey(item) : '0.exports'
+    const group = groups.get(id) ?? branch(id, item.tree?.[0] ?? '已导出文件')
+    groups.set(id, group)
+    const node = nodes.get(nodeKey(item, item.source.key)) ?? branch('0.' + item.id, item.name)
+    const parent = item.parent ? nodes.get(nodeKey(item, item.parent)) : undefined
+    const container = parent ?? group
+    container.children.push(node)
+    node.items.push(item)
+  }
+  const result: Branch[] = []
+  /** 只聚合后代引用，原始多选集合仍按素材 ID 去重。 */
+  function collect(node: Branch) {
+    result.push(node)
+    for (const child of node.children) {
+      collect(child)
+      node.items.push(...child.items)
+    }
+  }
+  for (const group of groups.values()) collect(group)
+  return result
+}
+
+/** 任务工作区、命名配置和作业文件使用同一选择入口。 */
+function assetTreeData(subs: Branch[]) {
+  const children = new Set(subs.flatMap(group => group.children))
+  return subs.filter(sub => !children.has(sub))
+}
 
 /** 选择器内的小曲线卡片（可见时加载抽样点并按需取对数绘制）。 */
 function SparkCard({
@@ -285,7 +332,7 @@ export function MaterialBrowser({
         })
     } else {
       void Promise.all([
-        api.catalog(job, 'visualizations', controller.signal, reloadEpoch > 0).catch(err => ({ state: 'unavailable', items: [], reason: err instanceof Error ? err.message : '读取可视化失败' } as Catalog)),
+        api.catalog(job, 'visualizations', controller.signal, true).catch(err => ({ state: 'unavailable', items: [], reason: err instanceof Error ? err.message : '读取可视化失败' } as Catalog)),
         api.catalog(job, 'artifacts', controller.signal, reloadEpoch > 0).catch(err => ({ state: 'unavailable', items: [], reason: err instanceof Error ? err.message : '读取产物失败' } as Catalog)),
       ])
         .then(([visualizations, artifacts]) => {
@@ -332,6 +379,7 @@ export function MaterialBrowser({
     }
     const saved = visCatalogs.visualizations?.items ?? []
     const artifacts = visCatalogs.artifacts?.items ?? []
+    const assetSubs = assetBranches(saved)
     const stepIds = [...new Set(artifacts.map(it => it.source.step_id || it.group?.split('/')[0] || '其他'))]
     const artSubs = stepIds.map(s => ({
       key: `1.${s}`,
@@ -339,7 +387,7 @@ export function MaterialBrowser({
       items: artifacts.filter(it => (it.source.step_id || it.group?.split('/')[0] || '其他') === s),
     }))
     return [
-      { key: '0', label: '可视化成品', kind: 'vis' as const, items: saved, subs: [] },
+      { key: '0', label: '可视化资产', kind: 'vis' as const, items: saved, subs: assetSubs },
       { key: '1', label: '作业产物', kind: 'vis' as const, items: artifacts, subs: artSubs },
     ]
   }, [domain, monCatalogs, visCatalogs])
@@ -461,7 +509,7 @@ export function MaterialBrowser({
       styles={{ container: { maxWidth: 'calc(100vw - 48px)' } }}
       title={
         <>
-          {domain === 'mon' ? '导入过程监控' : '导入可视化结果'}
+          {domain === 'mon' ? '导入过程监控' : '导入可视化资产'}
           <small>
             {formatJobTag(job)} · {domain === 'mon' ? '来自 MLflow' : '来自可视化和作业产物'}
           </small>
@@ -526,6 +574,18 @@ export function MaterialBrowser({
       )}
       <Spin spinning={loading}>
         <div className="bmain">
+          {domain === 'vis' ? (
+            <div className="asset-tree" aria-label="素材目录">
+              <Tree blockNode showLine defaultExpandAll key={navTree.map(s => s.items.length).join('-')}
+                fieldNames={{ title: 'label' }} selectedKeys={[navKey]}
+                titleRender={node => <span title={node.label}>{node.label}</span>}
+                onSelect={(_, info) => { setNavKey(String(info.node.key)); setPage(1); setWhere(undefined) }}
+                treeData={navTree.map(section => ({
+                  key: section.key, label: section.label + ' (' + section.items.length + ')',
+                  children: section.key === '0' ? assetTreeData(section.subs as Branch[]) : section.subs,
+                }))} />
+            </div>
+          ) : (
           <Menu
             mode="inline"
             inlineIndent={12}
@@ -559,6 +619,7 @@ export function MaterialBrowser({
               })),
             ])}
           />
+          )}
 
           <div className="bright">
             <div className="btools">
@@ -566,7 +627,7 @@ export function MaterialBrowser({
                 allowClear
                 prefix={<Search size={15} />}
                 aria-label="搜索素材"
-                placeholder={activeSection.kind === 'metric' ? '搜索指标，可用 * ，如 case-09*/rel_l2' : domain === 'vis' && navKey === '0' ? '搜索成品名称或格式' : '搜索名称'}
+                placeholder={activeSection.kind === 'metric' ? '搜索指标，可用 * ，如 case-09*/rel_l2' : domain === 'vis' && navKey === '0' ? '搜索资产、派生对象或格式' : '搜索名称'}
                 value={query}
                 onChange={e => {
                   setQuery(e.target.value)
@@ -608,7 +669,7 @@ export function MaterialBrowser({
               )}
               {activeSection.kind === 'vis' && activeSection.items.length > 0 && (
                 <Segmented
-                  aria-label="按成品类型筛选"
+                  aria-label="按资产类型筛选"
                   value={where ?? '全部'}
                   options={['全部', ...new Set(activeSection.items.map(visKindLabel))]}
                   onChange={value => {
@@ -653,7 +714,7 @@ export function MaterialBrowser({
                       onClick={e => toggleItem(item.id, e.shiftKey)}
                     >
                       <Checkbox checked={on} tabIndex={-1} />
-                      <strong title={item.name}>{item.name}</strong>
+                      <strong title={item.group ? item.group + ' / ' + item.name : item.name}>{item.name}</strong>
                       <SparkCard
                         api={api}
                         job={job}
@@ -714,11 +775,12 @@ export function MaterialBrowser({
                     ) : (
                       <ThumbCard api={api} job={job} item={item} fallbackIcon={KindIcon} />
                     )}
-                    <strong title={item.name}>{item.name}</strong>
+                    <strong title={item.group ? item.group + ' / ' + item.name : item.name}>{item.name}</strong>
+                    {item.tree && <span className="asset-path" title={item.group}>{item.group}</span>}
                     <small>
                       <span className="kd">
                         <KindIcon size={13} />
-                        {item.format ? fileLabels[item.format] ?? kind : kind}
+                        {item.kind === 'slice' ? '切面' : item.kind === 'source' ? '网格' : item.format ? fileLabels[item.format] ?? kind : kind}
                       </span>
                       {item.revision && <span>修订 {item.revision}</span>}
                     </small>
@@ -728,7 +790,7 @@ export function MaterialBrowser({
               {!loading && !filtered.length && (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description={query || where ? '没有匹配的素材' : catalogAlert ? catalogAlert.text : domain === 'vis' && navKey === '0' ? '暂无可导入的成品，请先在可视化工作台导出结果' : '这个作业没有此类素材'}
+                  description={query || where ? '没有匹配的素材' : catalogAlert ? catalogAlert.text : domain === 'vis' && navKey === '0' ? '暂无工作区资产，可从作业产物选择网格' : '这个作业没有此类素材'}
                 />
               )}
             </div>

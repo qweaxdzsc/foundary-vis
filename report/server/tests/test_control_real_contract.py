@@ -375,9 +375,13 @@ def test_compiled_yaml_evidence_and_retry_names(settings):
             return await service.collect(Actor('u1','p1','t1',True,False), Credentials('',''),dict(kind=kind,sources=[],job=dict(key='j',version_id='v1',run_id='run1',revision=3)),None)
         for text,state in [('token: private-value\r\n','verified'),('bad: [','invalid'),('a: 0','mismatch')]:
             compilation.update(awf_yaml=text,yaml_sha256=hashlib.sha256(text.encode()).hexdigest() if state!='mismatch' else '0'*64)
-            data,info=await collect('yaml')
-            assert info['yaml_state']==state and 'private-value' not in str(data)
-            assert bool(data['compilation']['awf_yaml'])==(state=='verified')
+            for kind in ('yaml', 'workflow-canvas'):
+                data,info=await collect(kind)
+                assert info['yaml_state']==state and 'private-value' not in str(data)
+                assert bool(data['compilation']['awf_yaml'])==(state=='verified')
+                assert ('document' in data['compilation']) == (kind == 'workflow-canvas')
+                assert not info.get('missing_input') or kind == 'yaml'
+            assert 'awf_yaml' not in (await collect('parameters'))[0]['compilation']
         assert (await collect('parameters'))[0]['compilation']['document']['nodes']==[node]
         steps=(await collect('steps'))[0]['run']['steps']
         assert [(s['attempt_number'],s['name']) for s in steps]==[(1,'求解'),(2,'求解')]

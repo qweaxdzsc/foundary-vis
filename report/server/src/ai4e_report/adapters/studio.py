@@ -57,10 +57,12 @@ def installed_viewer(root: Path) -> tuple[dict, str]:
 class StudioViewer:
     """每次固化都确认当前版本，仅缓存最近一次已校验的单文件。"""
 
-    def __init__(self, origin: str, *, transport: httpx.BaseTransport | None = None):
+    def __init__(self, origin: str, *, transport: httpx.BaseTransport | None = None,
+                 replaces_revision: str | None = None, web_root: Path | None = None):
         """来源在服务配置阶段验证，浏览器和清单都不能改变下载地址。"""
         self.origin = origin
         self.transport = transport
+        self.replaces_revision, self.web_root = replaces_revision, web_root
         self._lock = Lock()
         self._cached: tuple[dict, str] | None = None
 
@@ -88,6 +90,11 @@ class StudioViewer:
         """滚动部署导致清单与页面错位时重新核对一次，绝不拼装不同提交的内容。"""
         with self._lock:
             build = _manifest(self._read('/studio-viewer.json', MAX_MANIFEST))
+            # 仅在指定旧版仍在线时启用随包交付的同源阅读器。取清单失败不回退。
+            if build['revision'] == self.replaces_revision:
+                if self.web_root is None:
+                    raise _invalid()
+                return installed_viewer(self.web_root)
             if self._cached and self._cached[0] == build:
                 return build, self._cached[1]
             content = self._read('/studio-viewer.html', MAX_VIEWER)

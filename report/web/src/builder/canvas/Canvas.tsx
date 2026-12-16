@@ -6,6 +6,7 @@ import { GridLayout, useContainerWidth, type Layout as GridItems } from 'react-g
 import type { Element, Job, Layout, Tile } from '../../api/types'
 import { elementDefinition } from '../../elements/registry'
 import { contents, elementTitle } from '../../reader/contents'
+import { ExpandElement } from '../../reader/ExpandElement'
 import { ElementView, type ReaderSource } from '../../reader/ElementView'
 import { normalizeJobStatus } from '../../theme/theme'
 import { dropTarget, insertAtLayout } from './layout'
@@ -221,6 +222,7 @@ export function Canvas({
                   >
                     {editable && <div className="grab" title="拖动" />}
                     {isOnto && <b className="hint">加入这张图</b>}
+                    <ExpandElement title={title} element={element} source={source} headings={headings} jobs={jobs} onSettings={editable ? value => onSettings(element.id, value) : undefined} />
                     {title && <EditableTitle title={title} editable={editable}
                       onSave={value => onSettings(element.id, { ...element.settings, title: value, customTitle: true })} />}
                     <div className="item-body">

@@ -54,8 +54,19 @@ async def render(format, package, markup):
             await context.route('**/*', lambda route: route.abort())
             page = await context.new_page()
             await page.set_content(markup.decode(), wait_until='load')
-            expected = sum(bool(element.get('snapshots')) for element in package['document'].get('elements', []))
-            await page.wait_for_function("count => document.querySelector('.report-offline') && document.querySelectorAll('[data-snapshot-ready=true]').length >= count", arg=expected, timeout=60000)
+            # 快照已取回时 React 可能还在显示 Suspense 占位。逐个核对固定文档中的元素，
+            # 避免文字或已挂载的其他场景提前满足总数，尤其不能对空场景列表判定成功。
+            expected = [element['id'] for element in package['document']['elements'] if element.get('snapshots')]
+            await page.wait_for_function("""ids => document.querySelector('.report-offline') &&
+                ids.every(id => document.getElementById(id)?.querySelector('[data-snapshot-ready=true]'))""",
+                arg=expected, timeout=60000)
+            scenes = [element['id'] for element in package['document']['elements']
+                      if element['type'] == 'scene3d' or any(package['snapshots'][sid]['data']['kind'] == 'scene3d'
+                          for sid in element.get('snapshots', {}).values())]
+            if scenes:
+                await page.wait_for_function("""ids => ids.every(id =>
+                    document.getElementById(id)?.querySelector('.report-scene[data-scene-ready=true] canvas'))""",
+                    arg=scenes, timeout=60000)
             # Chromium会延迟屏幕外iframe的动画帧；逐个滚入视口，等待真实viewer回执后再打印。
             for frame in await page.locator('iframe').all():
                 await frame.scroll_into_view_if_needed(timeout=60000)

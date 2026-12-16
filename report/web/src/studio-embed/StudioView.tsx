@@ -20,7 +20,7 @@ export function StudioView({ view, data, offlinePage }: { view: string; data: un
     }
     window.addEventListener('message', listener)
     if (offlinePage) element.srcdoc = offlinePage
-    else element.src = new URL('/embed/viewer.html', location.href).href
+    else element.src = new URL('./api/studio-viewer.html', location.href).href
     const timer = window.setTimeout(() => { if (!complete) setFailure('工作流展示服务暂不可用，固化数据仍然保留') }, 15000)
     return () => { window.removeEventListener('message', listener); window.clearTimeout(timer) }
   }, [view, data, offlinePage])

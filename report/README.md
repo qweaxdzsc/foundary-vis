@@ -30,11 +30,19 @@ PYTHONPATH=report/server/src \
 # 2) Studio 开发服：STUDIO_CONTROL_TARGET=http://127.0.0.1:6838 STUDIO_VIS_TARGET=http://127.0.0.1:8091 STUDIO_REPORT_TARGET=http://127.0.0.1:8092 pnpm local
 ```
 
-生产配置示例在`deploy/report.env.example`。凭据来自当前HTTP请求且只在内存转发，不写配置、快照、导出或日志。`REPORT_ARTIFACT_PROVIDER`与`REPORT_VISUALIZATION_PROVIDER`可独立配置（默认均为`vis_bridge`，后者未设置时跟随前者）；切为`control`后，可视化列表、缩略图预览、已完成成品的只读导入（`png`/`scene3d`/`mp4`/`webm`/`csv`/`png_sequence`）均经Control公开中转路由完成（需在Control配置`CONTROL_VIS_BASE_URL`与`CONTROL_VIS_CONTROL_TOKEN`，并与VIS的`AI4E_VIS_CONTROL_TOKEN`一致）。导入按固定修订和 export_id 标识成品；不再由报告创建 VIS 导出任务。旧版 vis_bridge 仅列举现成 PNG，需要 VIS 支持 include_exports。运行中只取当前能读到的内容，明确不可读与截断，不填造结果。
+生产配置示例在`deploy/report.env.example`。凭据来自当前HTTP请求且只在内存转发，不写配置、快照、导出或日志。`REPORT_ARTIFACT_PROVIDER`与`REPORT_VISUALIZATION_PROVIDER`可独立配置（默认均为`vis_bridge`，后者未设置时跟随前者）；切为`control`后，可视化列表、缩略图预览、已完成成品的只读导入（`png`/`scene3d`/`mp4`/`webm`/`csv`/`png_sequence`）均经Control公开中转路由完成（需在Control配置`CONTROL_VIS_BASE_URL`与`CONTROL_VIS_CONTROL_TOKEN`，并与VIS的`AI4E_VIS_CONTROL_TOKEN`一致）。导入按固定修订和 export_id 标识成品；不再由报告创建 VIS 导出任务。默认的 `vis_bridge` 由 Report 带当前用户授权直接请求 VIS，无需 Control 主动访问 VIS。运行中只取当前能读到的内容，明确不可读与截断，不填造结果。
+
+## 工作区资产与离线阅读
+
+先部署支持 `include_assets` 及工作区表面和数据接口的 VIS，再部署 Report。选择“可视化资产”可查看任务自动保存的工作区和命名配置，含当前作业及任务共享的源网格、派生节点和数据文件。也可以从“作业产物”直接选择网格。旧 VIS 可继续列出已有 PNG，升级前无法读取工作区对象。
+
+导入网格或切面会固定所选对象的表面、字段和视角，无需在 VIS 另存或导出。已有快照不会追随工作区修改。三维单对象支持切换标量字段、查看色条、设置背景、旋转、缩放、切换视角和还原相机。离线文件内嵌 VTP，在支持 WebGL 的浏览器中阅读，不提供重新计算切面或修改源工作流的能力。
+
+搭建、预览和离线版均可放大元素，弹窗支持缩放、还原和关闭。参数表只有一个纵向滚动区，全局引用显示为 `global.cpus`。新画布工具随 Studio 共享阅读器构建发布。
 
 ## Studio共享viewer
 
-工作流画布通过 Studio 的 `ReadOnlyCanvas` 挂载编辑器原有的 `Canvas`、`NodeCard` 和 `FoundryLine`。只读会话接收固定文档，节点发生重叠时复用修订回放的位置避让逻辑，快照坐标不变。`VersionCompareDag` 只供版本比较使用。Report 负责传递内容和分配显示区域，画布内核由 Studio 维护。
+工作流画布通过 Studio 的 `ReadOnlyCanvas` 适配固定快照，挂载与编辑器相同的 `CanvasWorkbench`。只读会话接收固定文档，节点发生重叠时复用修订回放的位置避让逻辑，快照坐标不变。支持整理、仅显示原子、缩放和平移、小地图导航、节点搜索和关系定位。节点选中时打开 Studio 右侧面板，可查看参数、绑定、端口及同次编译的 YAML，不挂载编辑目录。画布新快照只保留摘要核验成功且脱敏后的 YAML。旧快照未保存该信息时仍可查看画布，面板不从其他修订补取。`VersionCompareDag` 只供版本比较使用。Report 负责传递内容和分配显示区域，画布内核由 Studio 维护。
 
 [画布同步方案与验收](../docs/report/studio-canvas-sync.md)记录分仓改动、版本时序和回退方式。正常部署只需一次安装支持同步的 Report。之后由 Studio 同一次构建发布在线入口 `/embed/viewer.html`、清单 `/studio-viewer.json` 和离线单文件 `/studio-viewer.html`。在线草稿重新打开后跟随 Studio。新发布或从草稿导出时，Report 向 Studio 核对清单，仅在缓存缺失或版本变化时取包。旧发布及离线文件保留原阅读器。Studio 不可达或校验失败时，相关新导出明确失败。
 
@@ -69,7 +77,7 @@ defineElement(noteDefinition)
 
 ## 导出、备份与清理
 
-HTML/PDF/ZIP/DOCX/PPTX使用已成功的快照及固定布局；导出中修改草稿不会改变文件修订。HTML含完整原始点和媒体，断网可用；ZIP另有原始CSV/JSON、媒体及逐文件摘要。Office文字/数据表原生可编辑，科学图使用固定图片；中文长文分页，宽表重复首列分组。实际渲染失败拒绝交付空白文件。
+五种导出格式都固定到发起导出时的报告修订，后续修改草稿不影响文件。HTML 内嵌快照、媒体和阅读器，断网可用。ZIP 另含报告 JSON、快照、曲线 CSV、所引用的媒体及逐文件摘要，范围限于报告引用的数据。PDF 按 A4 静态分页。Word 按文档顺序排版，PowerPoint 按元素分片。Office 正文及单快照的普通表格、关键指标可编辑，参数表、工作流、曲线和三维场景使用静态图片。PDF 和 Office 会等待每个三维场景挂载并渲染完成后再取图，超时则导出失败。
 
 ```sh
 ai4e-report --data-root /data/report backup --output /backup/report-唯一时间.zip

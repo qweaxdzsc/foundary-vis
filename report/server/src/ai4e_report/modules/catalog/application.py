@@ -137,6 +137,8 @@ class CatalogService:
             text = compilation.pop('awf_yaml', None)
             if kind == 'yaml':
                 compilation.pop('document', None)
+            # 画布右侧的 YAML 与原文元素共用同一次编译的摘要校验和脱敏逻辑。
+            if kind in {'yaml', 'workflow-canvas'}:
                 state, safe = 'missing', ''
                 if isinstance(text, str) and text.strip():
                     digest = compilation.get('yaml_sha256')
@@ -211,7 +213,7 @@ class CatalogService:
             return {'kind': kind, 'series': series}, provenance
         if kind == 'image' and len(sources) == 1 and sources[0].kind == 'monitor-image':
             return await self.images.collect(actor, job, sources[0], credentials, provenance)
-        if sources and sources[0].kind == 'visualization' and self.visualizations:
+        if sources and sources[0].kind in {'visualization', 'geometry'} and self.visualizations:
             return await self.visualizations.collect(actor, credentials, job, kind, sources, checkpoint, provenance)
         if self.artifacts:
             return await self.artifacts.collect(actor, credentials, job, kind, sources, checkpoint, provenance)

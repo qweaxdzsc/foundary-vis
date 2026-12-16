@@ -39,6 +39,7 @@ import { ReportApi } from '../src/api/client'
 import type { Element, Job } from '../src/api/types'
 import { MaterialBrowser } from '../src/builder/browser/MaterialBrowser'
 import { ElementView } from '../src/reader/ElementView'
+import { ExportPanel } from '../src/reader/ExportPanel'
 
 let dispose: (() => void) | null = null
 afterEach(() => {
@@ -133,6 +134,33 @@ describe('真实 Control 环境展示与监控状态提示', () => {
     expect(document.body.textContent).toContain('当前控制服务未启用 MLflow 监控')
   })
 
+  it('自动保存的网格与切面按层级浏览，直接导入切面保留固定节点和修订', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    dispose = () => root.unmount()
+    const api = new ReportApi('p', 't', 'https://studio.test/report/frame.html')
+    const source = { kind: 'geometry' as const, visualization_id: 'workspace', revision: 7, attempt: 'latest' as const }
+    const items = [
+      { id: 'root', name: 'fields.vtk', kind: 'source', tree: ['任务工作区'], source: { ...source, key: 'root' } },
+      { id: 'slice', name: '切面 001', kind: 'slice', parent: 'root', tree: ['任务工作区', 'fields.vtk'], source: { ...source, key: 'slice' } },
+    ].map(item => ({ ...item, type: 'scene3d', revision: 7, read_state: 'ready' }))
+    api.catalog = vi.fn(async (_, kind) => ({ state: 'ready', items: kind === 'visualizations' ? items : [] }))
+    const job: Job = { key: 'j', version_id: 'v1', revision: 1, run_id: 'run', color: '#2a78d6', display_name: '', status: 'succeeded', version_name: 'v1' }
+    const save = vi.fn()
+    await act(async () => { root.render(<MaterialBrowser api={api} job={job} domain="vis" onClose={() => {}} onImport={save} />) })
+    expect(document.querySelector('.asset-tree')?.textContent).toContain('fields.vtk')
+    const leaf = Array.from(document.querySelectorAll<HTMLElement>('.ant-tree-title')).find(el => el.textContent === '切面 001')
+    expect(leaf).toBeDefined()
+    await act(async () => leaf!.click())
+    expect(document.querySelectorAll('.card')).toHaveLength(1)
+    await act(async () => document.querySelector<HTMLButtonElement>('.card')!.click())
+    const button = Array.from(document.querySelectorAll('button')).find(el => el.textContent?.includes('导入并放入报告'))
+    await act(async () => button!.click())
+    expect(save.mock.calls[0][0]).toEqual([items[1]])
+    expect(save.mock.calls[0][1]).toBe(true)
+  })
+
   it('同一配置的图片与三维成品可直接多选，保留各自的导出身份', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -217,7 +245,7 @@ describe('真实 Control 环境展示与监控状态提示', () => {
     expect(second.source.key).toBe('scene3d')
   })
 
-  it('导入可视化结果在 Control 未配置 VIS 中转时给出明确提示', async () => {
+  it('导入可视化资产在 Control 未配置 VIS 中转时给出明确提示', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
@@ -304,5 +332,28 @@ describe('真实 Control 环境展示与监控状态提示', () => {
     })
     expect(container.textContent).toContain('第 2 / 2 帧')
     expect(container.querySelector('img')?.getAttribute('src')).toBe('/files/frame_0001.png')
+  })
+})
+
+describe('报告导出格式', () => {
+  it('打开各个格式时明确呈现交互与编辑边界，查看说明不会生成文件或发布', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    dispose = () => root.unmount()
+    const api = new ReportApi('project', 'task')
+    vi.spyOn(api, 'publications').mockResolvedValue([])
+    const generate = vi.spyOn(api, 'export')
+    const publish = vi.spyOn(api, 'publish')
+    for (const [format, detail] of [['html', 'WebGL'], ['pdf', '按 A4 分页'], ['zip', '不包含作业的全部原始文件'], ['docx', '按阅读顺序排版'], ['pptx', '按元素分成幻灯片']]) {
+      await act(async () => {
+        root.render(<ExportPanel api={api} open initialFormat={format} canEdit document={{ schema: 1 }}
+          flush={async () => ({ id: 'rpt_demo', revision: 1 })} onClose={() => {}} />)
+      })
+      expect(document.body.textContent).toContain(detail)
+      expect(document.body.textContent).toContain('发布当前修订为 HTML')
+    }
+    expect(generate).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
   })
 })

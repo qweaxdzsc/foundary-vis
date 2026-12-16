@@ -1366,7 +1366,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-so
 .cards.vis .card strong { font-weight: 600; margin-top: 4px; }
 .cards.vis .card small { align-items: center; }
 .cards.vis .kd { color: var(--color-accent-solid); }
-.btools:has([aria-label="按成品类型筛选"]) { flex-wrap: wrap; }
+.btools:has([aria-label="按资产类型筛选"]) { flex-wrap: wrap; }
 .report-sequence { display: flex; flex-direction: column; gap: 6px; width: 100%; height: 100%; min-height: 0; }
 .report-sequence .report-image { flex: 1; min-height: 0; }
 .report-sequence-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 2px 4px; }
@@ -1457,6 +1457,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-so
   .report-offline-heading h1 { font-size: 22pt; }
   .report-reader-grid { gap: 10px; }
   .report-reader-element { border: 0; padding: 4px; overflow: visible; break-inside: avoid; min-height: 0 !important; }
+  /* 长表按行跨页，避免整张指标表被推到下一页。 */
+  .report-reader-element:is(.report-type-key-metrics, .report-type-table) { break-inside: auto; }
+  .report-table-print tr { break-inside: avoid; }
   .report-reader-element.report-type-page-break { grid-column: 1 / span 12 !important; break-before: page; height: 0; padding: 0; }
   .report-page-break, .report-type-page-break > h4 { display: none; }
   .report-curve-screen, .legend2 button, .report-table-screen { display: none !important; }
@@ -1480,3 +1483,50 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-so
 .env-attempt { border-left: 3px solid #4688cf; padding: 6px 12px; background: var(--well); }
 .env-attempt .env-grid { margin-top: 6px; }
 .env-attempt details { margin-top: 8px; }
+
+/* 内嵌表格由 iframe 单独滚动，离线正文按内容高度展开。 */
+.item .report-studio-view, .report-focus .report-studio-view { min-height: 0; overflow: hidden; }
+.item .report-studio-view iframe, .report-focus .report-studio-view iframe { height: 100% !important; min-height: 0; }
+.report-reader-element { position: relative; }
+.item > h4, .report-reader-element > h4 { padding-inline-end: 30px; }
+.report-expand.ant-btn {
+  position: absolute;
+  inset: 2px 4px auto auto;
+  z-index: 6;
+  color: var(--muted);
+  background: var(--surface);
+}
+.report-focus-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-right: 34px; }
+.report-focus-tools > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.report-focus-scroll { height: 78dvh; overflow: auto; }
+.report-focus-body { margin: 0 auto; }
+.report-focus .report-image, .report-focus .report-video { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.report-focus .report-code { max-height: none; }
+@media print {
+  .report-expand, .report-focus, .report-scene-controls { display: none !important; }
+  .report-reader-element > h4 { padding-inline-end: 0; }
+}
+.asset-path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.report-scene-legend {
+  position: absolute; z-index: 2; inset: auto 8px 8px auto; pointer-events: none;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; padding: 5px 9px;
+  border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.report-scene-legend strong, .report-scene-legend i { grid-column: span 2; }
+.report-scene-legend i { height: 6px; }
+.report-scene-legend span:last-child { text-align: right; }
+.report-scene-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.report-scene-controls input { width: 28px; height: 24px; padding: 2px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.report-scene-controls select { max-width: 145px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); height: 26px; }
+.report-reader-element .report-scene { min-height: 340px; }
+.report-focus .report-scene { min-height: 260px; }
+.report-scene-viewport > div:first-child { position: absolute; inset: 0; }
+.asset-tree { overflow: auto; padding: 8px 4px; border-inline-end: 1px solid var(--line); }
+.asset-tree .ant-tree-node-content-wrapper { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.asset-tree .ant-tree-indent-unit { width: 14px; }
+/* 离线屏幕也限制长参数表的高度，打印时还原完整行。 */
+@media screen {
+  .report-type-parameters .report-studio-view { height: 300px; flex: none; overflow: hidden; }
+  .report-type-parameters .report-studio-view iframe { height: 100% !important; }
+}

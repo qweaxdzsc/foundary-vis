@@ -208,3 +208,52 @@ def test_studio_upgrade_preserves_publication_and_skips_unused_viewer(settings):
         await exports.close()
 
     asyncio.run(scenario())
+
+
+def test_staged_viewer_follows_studio_after_upgrade(settings):
+    """在线与固化共用干净构建，旧版本匹配、上游升级、损坏与断网各自验证。"""
+    import hashlib
+    import httpx
+    from fastapi.testclient import TestClient
+    from ai4e_report.service.app import create_app
+
+    def bundle(rev):
+        html = f'<meta name="studio-revision" content="{rev}">'
+        return {'protocol': 1, 'revision': rev, 'dirty': False, 'sha256': hashlib.sha256(html.encode()).hexdigest()}, html
+
+    old, local, new = ('a' * 40, 'b' * 40, 'c' * 40)
+    web = settings.data_root / 'web'
+    web.mkdir()
+    build, page = bundle(local)
+    (web / 'studio-viewer.json').write_text(json.dumps(build))
+    (web / 'studio-viewer.html').write_text(page)
+    revision = old
+
+    def studio(request):
+        assert 'cookie' not in request.headers
+        if not revision:
+            raise httpx.ConnectError('offline')
+        manifest, html = bundle(revision)
+        if request.url.path == '/studio-viewer.json':
+            return httpx.Response(200, json=manifest)
+        assert revision == new
+        return httpx.Response(200, text=html)
+
+    app = create_app(settings.model_copy(update={'web_root': web, 'studio_viewer_replaces_revision': old}))
+    viewer = app.state.exports.viewer
+    viewer.transport = httpx.MockTransport(studio)
+    path = '/report/api/studio-viewer.html'
+    with TestClient(app) as client:
+        assert client.get(path).text == page == viewer.load()[1]
+        (web / 'studio-viewer.html').write_text('broken')
+        assert client.get(path).status_code == 503
+        revision = new
+        assert client.get(path).text == bundle(new)[1] == viewer.load()[1]
+        revision = None
+        assert client.get(path).status_code == 503
+
+
+def test_default_online_viewer_uses_studio(client):
+    """常规部署保留在线入口。"""
+    response = client.get('/report/api/studio-viewer.html', follow_redirects=False)
+    assert response.status_code == 307 and response.headers['location'] == '/embed/viewer.html'

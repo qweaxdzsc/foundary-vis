@@ -45,17 +45,29 @@ class SampleProducer:
         return data, {'run_id': 'generated-export-sample', 'provider': 'explicit-test-producer', 'status': 'succeeded'}
 
 
-def assert_yaml_pixels(word, slides):
+def office_pictures(word, slides, title):
     """读回Office实际嵌入图，防止屏幕外viewer只有成功状态却没有正文像素。"""
-    title = '生成样例：yaml-diff'
     paragraphs = word.paragraphs
     heading = next(index for index, paragraph in enumerate(paragraphs) if paragraph.text == title)
     references = paragraphs[heading + 1]._p.xpath('.//a:blip/@r:embed')
-    assert len(references) == 1, 'Word缺少YAML差异图片'
+    assert len(references) == 1, f'Word缺少图片 {title}'
     slide = next(slide for slide in slides.slides if any(shape.has_text_frame and shape.text == title for shape in slide.shapes))
     pictures = [shape.image.blob for shape in slide.shapes if shape.shape_type == 13]
-    assert len(pictures) == 1, 'PPT缺少YAML差异图片'
-    for content in [word.part.related_parts[references[0]].blob, pictures[0]]:
+    assert len(pictures) == 1, f'PPT缺少图片 {title}'
+    return word.part.related_parts[references[0]].blob, pictures[0]
+
+
+def assert_scene_pixels(word, slides):
+    """识别样例四面体的彩色表面，空白、加载图标或单独的色条都不能通过。"""
+    for content in office_pictures(word, slides, '生成样例：scene3d'):
+        with Image.open(io.BytesIO(content)) as image:
+            center = image.convert('RGB').crop((image.width // 4, 0, image.width * 3 // 4, image.height))
+            assert sum(max(rgb) - min(rgb) > 40 for rgb in center.getdata()) > 500, '三维场景未实际绘制'
+
+
+def assert_yaml_pixels(word, slides):
+    """检测差异表正文而非仅检查图片文件存在。"""
+    for content in office_pictures(word, slides, '生成样例：yaml-diff'):
         with Image.open(io.BytesIO(content)) as image:
             # 生成样例第一行正文位于左上；浅灰背景不算文字，旧的纯白图在这里失败。
             text = image.convert('RGB').crop((100, 0, min(600, image.width), min(60, image.height)))
@@ -137,6 +149,7 @@ async def scenario(web_root, output, stress=False, with_viewer=False):
             assert any(len(table.rows) == 28 for table in word.tables)
             if with_viewer:
                 assert_yaml_pixels(word, slides)
+                assert_scene_pixels(word, slides)
             if not stress:
                 assert sum(len(shape.table.rows) - 1 for slide in slides.slides for shape in slide.shapes if shape.has_table) == 27
             else:

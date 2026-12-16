@@ -2,7 +2,7 @@
 from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
@@ -82,6 +82,14 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Referrer-Policy'] = 'same-origin'
         return response
+
+    @app.get('/report/api/studio-viewer.html', include_in_schema=False)
+    def studio_viewer():
+        """独立发布时让在线和导出使用同一校验流程，常规部署仍由 Studio 托管。"""
+        viewer = app.state.exports.viewer
+        if not settings.studio_viewer_replaces_revision or viewer is None:
+            return RedirectResponse('/embed/viewer.html')
+        return HTMLResponse(viewer.load()[1])
 
     @app.get('/report/api/health')
     def health():

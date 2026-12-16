@@ -1,10 +1,12 @@
 # Studio 和 Report 共用工作流画布
 
-2026-12-14 · 本地实施和升级验收完成，尚未部署到共享环境
+2026-12-15 · 工作台共用和分批部署
 
 ## 目标和边界
 
-Studio 维护唯一的工作流画布。主编辑器和报告只读视图都使用 `Canvas`、`NodeCard`、`FoundryLine` 与 FlowGram。报告增加只读会话、查看参数和适配视野。编辑、保存、提交作业等操作仍只在编辑器提供。版本比较继续用专门的比较视图。
+2026-12-15 在 Studio 现有工作流目录增加 `canvas-workbench.tsx`。主编辑器和报告分别以 `editor` 和 `viewer` 模式挂载 `CanvasWorkbench`。选中状态、工具栏、搜索、小地图开关、定位和详情面板使用同一份实现。后续阅读功能直接添加到共享层。目录、变更历史、提交、校验和写操作通过编辑器参数与子组件注入。版本比较继续使用专门的比较视图。
+
+报告入口仅创建只读会话、适配固定编译数据和监听容器尺寸。画布与单独的 YAML 元素沿用同一套原文摘要核验与脱敏逻辑。缺失、摘要不符或解析失败时不向阅读器提供原文，不影响节点读取。历史快照不自动补写。单文件构建检查共享工作台、画布、原生属性、浮动面板和小地图模块，并检查未引入完整编辑器、目录、运行监控及作业历史。
 
 画布样式、卡片、端口、连线及共享交互随 Studio 构建更新。Report 保存的是当时的科学快照。升级画布不会重算、补齐或替换历史作业数据。
 
@@ -20,6 +22,10 @@ Studio 维护唯一的工作流画布。主编辑器和报告只读视图都使�
 
 只在需要 Studio 的画布、参数或比较元素上执行版本检查。每个 Report 进程只缓存最近一个已验证版本。滚动升级遇到页面与清单不一致时重新读清单一次。持续不匹配或 Studio 不可用时返回 503，不使用旧缓存或旧安装包。纯文字报告和已发布文件不依赖 Studio 取包。
 
+## 分批上线
+
+在线页面通过相对路径 `./api/studio-viewer.html` 保留代理前缀，默认跳转到 Studio 的 `/embed/viewer.html`。Report 先上线时，可将同一份干净构建的 `studio-viewer.html` 和 `studio-viewer.json` 放入报告 Web 根目录，并将 `REPORT_STUDIO_VIEWER_REPLACES_REVISION` 设为待替换的 Studio 旧提交（40 位小写十六进制）。这时在线和新导出共用版本检查。只有上游有效清单精确匹配该提交时才读取并校验随包阅读器。上游切到其他提交时自动使用上游自包含页。确认主站已包含共享工作台后可移除该变量。上游不可用时仍会报错。
+
 ## 改动范围与任务卡
 
 | 任务 | 仓库和原分支 | 功能与验收 | 状态 |
@@ -33,7 +39,7 @@ Control、Compute 和 VIS 服务无改动。没有新增数据库迁移、依赖
 
 ```text
 foundry-studio/
-├── src/features/workflow/{canvas,read-only-canvas}.tsx   原有同一画布和只读装配
+├── src/features/workflow/{editor,canvas-workbench,read-only-canvas}.tsx   共享工作台与两种装配
 ├── src/features/report/viewer.tsx                      原有报告入口
 ├── plugins/report-viewer.ts                            同提交打包和构建检查
 └── vite.config.ts                                      开发服固定路径

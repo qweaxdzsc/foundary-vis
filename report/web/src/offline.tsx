@@ -8,6 +8,7 @@ import type { Snapshot } from './api/client'
 import type { ReaderSource } from './reader/ElementView'
 import { contents, elementTitle } from './reader/contents'
 import { elementDefinition } from './elements/registry'
+import { ExpandElement } from './reader/ExpandElement'
 import { ElementView } from './reader/ElementView'
 import { reefThemeConfig } from './theme/theme'
 import './styles.css'
@@ -53,6 +54,7 @@ function OfflineReader() {
                 className={'report-reader-element report-type-' + element.type}
                 style={{ gridColumn: `${(element.layout?.x ?? 0) + 1} / span ${element.layout?.w ?? 12}`, minHeight: Math.max(36, (element.layout?.h ?? 5) * 28) }}
               >
+                <ExpandElement title={title} element={element} source={source} headings={headings} />
                 {title && <h4>{title}</h4>}
                 <ElementView element={element} headings={headings} source={source} />
               </article>

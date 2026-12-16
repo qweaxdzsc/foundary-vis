@@ -17,7 +17,10 @@ class ExportService:
     def __init__(self, database, blobs, reports, snapshots, settings):
         """发布资源和导出文件使用同一个不可变内容仓库。"""
         self.database, self.blobs, self.reports, self.snapshots, self.settings = database, blobs, reports, snapshots, settings
-        self.viewer = StudioViewer(settings.studio_viewer_origin) if settings.studio_viewer_origin else None
+        self.viewer = StudioViewer(
+            settings.studio_viewer_origin, replaces_revision=settings.studio_viewer_replaces_revision,
+            web_root=settings.web_root,
+        ) if settings.studio_viewer_origin else None
         self.tasks, self.slots = {}, asyncio.Semaphore(1)
         database.migrate('exports', 1, [
             'CREATE TABLE publications (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, project_id TEXT NOT NULL, task_id TEXT NOT NULL, number INTEGER NOT NULL, revision INTEGER NOT NULL, name TEXT NOT NULL, package_hash TEXT NOT NULL, html_hash TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(report_id,request_id), UNIQUE(report_id,number))',

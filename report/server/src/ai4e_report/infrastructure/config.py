@@ -26,6 +26,8 @@ class Settings(BaseModel):
     # 程序装配与命令行共用默认来源，仅显式 None 表示隔离安装。
     studio_viewer_origin: str | None = Field(default_factory=lambda data: data['public_origin'], validate_default=True)
 
+    studio_viewer_replaces_revision: str | None = Field(default=None, pattern='^[0-9a-f]{40}$')
+
     @field_validator('studio_viewer_origin')
     @classmethod
     def viewer_origin(cls, value: str | None) -> str | None:
@@ -89,6 +91,7 @@ class Settings(BaseModel):
         viewer = os.getenv('REPORT_STUDIO_VIEWER_ORIGIN', '').strip() or os.environ['REPORT_PUBLIC_ORIGIN']
         return cls(
             studio_viewer_origin=None if viewer == 'installed' else viewer,
+            studio_viewer_replaces_revision=os.getenv('REPORT_STUDIO_VIEWER_REPLACES_REVISION', '').strip() or None,
             data_root=Path(data_root),
             control_url=os.environ['REPORT_CONTROL_URL'],
             public_origin=os.environ['REPORT_PUBLIC_ORIGIN'],

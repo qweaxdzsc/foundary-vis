@@ -15,6 +15,8 @@ class GeometryObject(Contract):
     opacity: FiniteFloat = Field(default=1, ge=0, le=1)
     color: Vector | None = None
     array: str | None = Field(default=None, max_length=512)
+    field_label: str | None = Field(default=None, max_length=600)
+    palette: list[Vector] | None = Field(default=None, min_length=2, max_length=256)
     association: Literal['points', 'cells'] = 'points'
     range: tuple[FiniteFloat, FiniteFloat] | None = None
 

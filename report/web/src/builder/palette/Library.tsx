@@ -30,7 +30,7 @@ function matchesCatalogSource(itemSource: SourceRef, tileSource: SourceRef): boo
 /** 左侧磁贴图片预览（按当前作业与逻辑来源惰性获取缩略图）。 */
 function TileThumb({ api, job, tile, catalogs }: { api: ReportApi; job?: Job; tile: Tile; catalogs: Record<string, Catalog> }) {
   const [src, setSrc] = useState('')
-  const groupKey = tile.source.kind === 'monitor-image' ? 'images' : tile.source.kind === 'visualization' ? 'visualizations' : 'artifacts'
+  const groupKey = tile.source.kind === 'monitor-image' ? 'images' : (tile.source.kind === 'visualization' || tile.source.kind === 'geometry') ? 'visualizations' : 'artifacts'
   const matched = catalogs[groupKey]?.items.find(item => matchesCatalogSource(item.source, tile.source))
 
   useEffect(() => {
@@ -375,24 +375,24 @@ export function Library({
 
               <section key="vis">
                 {renderGroupHead(
-                  '可视化结果',
+                  '可视化资产',
                   <Button
                     type="text"
                     size="small"
                     disabled={!current || !editable}
                     icon={<Import size={14} />}
-                    aria-label="导入可视化结果"
+                    aria-label="导入可视化资产"
                     onClick={() => onBrowse('vis')}
                   >
                     导入
                   </Button>,
                 )}
-                {!shut.includes('可视化结果') &&
+                {!shut.includes('可视化资产') &&
                   (visTiles.length ? (
                     <div className="tiles">{visTiles.map(renderTile)}</div>
                   ) : !search.trim() ? (
                     <button type="button" className="poolempty" disabled={!current || !editable} onClick={() => onBrowse('vis')}>
-                      {current ? '从可视化和作业产物中选择' : '请先加载作业'}
+                      {current ? '从工作区和作业产物中选择' : '请先加载作业'}
                     </button>
                   ) : null)}
               </section>
