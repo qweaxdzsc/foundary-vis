@@ -50,6 +50,9 @@ class CatalogService:
         key = self.cache.key(actor, credentials, job, 'catalog:' + source)
         if refresh:
             self.cache.remove(key)
+            kind = {'metrics': 'metric', 'images': 'monitor-image', 'visualizations': 'visualization', 'artifacts': 'artifact'}.get(source)
+            if kind:
+                self.cache.remove_previews(key, kind)
         cached = self.cache.read(key)
         if cached is not None:
             return cached
@@ -81,7 +84,7 @@ class CatalogService:
     async def preview(self, actor, credentials, job, source):
         """预览不建立快照，也不写入报告。"""
         run = await self.resources.run(actor, job, credentials)
-        key = self.cache.key(actor, credentials, job, 'preview:' + source.model_dump_json())
+        key = self.cache.key(actor, credentials, job, f'preview:{source.kind}:' + source.model_dump_json())
         value = self.cache.read(key)
         if value is not None:
             return value

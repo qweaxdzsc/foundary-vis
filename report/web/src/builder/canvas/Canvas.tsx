@@ -6,6 +6,8 @@ import { GridLayout, useContainerWidth, type Layout as GridItems } from 'react-g
 import type { Element, Job, Layout, Tile } from '../../api/types'
 import { elementDefinition } from '../../elements/registry'
 import { contents, elementTitle } from '../../reader/contents'
+import { AssetRefresh } from '../AssetRefresh'
+import { isAsset } from '../state/refresh'
 import { ExpandElement } from '../../reader/ExpandElement'
 import { ElementView, type ReaderSource } from '../../reader/ElementView'
 import { normalizeJobStatus } from '../../theme/theme'
@@ -59,6 +61,8 @@ export function Canvas({
   onSelect,
   onLayout,
   onSettings,
+  onRefreshElement,
+  isRefreshing,
   onBusyChange,
   onDropAt,
   onMergeMetric,
@@ -78,6 +82,8 @@ export function Canvas({
   onSelect: (id: string | null) => void
   onLayout: (layout: GridItems) => void
   onSettings: (id: string, value: Record<string, unknown>) => void
+  onRefreshElement: (element: Element) => void
+  isRefreshing: (element: Element) => boolean
   onBusyChange: (busy: boolean) => void
   onDropAt: (payload: DragPayload, pos: Required<Layout>) => void
   onMergeMetric: (targetId: string, tile: Tile) => void
@@ -218,10 +224,16 @@ export function Canvas({
                     data-item={element.id}
                     data-kind={element.type}
                     className={`item${isSelected ? ' sel' : ''}${isOnto ? ' onto' : ''}`}
-                    onMouseDownCapture={() => editable && onSelect(element.id)}
+                    onMouseDownCapture={event => {
+                      if (editable && !(event.target as HTMLElement).closest('.asset-refresh')) onSelect(element.id)
+                    }}
                   >
                     {editable && <div className="grab" title="拖动" />}
                     {isOnto && <b className="hint">加入这张图</b>}
+                    {editable && isAsset(element) && (
+                      <AssetRefresh label={title || def?.name || element.type} loading={isRefreshing(element)}
+                        onClick={() => onRefreshElement(element)} />
+                    )}
                     <ExpandElement title={title} element={element} source={source} headings={headings} jobs={jobs} onSettings={editable ? value => onSettings(element.id, value) : undefined} />
                     {title && <EditableTitle title={title} editable={editable}
                       onSave={value => onSettings(element.id, { ...element.settings, title: value, customTitle: true })} />}

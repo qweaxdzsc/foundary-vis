@@ -51,6 +51,17 @@ class ControlMonitoring:
             return False
         return True
 
+    @staticmethod
+    def latest_records(records):
+        """按步骤和工况分别取最近尝试，确保目录与完整刷新选择相同的跟踪记录。"""
+        latest = {}
+        for record in records:
+            key = (record.get('call_path') or record.get('name', ''), record.get('case'))
+            rank = (record.get('attempt', 1), record.get('start_time') or '', record.get('id') or '')
+            if key not in latest or rank > latest[key][0]:
+                latest[key] = (rank, record)
+        return {key: value[1] for key, value in latest.items()}
+
     async def resolve(self, actor: Actor, job: Job, source: SourceRef, credentials: Credentials) -> dict:
         """通过逻辑条件重新解析本作业记录，快照另存实际记录身份。"""
         catalog = await self.records(actor, job, credentials)
@@ -59,29 +70,22 @@ class ControlMonitoring:
             records = [record for record in records if any(item.get('key') == source.key for item in record.get('metrics', []))]
         if not records:
             raise ReportError('material_not_available', '该作业没有此项监控素材', 404)
-        records.sort(key=lambda record: (record.get('attempt', 1), record.get('start_time') or '', record.get('id') or ''), reverse=True)
-        chosen = records[0]
-        paths = {record.get('call_path') or record.get('name') for record in records}
-        if len(paths) > 1:
+        latest = self.latest_records(records)
+        if len(latest) > 1:
             raise ReportError('ambiguous_monitor_source', '同名指标来自多个步骤或工况，请明确选择来源', 409)
-        return chosen
+        return next(iter(latest.values()))
 
     async def catalog(self, actor: Actor, job: Job, credentials: Credentials) -> dict:
         """只取名称、最后值和来源，不为每项加载全部曲线。"""
         catalog = await self.records(actor, job, credentials)
-        latest = {}
-        for record in catalog['records']:
-            path = record.get('call_path') or record.get('name', '')
-            if path not in latest or record.get('attempt', 1) > latest[path].get('attempt', 1):
-                latest[path] = record
         items = []
-        for path, record in latest.items():
+        for (path, case), record in self.latest_records(catalog['records']).items():
             tags = {item['key']: item['value'] for item in record.get('tags', [])}
             for metric in record.get('metrics', []):
                 key = metric['key']
-                source = SourceRef(kind='metric', call_path=path, key=key)
+                source = SourceRef(kind='metric', call_path=path, case=case, key=key)
                 identity = hashlib.sha256(source.model_dump_json().encode()).hexdigest()[:24]
-                items.append({'id': identity, 'name': key, 'group': path + '/' + (key.rsplit('/', 1)[0] if '/' in key else '其他指标'), 'type': 'metric-curve', 'last_value': metric.get('value'), 'step': metric.get('step'), **({'points_count': metric.get('points_count') or metric.get('count')} if (metric.get('points_count') or metric.get('count')) is not None else {}), 'unit': tags.get('unit.' + key), 'source': source.model_dump(exclude_none=True), 'read_state': 'ready'})
+                items.append({'id': identity, 'name': f'{key} · {case}' if case else key, 'group': path + '/' + (key.rsplit('/', 1)[0] if '/' in key else '其他指标'), 'type': 'metric-curve', 'last_value': metric.get('value'), 'step': metric.get('step'), **({'points_count': metric.get('points_count') or metric.get('count')} if (metric.get('points_count') or metric.get('count')) is not None else {}), 'unit': tags.get('unit.' + key), 'source': source.model_dump(exclude_none=True), 'read_state': 'ready'})
         state = catalog['state']
         reason_map = {
             'disabled': ('monitoring_disabled', '当前控制服务未启用 MLflow 监控'),

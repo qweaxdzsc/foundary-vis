@@ -321,8 +321,8 @@ export function MaterialBrowser({
         .then(([metrics, images]) => {
           if (controller.signal.aborted) return
           setMonCatalogs({ metrics, images })
-          const allSteps = [...new Set(images.items.flatMap(it => it.steps ?? (it.step !== undefined ? [it.step] : [])))].sort((a, b) => a - b)
-          setStep(allSteps.at(-1))
+          // 默认展示最新步，只有用户主动拖动滑条时才固定步数。
+          setStep(undefined)
         })
         .catch(err => {
           if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取目录失败')

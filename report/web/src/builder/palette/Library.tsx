@@ -10,12 +10,19 @@ import type { Job, SourceRef, Tile } from '../../api/types'
 import { elementDefinitions, type ElementDefinition } from '../../elements/registry'
 import { elementIcon } from '../../elements/icons'
 import { sourceIdentity } from '../state/science'
+import { assetGroup, hasThumbnail } from '../state/refresh'
+import { AssetRefresh } from '../AssetRefresh'
 import { formatShortTime, normalizeJobStatus, shortVersion } from '../../theme/theme'
 import { wildcardMatch, type BrowserDomain } from '../browser/MaterialBrowser'
 
 /** 成品磁贴按导出身份匹配；旧磁贴兼容同修订、同格式的已有输出。 */
 function matchesCatalogSource(itemSource: SourceRef, tileSource: SourceRef): boolean {
   if (tileSource.kind === 'visualization') {
+    // 老报告的 data:序号 和新目录的 data:序号:摘要 在同一修订内指向相同文件。
+    if (tileSource.visualization_id === 'workspace' && /^data:\d+$/.test(tileSource.key ?? '') &&
+      itemSource.key?.startsWith(tileSource.key + ':')) {
+      return itemSource.kind === 'visualization' && itemSource.visualization_id === 'workspace' && itemSource.revision === tileSource.revision
+    }
     return (
       itemSource.kind === 'visualization' &&
       itemSource.visualization_id === tileSource.visualization_id &&
@@ -30,18 +37,16 @@ function matchesCatalogSource(itemSource: SourceRef, tileSource: SourceRef): boo
 /** 左侧磁贴图片预览（按当前作业与逻辑来源惰性获取缩略图）。 */
 function TileThumb({ api, job, tile, catalogs }: { api: ReportApi; job?: Job; tile: Tile; catalogs: Record<string, Catalog> }) {
   const [src, setSrc] = useState('')
-  const groupKey = tile.source.kind === 'monitor-image' ? 'images' : (tile.source.kind === 'visualization' || tile.source.kind === 'geometry') ? 'visualizations' : 'artifacts'
+  const groupKey = assetGroup(tile.source) ?? 'artifacts'
   const matched = catalogs[groupKey]?.items.find(item => matchesCatalogSource(item.source, tile.source))
 
+  const thumbnail = matched?.source.step == tile.source.step ? matched?.thumbnail : undefined
   useEffect(() => {
-    if (matched?.thumbnail) {
-      setSrc(matched.thumbnail)
+    if (thumbnail) {
+      setSrc(thumbnail)
       return
     }
-    const canPreviewVis =
-      tile.source.kind === 'visualization' &&
-      (matched?.format === 'png' || matched?.format === 'png_sequence')
-    if (!job || (tile.source.kind !== 'monitor-image' && !(tile.source.kind === 'artifact' && tile.type === 'image') && !canPreviewVis)) {
+    if (!job || !hasThumbnail(tile.source, tile.type, matched?.format)) {
       setSrc('')
       return
     }
@@ -53,7 +58,7 @@ function TileThumb({ api, job, tile, catalogs }: { api: ReportApi; job?: Job; ti
       () => {},
     )
     return () => controller.abort()
-  }, [api, job?.key, tile.id, matched?.thumbnail, matched?.id, matched?.format])
+  }, [api, job?.key, tile, thumbnail, matched?.id, matched?.format])
 
   if (src) return <img src={src} alt="" draggable={false} />
   return (
@@ -80,6 +85,8 @@ export function Library({
   onAddElement,
   onAddTile,
   onDropTile,
+  onRefreshTile,
+  refreshingTiles,
   onStartDrag,
   onEndDrag,
 }: {
@@ -99,6 +106,8 @@ export function Library({
   onAddElement: (type: string) => void
   onAddTile: (tile: Tile) => void
   onDropTile: (tileId: string) => void
+  onRefreshTile: (tile: Tile) => void
+  refreshingTiles: ReadonlySet<string>
   onStartDrag: (payload: { type?: string; tile?: Tile }, event: DragEvent) => void
   onEndDrag: () => void
 }) {
@@ -150,14 +159,7 @@ export function Library({
     if (!current) return '请先加载作业'
     if (tile.jobs?.length && !tile.jobs.includes(current.key)) return '这个作业没有此素材'
     const sources = tile.sources?.length ? tile.sources : [tile.source]
-    const group =
-      tile.source.kind === 'metric'
-        ? 'metrics'
-        : tile.source.kind === 'monitor-image'
-          ? 'images'
-          : tile.source.kind === 'visualization' || tile.source.kind === 'geometry'
-            ? 'visualizations'
-            : 'artifacts'
+    const group = assetGroup(tile.source) ?? 'artifacts'
     const cat = catalogs[group]
     if (!cat) return '' // 目录尚在加载时保持乐观可用或等待，避免闪烁置灰
     if (cat.state === 'unavailable' || cat.state === 'disabled') return cat.reason || '此来源暂不可用'
@@ -184,43 +186,33 @@ export function Library({
     const why = tileBlockedReason(tile)
     const Icon = elementIcon(tile.type)
     const isPic = tile.type === 'image' || tile.type === 'visualization' || tile.type === 'scene3d'
+    const label = tile.label || tile.type
+    const refreshDisabled = !current ? '请先加载作业' : tile.jobs?.length && !tile.jobs.includes(current.key)
+      ? '请切换到此素材所属作业' : undefined
+    const metric = tile.source.kind === 'metric' && catalogs.metrics?.items.find(item => matchesCatalogSource(item.source, tile.source))
+    const detail = metric && metric.last_value != null ? label + ' · ' + metric.last_value + (metric.unit || '')
+      : tile.source.revision ? label + ' · 修订 ' + tile.source.revision : label
     return (
-      <Dropdown
-        key={tile.id}
-        trigger={['contextMenu']}
-        menu={{
-          items: [{ key: 'remove', label: '从左侧移除', icon: <Trash2 size={14} /> }],
-          onClick: () => onDropTile(tile.id),
-        }}
-      >
-        <Tooltip title={why || tile.label} placement="right">
-          <button
-            type="button"
-            data-tile={tile.id}
-            className={`asset${isPic ? ' pic' : ' wide'}`}
-            aria-disabled={Boolean(why) || undefined}
-            draggable={!why}
-            onClick={() => !why && onAddTile(tile)}
-            onDragStart={event => !why && onStartDrag({ tile }, event)}
-            onDragEnd={onEndDrag}
-          >
-            {isPic ? <TileThumb api={api} job={current} tile={tile} catalogs={catalogs} /> : <Icon size={17} strokeWidth={1.75} />}
-            <span>{tile.label || tile.type}</span>
-            <i
-              className="tile-remove"
-              role="button"
-              aria-label={`移除 ${tile.label}`}
-              title="从左侧移除"
-              onClick={event => {
-                event.stopPropagation()
-                onDropTile(tile.id)
-              }}
-            >
-              ×
-            </i>
-          </button>
-        </Tooltip>
-      </Dropdown>
+      <div className={'asset-tile' + (isPic ? ' picture' : '')} key={tile.id}>
+        <Dropdown trigger={['contextMenu']} disabled={!editable}
+          menu={{ items: [{ key: 'remove', label: '从左侧移除', icon: <Trash2 size={14} /> }], onClick: () => onDropTile(tile.id) }}>
+          <Tooltip title={why || detail} placement="right">
+            <button type="button" data-tile={tile.id} className={`asset${isPic ? ' pic' : ' wide'}`}
+              aria-disabled={Boolean(why) || undefined} draggable={!why}
+              onClick={() => !why && onAddTile(tile)}
+              onDragStart={event => !why && onStartDrag({ tile }, event)} onDragEnd={onEndDrag}>
+              {isPic ? <TileThumb key={current?.key} api={api} job={current} tile={tile} catalogs={catalogs} /> : <Icon size={17} strokeWidth={1.75} />}
+              <span>{label}</span>
+            </button>
+          </Tooltip>
+        </Dropdown>
+        {editable && <>
+          <AssetRefresh tile label={label} loading={refreshingTiles.has(tile.id)} disabled={refreshDisabled}
+            onClick={() => onRefreshTile(tile)} />
+          <button type="button" className="tile-remove" aria-label={'移除 ' + label} title="从左侧移除"
+            onClick={() => onDropTile(tile.id)}>×</button>
+        </>}
+      </div>
     )
   }
 

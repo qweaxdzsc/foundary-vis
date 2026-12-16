@@ -119,7 +119,7 @@ def test_automatic_workspace_and_direct_mesh(settings):
                         {'id': 'cut', 'parent': 'base', 'name': '切面', 'kind': 'slice'},
                         {'id': 'other', 'name': 'elsewhere', 'job_id': 'different'},
                         {'id': 'hidden', 'name': 'private', 'parent': 'other'}],
-                     'data': [{'index': 1, 'name': 'pressure.csv', 'view': 'table', 'job_id': 'run'}]}]})
+                     'data': [{'index': 1, 'identity': 'a' * 64, 'name': 'pressure.csv', 'view': 'table', 'job_id': 'run'}]}]})
             if request.url.path == '/api/task-workspace/data':
                 params = request.url.params
                 assert [params[k] for k in ('job_id', 'version_id', 'kind', 'revision', 'index')] == ['run', 'v', 'table', '8', '1']
@@ -135,6 +135,10 @@ def test_automatic_workspace_and_direct_mesh(settings):
         assert [a['name'] for a in assets] == ['fields.vtk', '切面', 'pressure.csv']
         table, _ = await bridge.collect(actor, creds, job, 'table', [SourceRef.model_validate(assets[2]['source'])], None, {})
         assert table['rows'] == [[4]]
+        assert assets[2]['source']['key'] == 'data:1:' + 'a' * 64
+        legacy = SourceRef.model_validate({**assets[2]['source'], 'key': 'data:1'})
+        previous, _ = await bridge.collect(actor, creds, job, 'table', [legacy], None, {})
+        assert previous['rows'] == [[4]]
         assert assets[1]['tree'] == ['任务工作区', 'fields.vtk'] and assets[1]['parent'] == 'base'
         raw = (await bridge.catalog(actor, creds, job, 'artifacts'))['items'][0]
         for item in (assets[1], raw):

@@ -146,7 +146,11 @@ class VisBridge:
             yield {**entry(node, ref, 'scene3d', [tree['name'], *path]), 'parent': node.get('parent')}
         for row in tree.get('data', []):
             if allowed(row):
-                ref = SourceRef(kind='visualization', visualization_id=vid, revision=rev, key='data:' + str(row['index']))
+                # 旧版 VIS 只有修订内的序号，仍可读原修订，但不允许仅凭序号跨修订替换。
+                key = 'data:' + str(row['index'])
+                if re.fullmatch('[0-9a-f]{64}', row.get('identity') or ''):
+                    key += ':' + row['identity']
+                ref = SourceRef(kind='visualization', visualization_id=vid, revision=rev, key=key)
                 kind = row['view'] if row.get('view') in ('image', 'video') else 'table'
                 yield entry(row, ref, kind, [tree['name'], '数据'])
 
@@ -278,7 +282,7 @@ class VisBridge:
         provenance = {**provenance, 'provider': 'vis_bridge'}
         if kind == 'scene3d':
             return await self._surface(actor, credentials, job, source, provenance)
-        data_asset = source.kind == 'visualization' and source.visualization_id == 'workspace' and re.fullmatch(r'data:[0-9]+', source.key or '')
+        data_asset = source.kind == 'visualization' and source.visualization_id == 'workspace' and re.fullmatch(r'data:[0-9]+(?::[0-9a-f]{64})?', source.key or '')
         if source.kind == 'visualization' and not data_asset:
             if kind != 'visualization':
                 raise ReportError('material_type_mismatch', '临时来源仅提供已导出的 PNG 成品', 409)
@@ -290,7 +294,7 @@ class VisBridge:
                 'export_id': source.export_id, 'export_format': 'png'}
         if data_asset and source.revision:
             context = await self.context(actor, credentials)
-            params = {'context_id': context, 'revision': source.revision, 'index': int(source.key[5:]),
+            params = {'context_id': context, 'revision': source.revision, 'index': int(source.key.split(':')[1]),
                       'job_id': job.run_id, 'version_id': job.version_id, 'kind': kind}
             provenance.update({'visualization_id': 'workspace', 'revision': source.revision, 'key': source.key})
             item = {'type': kind}

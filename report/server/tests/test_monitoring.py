@@ -75,3 +75,38 @@ def test_repeating_page_token_does_not_claim_complete(settings):
             await monitor.history(Actor('u', 'p', 't', True, False), Job(key='j', version_id='v', revision=1, run_id='run'), SourceRef(kind='metric', key='loss'), Credentials('cookie', 'csrf'), MemoryCheckpoint())
         await client.close()
     asyncio.run(scenario())
+
+
+def test_refresh_keeps_metric_and_image_case(settings):
+    """两个工况同名指标和图像分别刷新，缺少工况且有歧义的旧引用不能自动改选。"""
+    from ai4e_report.adapters.control.images import MonitorImages
+
+    async def scenario():
+        """同一步骤中 A 重试一次，B 始终只对应自己的记录。"""
+        records = [{'id': case + str(attempt), 'case': case, 'attempt': attempt,
+                    'call_path': 'Train', 'metrics': [{'key': 'loss', 'value': attempt}]}
+                   for case, attempt in [('A', 1), ('B', 1), ('A', 2)]]
+
+        def respond(request):
+            """目录和图像均返回同名素材。"""
+            if request.url.path.endswith('/monitoring'):
+                return httpx.Response(200, json={'status': 'ready', 'jobs': [
+                    {'id': 'run', 'version_id': 'v', 'tracking_runs': records}]})
+            assert request.url.path.endswith('/artifacts')
+            return httpx.Response(200, json={'files': [{'path': 'images/u+step+1+timestamp+1000.png'}]})
+
+        client = ControlClient(settings, httpx.MockTransport(respond))
+        monitor = ControlMonitoring(client)
+        actor, job = Actor('u', 'p', 't', True, False), Job(key='j', version_id='v', revision=1, run_id='run')
+        credentials = Credentials('cookie', 'csrf')
+        for adapter in (monitor, MonitorImages(monitor, None)):
+            items = (await adapter.catalog(actor, job, credentials))['items']
+            assert len({item['id'] for item in items}) == 2
+            for item in items:
+                source = SourceRef.model_validate(item['source'])
+                record = await monitor.resolve(actor, job, source, credentials)
+                assert record['id'] == {'A': 'A2', 'B': 'B1'}[source.case]
+                with pytest.raises(ReportError, match='ambiguous_monitor_source'):
+                    await monitor.resolve(actor, job, source.model_copy(update={'case': None}), credentials)
+        await client.close()
+    asyncio.run(scenario())

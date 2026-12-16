@@ -16,10 +16,13 @@ export function pendingOperations(element: Element): Record<string, string> {
 }
 
 /** 替换单作业的在途操作，不覆盖其他作业或旧成功快照。 */
-export function beginOperation(element: Element, job: string, operation: string): Element {
-  const settings = { ...element.settings, operation_ids: { ...pendingOperations(element), [job]: operation } }
-  delete (settings as Record<string, unknown>).operation_id
-  delete (settings as Record<string, unknown>).operation_job
+export function beginOperation(element: Element, job: string, operation: string, refresh?: SourceRef[]): Element {
+  const settings: Record<string, unknown> = { ...element.settings, operation_ids: { ...pendingOperations(element), [job]: operation } }
+  delete settings.operation_id
+  delete settings.operation_job
+  delete settings.refreshTarget
+  // 仅记录候选来源。刷新中保存、关闭页面再回来，旧快照仍与旧修订配对。
+  if (refresh) settings.refreshTarget = { operation, sources: refresh, previous: element.sources?.map(src => sourceIdentity(src)) }
   return { ...element, settings }
 }
 
@@ -30,13 +33,20 @@ export function finishOperation(element: Element, job: string, operation: string
   delete pending[job]
   const settings: Record<string, unknown> = { ...element.settings, operation_ids: pending }
   delete settings.operation_id; delete settings.operation_job
+  const target = settings.refreshTarget as { operation: string; sources: SourceRef[]; previous: string[] } | undefined
+  const change = target?.operation === operation
+  if (change) delete settings.refreshTarget
+  if (change && (!element.jobs?.includes(job) || !Array.isArray(target.sources) ||
+    JSON.stringify(target.previous) !== JSON.stringify(element.sources?.map(src => sourceIdentity(src))))) {
+    return { ...element, settings }
+  }
   if (!snapshot || (missing && element.snapshots?.[job])) return { ...element, settings }
   // 只有未手动调整过的默认模块自动压缩；已有的有效快照不因上游缺数据而消失。
   const layout = element.layout
   const adjusted = missing && layout && layout.h === settings.defaultHeight
     ? { ...layout, h: element.type === 'workflow-canvas' ? 6 : 5 }
     : layout
-  return { ...element, layout: adjusted, settings, snapshots: { ...element.snapshots, [job]: snapshot } }
+  return { ...element, ...(change ? { sources: target.sources } : {}), layout: adjusted, settings, snapshots: { ...element.snapshots, [job]: snapshot } }
 }
 
 /** 点击导入的监控素材放到结果标题前。明确拖放、无分区或重排后的画布保留原有规则。 */

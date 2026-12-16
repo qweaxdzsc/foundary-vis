@@ -577,8 +577,25 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-so
   color: var(--muted);
 }
 .asset.pic span { padding: 0 3px; }
-.asset > i.tile-remove {
-  display: none;
+.asset-tile { position: relative; min-width: 0; }
+.asset-tile .asset { width: 100%; }
+.asset-tile .asset.wide { padding-inline-end: 34px; }
+.asset-tile .asset.pic span { padding-inline-end: 23px; }
+.asset-refresh.ant-btn {
+  position: absolute;
+  z-index: 6;
+  top: 2px;
+  right: 32px;
+  color: var(--muted);
+  background: var(--surface);
+}
+.item > .asset-refresh ~ h4, .item > .asset-refresh ~ .edit-title { padding-inline-end: 60px; }
+.asset-tile .asset-refresh.ant-btn { top: 6px; right: 5px; }
+.asset-tile.picture .asset-refresh.ant-btn { top: auto; bottom: 2px; }
+.asset-refresh.ant-btn:hover:not(:disabled) { color: var(--color-accent-text); background: var(--color-accent-subtle); }
+.asset-tile .tile-remove {
+  opacity: 0;
+  padding: 0;
   position: absolute;
   top: 3px;
   right: 3px;
@@ -593,7 +610,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-so
   color: var(--muted);
   cursor: pointer;
 }
-.asset:hover > i.tile-remove { display: block; }
+.asset-tile:not(.picture) .tile-remove { right: 32px; top: 9px; }
+.asset-tile:hover .tile-remove, .asset-tile:focus-within .tile-remove { opacity: 1; }
+.asset-tile:not(.picture):is(:hover, :focus-within) .asset.wide { padding-inline-end: 54px; }
 
 /* ======================== 中间画布（白色纸面） ======================== */
 .stage {

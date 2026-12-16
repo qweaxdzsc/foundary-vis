@@ -29,6 +29,7 @@ export function Inspector({
   onDuplicate,
   onRemove,
   onRefreshElement,
+  refreshing,
   onReplaceMaterial,
   onReplaceUpload,
   onOperationAction,
@@ -50,6 +51,7 @@ export function Inspector({
   onChangeImageStep: (element: Element, step: number) => void
   onDuplicate: (element: Element) => void
   onRemove: (id: string) => void
+  refreshing?: boolean
   onRefreshElement: (element: Element) => void
   onReplaceMaterial: (element: Element) => void
   onReplaceUpload: (element: Element) => void
@@ -187,6 +189,8 @@ export function Inspector({
           <Button
             type="text"
             size="small"
+            loading={refreshing}
+            disabled={refreshing}
             aria-label="刷新科学数据"
             title="刷新科学数据"
             icon={<RefreshCw size={14} />}

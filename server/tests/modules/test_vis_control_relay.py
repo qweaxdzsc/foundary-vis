@@ -275,6 +275,12 @@ def test_workspace_surface_tree(tmp_path, monkeypatch):
     tree = asset_listing(context, [])[0]
     assert tree['nodes'][1]['parent'] == sid
     assert tree['data'][0]['view'] == 'image'
+    identity_before = tree['data'][0]['identity']
+    assert len(identity_before) == 64 and image.name not in identity_before
+    save_task_workspace('p', 't', spec=spec, source_origins={sid: spec['sources'][0]['origin']},
+                        workspace_ui={'data_assets': [{**asset, 'key': 'other', 'path': 'other/result.png'}, asset]}, updated_by='alice')
+    reordered = asset_listing(context, [])[0]['data']
+    assert reordered[1]['identity'] == identity_before != reordered[0]['identity']
     assert workspace_data(context, 1, 0, 'job1', 'v1', 'image')['file_name'] == image.name
     with pytest.raises(PermissionError):
         workspace_data(context, 1, 0, 'job1', 'v2', 'image')

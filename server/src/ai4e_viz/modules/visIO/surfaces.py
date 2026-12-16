@@ -49,12 +49,18 @@ def _data_view(row):
     return format_fields(name).get('view') or row.get('view')
 
 
+def _data_identity(row):
+    """工作区重排后仍能核对同一数据文件，不把存储路径暴露给报告端。"""
+    fields = [row.get(key) for key in ('job_id', 'version_id', 'root_id', 'path', 'key')]
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode()).hexdigest()
+
+
 def asset_listing(context, items):
     """命名配置与任务自动保存的修订并列，非三维数据使用修订内的序号定位。"""
     trees = []
     doc = workspace(context)
     if doc:
-        data = [{'index': i, 'name': row.get('file_name') or row.get('name') or '数据',
+        data = [{'index': i, 'identity': _data_identity(row), 'name': row.get('file_name') or row.get('name') or '数据',
                  'view': _data_view(row), 'job_id': row.get('job_id'), 'version_id': row.get('version_id')}
                 for i, row in enumerate((doc.get('workspace_ui') or {}).get('data_assets') or [])]
         trees.append({'visualization_id': 'workspace', 'revision': doc['workspace_revision'],

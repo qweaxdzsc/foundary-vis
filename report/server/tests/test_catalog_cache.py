@@ -42,3 +42,17 @@ def test_catalog_cache_refresh_and_authentication(settings):
         assert calls == {'run': 5, 'monitor': 3}
         await control.close()
     asyncio.run(scenario())
+
+
+def test_refresh_evicts_only_matching_previews():
+    """刷新监控图像不复用旧图，也不清空其他用户和作业的缓存。"""
+    from ai4e_report.infrastructure.cache import CatalogCache
+    cache = CatalogCache()
+    scope = ('user', 'project', 'task', 'session', 'v1', 'run')
+    key = (*scope, 'preview:monitor-image:loss')
+    untouched = [(*scope, 'preview:metric:loss'), (*scope[:-1], 'other', key[-1]), ('other', *key[1:])]
+    for item in [key, *untouched]:
+        cache.write(item, {'id': 1}, 3600)
+    cache.remove_previews((*scope, 'catalog:images'), 'monitor-image')
+    assert cache.read(key) is None
+    assert all(cache.read(item) for item in untouched)

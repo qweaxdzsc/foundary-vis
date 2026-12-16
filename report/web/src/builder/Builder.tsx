@@ -20,6 +20,7 @@ import { Library } from './palette/Library'
 import { Canvas, type DragPayload } from './canvas/Canvas'
 import { Inspector } from './inspector/Inspector'
 import { appendPosition, compactElements, insertAtLayout, insertElement } from './canvas/layout'
+import { assetGroup, hasThumbnail, resolveAsset } from './state/refresh'
 import { useEditor } from './state/editor'
 import { beginOperation, finishOperation, importTiles, insertMaterial, pendingOperations, sourceIdentity } from './state/science'
 import { formatJobTag, normalizeJobStatus, shortVersion } from '../theme/theme'
@@ -186,7 +187,10 @@ export function Builder({
 
   const [catalogs, setCatalogs] = useState<Record<string, Catalog>>({})
   const [operations, setOperations] = useState<Record<string, Operation>>({})
-  const [catalogRevision, setCatalogRevision] = useState(0)
+  const [refreshingTiles, setRefreshingTiles] = useState<Set<string>>(new Set())
+  const [refreshingElements, setRefreshingElements] = useState<Set<string>>(new Set())
+  const refreshLocks = useRef(new Set<string>())
+  const catalogRequests = useRef(new Map<string, symbol>())
 
   const dragPayload = useRef<DragPayload | undefined>(undefined)
   const replacement = useRef<string | null>(null)
@@ -267,19 +271,21 @@ export function Builder({
     const controller = new AbortController()
     setCatalogs({})
     for (const group of ['overview', 'metrics', 'images', 'artifacts', 'visualizations']) {
-      void api.catalog(current, group, controller.signal, catalogRevision > 0).then(
+      const token = Symbol()
+      catalogRequests.current.set(group, token)
+      void api.catalog(current, group, controller.signal).then(
         value => {
-          if (!controller.signal.aborted) setCatalogs(prev => ({ ...prev, [group]: value }))
+          if (!controller.signal.aborted && catalogRequests.current.get(group) === token) setCatalogs(prev => ({ ...prev, [group]: value }))
         },
         err => {
-          if (!controller.signal.aborted) {
+          if (!controller.signal.aborted && catalogRequests.current.get(group) === token) {
             setCatalogs(prev => ({ ...prev, [group]: { state: 'unavailable', items: [], reason: err.message } }))
           }
         },
       )
     }
     return () => controller.abort()
-  }, [api, current?.key, catalogRevision])
+  }, [api, current?.key])
 
   // 后台轮询进行中的固化操作
   useEffect(() => {
@@ -296,16 +302,21 @@ export function Builder({
           const op = await api.operation(latest.id!, operationId)
           if (stopped) return
           setOperations(prev => ({ ...prev, [operationId]: op }))
-          if ((op.status === 'succeeded' && op.snapshot_id) || op.status === 'canceled') {
+          const item = live.current.document.elements.find(el => el.id === elementId)
+          if (!item || pendingOperations(item)[job] !== operationId) continue
+          const retained = item.snapshots?.[job]
+          if ((op.status === 'succeeded' && op.snapshot_id) || op.status === 'canceled' || (op.status === 'failed' && retained)) {
             const missing = Boolean(op.progress?.missing_input)
-            if (missing && live.current.document.elements.find(el => el.id === elementId)?.snapshots?.[job]) {
-              void message.warning('此次未取得完整数据，已保留上次内容')
+            if (retained && (missing || op.status === 'failed')) {
+              void message.warning('刷新未取得完整数据，已保留上次内容')
+            } else if (retained && op.status === 'succeeded') {
+              void message.success({ key: 'asset-refresh', content: String(item.settings?.title || '画布数据') + ' 已刷新' })
             }
             live.current.update(document => {
               const elements = document.elements.map(item =>
                 item.id === elementId ? finishOperation(item, job, operationId, op.snapshot_id ?? undefined, missing) : item,
               )
-              return { ...document, elements: missing ? compactElements(elements) : elements }
+              return { ...document, elements: missing && !retained ? compactElements(elements) : elements }
             }, false)
           }
         } catch (err) {
@@ -332,13 +343,18 @@ export function Builder({
     }
   }, [api, editor.id])
 
-  const collect = async (elementId: string, job: Job, kind: string, sources: SourceRef[], history = false) => {
-    const reportId = await live.current.persist()
+  const collect = async (elementId: string, job: Job, kind: string, sources: SourceRef[], history = false, original?: Element) => {
+    const reportId = original ? (await live.current.flush()).id : await live.current.persist()
     const op = await api.snapshot(reportId, job, kind, sources, identity())
+    // 目录或创建请求返回时，用户有可能已撤销、换源或删除元素。
+    const active = live.current.document.elements.find(item => item.id === elementId)
+    if (original && (!active || !active.jobs?.includes(job.key) || active.sources !== original.sources ||
+      active.snapshots?.[job.key] !== original.snapshots?.[job.key] || live.current.id !== reportId)) return
+    const next = original && original.sources !== sources ? sources : undefined
     live.current.update(
       document => ({
         ...document,
-        elements: document.elements.map(item => (item.id === elementId ? beginOperation(item, job.key, op.id) : item)),
+        elements: document.elements.map(item => (item.id === elementId ? beginOperation(item, job.key, op.id, next) : item)),
       }),
       history,
     )
@@ -805,15 +821,81 @@ export function Builder({
     }
   }
 
+  /** 左侧只更新选中的素材条件与预览，不修改已经放上画布的实例。 */
+  const refreshTile = async (tile: Tile) => {
+    const group = assetGroup(tile.source)
+    if (!editable || !current || !group || refreshingTiles.has(tile.id)) return
+    setRefreshingTiles(previous => new Set(previous).add(tile.id))
+    try {
+      const catalog = await api.catalog(current, group, undefined, true)
+      const previous = tile.sources?.length ? tile.sources : [tile.source]
+      const items = previous.map(src => resolveAsset(catalog, src, tile.type))
+      const first = items[0]
+      let thumbnail = first.thumbnail
+      if (!thumbnail && hasThumbnail(first.source, tile.type, first.format)) {
+        const preview = await api.preview(current, first.source) as { thumbnail?: string }
+        if (!preview.thumbnail) throw new Error('未能刷新缩略图，已保留原预览')
+        thumbnail = preview.thumbnail
+      }
+      if (live.current.document.current_job !== current.key || !live.current.document.tiles.includes(tile)) return
+      // 弃用进入页面时尚未完成的请求。缩略图只用于本次预览，不写入报告草稿。
+      catalogRequests.current.delete(group)
+      setCatalogs(state => ({ ...state, [group]: thumbnail ? {
+        ...catalog, items: catalog.items.map(item => item.id === first.id ? { ...first, thumbnail } : item),
+      } : catalog }))
+      const sources = items.map(item => item.source)
+      const label = items.length === 1 ? first.name : tile.label
+      if (label !== tile.label || sources.some((src, index) => sourceIdentity(src) !== sourceIdentity(previous[index]))) {
+        const refreshed = { ...tile, label, source: sources[0], sources }
+        live.current.update(document => ({ ...document, tiles: document.tiles.map(t => t === tile ? refreshed : t) }))
+      }
+      const value = items.length === 1 ? first.last_value : null
+      void message.success(label + ' 已刷新' + (value != null ? ' · 最新值 ' + value : ''))
+    } finally {
+      setRefreshingTiles(previous => { const next = new Set(previous); next.delete(tile.id); return next })
+    }
+  }
+
+  /** 在目录请求和后台取数两个阶段禁用同一按钮。失败后可以再次发起。 */
+  const isRefreshing = (el: Element) => refreshingElements.has(el.id) || Object.values(pendingOperations(el))
+    .some(id => !operations[id] || ['queued', 'running'].includes(operations[id].status))
+
+  /** 画布取元素自己绑定的作业。VIS 先解析最新修订，曲线与作业产物直接读取完整来源。 */
+  const refreshElement = async (el: Element, history = true, catalogs = new Map<string, Promise<Catalog>>()) => {
+    if (!editable || refreshLocks.current.has(el.id) || isRefreshing(el) || !el.sources?.length) return
+    const jobs = (el.jobs ?? []).map(key => live.current.document.jobs.find(job => job.key === key)).filter((job): job is Job => !!job)
+    if (!jobs.length || jobs.length !== el.jobs?.length) throw new Error('请先重新加载该元素关联的作业')
+    refreshLocks.current.add(el.id)
+    setRefreshingElements(previous => new Set(previous).add(el.id))
+    try {
+      let sources = el.sources
+      if (assetGroup(sources[0]) === 'visualizations') {
+        const job = jobs[0]
+        if (!catalogs.has(job.key)) catalogs.set(job.key, api.catalog(job, 'visualizations', undefined, true))
+        const catalog = await catalogs.get(job.key)!
+        sources = sources.map(src => resolveAsset(catalog, src, el.type).source)
+      }
+      for (const job of jobs) {
+        await collect(el.id, job, snapshotKind(el.type), sources, history, el)
+        history = false
+      }
+    } finally {
+      refreshLocks.current.delete(el.id)
+      setRefreshingElements(previous => { const next = new Set(previous); next.delete(el.id); return next })
+    }
+  }
+
+  /** 整份刷新按作业共用一份目录；一项已删除不应阻断其他元素。 */
   const refreshAll = async () => {
     editor.update(document => document)
+    const catalogs = new Map<string, Promise<Catalog>>()
+    let failed = 0
     for (const el of live.current.document.elements) {
-      for (const key of el.jobs ?? []) {
-        const job = live.current.document.jobs.find(j => j.key === key)
-        if (job && el.sources?.length) await collect(el.id, job, snapshotKind(el.type), el.sources, false)
-      }
+      if (!el.jobs?.length || !el.sources?.length) continue
+      try { await refreshElement(el, false, catalogs) } catch { failed++ }
     }
-    void message.success('已发起全部数据刷新')
+    if (failed) void message.warning(`${failed} 个元素未能发起刷新，已保留原内容`)
+    else void message.success('已发起全部数据刷新')
   }
 
   const handleBack = () => {
@@ -1092,6 +1174,8 @@ export function Builder({
               }}
               onAddElement={type => addElement(type)}
               onAddTile={tile => addFromTile(tile)}
+              onRefreshTile={tile => void refreshTile(tile).catch(fail)}
+              refreshingTiles={refreshingTiles}
               onDropTile={tileId => editor.change({ ...doc, tiles: doc.tiles.filter(t => t.id !== tileId) })}
               onStartDrag={(payload, event: DragEvent) => {
                 dragPayload.current = payload
@@ -1118,6 +1202,8 @@ export function Builder({
             dragPayloadRef={dragPayload}
             onSelect={setSelected}
             onLayout={handleLayout}
+            onRefreshElement={el => void refreshElement(el).catch(fail)}
+            isRefreshing={isRefreshing}
             onSettings={(id, settings) => patchElement(id, { settings })}
             onBusyChange={setBusy}
             onDropAt={(payload, pos) => {
@@ -1193,12 +1279,8 @@ export function Builder({
               }}
               onDuplicate={duplicateElement}
               onRemove={removeElement}
-              onRefreshElement={el => {
-                for (const key of el.jobs ?? []) {
-                  const job = doc.jobs.find(j => j.key === key)
-                  if (job && el.sources?.length) void collect(el.id, job, snapshotKind(el.type), el.sources, true).catch(fail)
-                }
-              }}
+              onRefreshElement={el => void refreshElement(el).catch(fail)}
+              refreshing={chosen && isRefreshing(chosen)}
               onReplaceMaterial={el => {
                 replacement.current = el.id
                 const domain: BrowserDomain = el.sources?.[0]?.kind === 'monitor-image' ? 'mon' : 'vis'
