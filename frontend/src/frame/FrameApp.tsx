@@ -1,5 +1,6 @@
 /** VIS嵌入页：由Studio交来授权直接进入工作台；作业导入、提示与授权生命周期留在宿主。 */
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {flushSync} from 'react-dom';
 import {createVisClient,xhrFormUpload,type UploadTransportInit,type VisClient} from '../api/client';
 import {VisWorkbench,type VisWorkbenchController} from '../workbench/Workbench';
 import {csrfHeader,waitForHost,type HostLink} from './page';
@@ -84,7 +85,13 @@ export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:win
  const handle=useCallback((message:HostMessage)=>{
   const current=linkRef.current;
   if(!current)return;
-  if(message.type==='vis:visible'){setVisible(message.value);return;}
+  if(message.type==='vis:visible'){
+   // 宿主已切页。直接提交激活状态，让会话命令和 Studio 的下一帧重绘并行。
+   const show=message.value;
+   if(show)flushSync(()=>setVisible(true));
+   else setVisible(false);
+   return;
+  }
   if(message.type==='vis:theme'){setHostTheme(message.value);return;}
   if(message.type==='vis:import-count'){setImportCount(message.value);return;}
   const workbench=controller.current;
