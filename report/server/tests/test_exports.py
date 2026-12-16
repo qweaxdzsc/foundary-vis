@@ -244,10 +244,12 @@ def test_staged_viewer_follows_studio_after_upgrade(settings):
     viewer.transport = httpx.MockTransport(studio)
     path = '/report/api/studio-viewer.html'
     with TestClient(app) as client:
-        assert client.get(path).text == page == viewer.load()[1]
+        assert client.get(path + '?online=1').text == client.get(path).text == page == viewer.load()[1]
         (web / 'studio-viewer.html').write_text('broken')
         assert client.get(path).status_code == 503
         revision = new
+        redirected = client.get(path + '?online=1', follow_redirects=False)
+        assert redirected.status_code == 307 and redirected.headers['location'] == '/embed/viewer.html'
         assert client.get(path).text == bundle(new)[1] == viewer.load()[1]
         revision = None
         assert client.get(path).status_code == 503

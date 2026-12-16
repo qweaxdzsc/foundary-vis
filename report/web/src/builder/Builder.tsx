@@ -262,30 +262,40 @@ export function Builder({
     }, 80)
   }
 
-  // 加载当前作业的素材目录
+  // 仅加载当前报告用到的目录。作业切换取消旧请求，属性面板选择时立即查询。
+  const requestedGroups = [...new Set(doc.tiles.map(tile => assetGroup(tile.source)).filter(Boolean))].sort().join(',')
+  const selectedGroup = chosen?.sources?.[0] && assetGroup(chosen.sources[0])
   useEffect(() => {
-    if (!current) {
-      setCatalogs({})
-      return
-    }
-    const controller = new AbortController()
     setCatalogs({})
-    for (const group of ['overview', 'metrics', 'images', 'artifacts', 'visualizations']) {
-      const token = Symbol()
-      catalogRequests.current.set(group, token)
-      void api.catalog(current, group, controller.signal).then(
-        value => {
-          if (!controller.signal.aborted && catalogRequests.current.get(group) === token) setCatalogs(prev => ({ ...prev, [group]: value }))
-        },
-        err => {
-          if (!controller.signal.aborted && catalogRequests.current.get(group) === token) {
-            setCatalogs(prev => ({ ...prev, [group]: { state: 'unavailable', items: [], reason: err.message } }))
-          }
-        },
-      )
-    }
-    return () => controller.abort()
+    catalogRequests.current.clear()
   }, [api, current?.key])
+  useEffect(() => {
+    if (!current || preview) return
+    const controller = new AbortController()
+    const pending = new Map<string, symbol>()
+    const load = (group: string) => {
+      if (!group || catalogRequests.current.has(group)) return
+      const token = Symbol()
+      pending.set(group, token)
+      catalogRequests.current.set(group, token)
+      const complete = (value: Catalog) => {
+        if (controller.signal.aborted || catalogRequests.current.get(group) !== token) return
+        pending.delete(group)
+        setCatalogs(prev => ({ ...prev, [group]: value }))
+      }
+      void api.catalog(current, group, controller.signal).then(complete,
+        err => complete({ state: 'unavailable', items: [], reason: err.message }))
+    }
+    if (selectedGroup === 'metrics' || selectedGroup === 'images') load(selectedGroup)
+    const timer = window.setTimeout(() => requestedGroups.split(',').forEach(load), 1200)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      for (const [group, token] of pending) {
+        if (catalogRequests.current.get(group) === token) catalogRequests.current.delete(group)
+      }
+    }
+  }, [api, current?.key, requestedGroups, selectedGroup, preview])
 
   // 后台轮询进行中的固化操作
   useEffect(() => {
@@ -839,7 +849,7 @@ export function Builder({
       }
       if (live.current.document.current_job !== current.key || !live.current.document.tiles.includes(tile)) return
       // 弃用进入页面时尚未完成的请求。缩略图只用于本次预览，不写入报告草稿。
-      catalogRequests.current.delete(group)
+      catalogRequests.current.set(group, Symbol())
       setCatalogs(state => ({ ...state, [group]: thumbnail ? {
         ...catalog, items: catalog.items.map(item => item.id === first.id ? { ...first, thumbnail } : item),
       } : catalog }))

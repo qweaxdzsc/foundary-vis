@@ -46,7 +46,7 @@ function TileThumb({ api, job, tile, catalogs }: { api: ReportApi; job?: Job; ti
       setSrc(thumbnail)
       return
     }
-    if (!job || !hasThumbnail(tile.source, tile.type, matched?.format)) {
+    if (!matched || !job || !hasThumbnail(tile.source, tile.type, matched?.format)) {
       setSrc('')
       return
     }

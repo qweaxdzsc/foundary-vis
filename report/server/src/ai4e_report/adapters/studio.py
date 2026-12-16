@@ -86,6 +86,11 @@ class StudioViewer:
         except httpx.HTTPError as error:
             raise ReportError('studio_bundle_unavailable', '无法连接 Studio 获取当前阅读器，请稍后重试', 503) from error
 
+    def uses_installed_replacement(self) -> bool:
+        """在线模块随 Studio 发布，仅明确命中旧版本时切到已安装的兼容页。"""
+        return bool(self.replaces_revision and
+                    _manifest(self._read('/studio-viewer.json', MAX_MANIFEST))['revision'] == self.replaces_revision)
+
     def load(self) -> tuple[dict, str]:
         """滚动部署导致清单与页面错位时重新核对一次，绝不拼装不同提交的内容。"""
         with self._lock:

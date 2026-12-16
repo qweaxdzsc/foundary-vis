@@ -1,5 +1,5 @@
 /** 白色纸面 12 列网格画布：无框清爽排版、顶边拖柄、实时落点虚线框与空白双模板起始页。 */
-import { useState, type DragEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type DragEvent, type RefObject } from 'react'
 import { Button } from 'antd'
 import { FolderInput, Pencil } from 'lucide-react'
 import { GridLayout, useContainerWidth, type Layout as GridItems } from 'react-grid-layout'
@@ -12,6 +12,25 @@ import { ExpandElement } from '../../reader/ExpandElement'
 import { ElementView, type ReaderSource } from '../../reader/ElementView'
 import { normalizeJobStatus } from '../../theme/theme'
 import { dropTarget, insertAtLayout } from './layout'
+
+/** 固定网格保留原尺寸，首次接近视口后常驻，避免滚动丢失相机或文本状态。 */
+function VisibleBody({ children, eager }: { children: ReactNode; eager: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [seen, setSeen] = useState(() => eager || typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (seen) return
+    if (eager) { setSeen(true); return }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setSeen(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '140px 0px' })
+    observer.observe(ref.current!)
+    return () => observer.disconnect()
+  }, [seen, eager])
+  return <div ref={ref} className="item-body">{(seen || eager) && children}</div>
+}
 
 export interface DragPayload {
   type?: string
@@ -237,7 +256,7 @@ export function Canvas({
                     <ExpandElement title={title} element={element} source={source} headings={headings} jobs={jobs} onSettings={editable ? value => onSettings(element.id, value) : undefined} />
                     {title && <EditableTitle title={title} editable={editable}
                       onSave={value => onSettings(element.id, { ...element.settings, title: value, customTitle: true })} />}
-                    <div className="item-body">
+                    <VisibleBody eager={isSelected || !element.jobs?.length || element.layout?.y === 0}>
                       <ElementView
                         element={element}
                         jobs={jobs}
@@ -246,7 +265,7 @@ export function Canvas({
                         editable={editable}
                         onSettings={value => onSettings(element.id, value)}
                       />
-                    </div>
+                    </VisibleBody>
                   </section>
                 )
               })}

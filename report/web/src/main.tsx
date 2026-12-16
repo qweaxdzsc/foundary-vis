@@ -1,33 +1,43 @@
 /** 独立报告入口，宿主只提供导航上下文，权限仍向服务器核验。 */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Alert, App as AntApp, ConfigProvider, Empty, Spin } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { ReportApi } from './api/client'
 import { connectHost, directContext, sendHost, type ReportContext } from './host/protocol'
 import { ReportCenter } from './center/ReportCenter'
-import { Builder } from './builder/Builder'
+
 import { reefThemeConfig } from './theme/theme'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/noto-sans-sc/index.css'
 import './styles.css'
 import 'react-grid-layout/css/styles.css'
 
+// 列表无需加载编辑器、富文本与图表依赖。后台预取失败仍可在打开时重试。
+const loadBuilder = () => import('./builder/Builder')
+const Builder = lazy(() => loadBuilder().then(module => ({ default: module.Builder })))
+
 /** 任务切换重新装配客户端，不把上一任务的数据带进下一任务。 */
 function TaskApp({ context }: { context: ReportContext }) {
   const api = useMemo(() => new ReportApi(context.projectId, context.taskId), [context.projectId, context.taskId])
   const [page, setPage] = useState<string | null>(context.reportId ?? null)
-  const [capabilities, setCapabilities] = useState<{ edit: boolean } | null>(null)
+  const [scope, setScope] = useState<Awaited<ReturnType<ReportApi['context']>> | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
     void api.context(controller.signal).then(
-      value => setCapabilities(value.capabilities),
+      value => { if (!controller.signal.aborted) setScope(value) },
       err => { if (!controller.signal.aborted) setError(err.message) },
     )
     return () => controller.abort()
   }, [api])
+
+  useEffect(() => {
+    if (page || !scope) return
+    const timer = window.setTimeout(() => void loadBuilder().catch(() => {}), 500)
+    return () => window.clearTimeout(timer)
+  }, [page, scope])
 
   const navigationTarget = useRef(context.reportId ?? null)
   useEffect(() => {
@@ -50,9 +60,9 @@ function TaskApp({ context }: { context: ReportContext }) {
   }
 
   if (error) return <div style={{ padding: 24 }}><Alert type="error" title={error} /></div>
-  if (!capabilities) return <Spin fullscreen description="核验任务权限" />
+  if (page === 'new' && !scope) return <Spin fullscreen description="核验任务权限" />
   return (
-    <>
+    <Suspense fallback={<Spin fullscreen />}>
       {page ? (
         <Builder
           key={page}
@@ -74,13 +84,13 @@ function TaskApp({ context }: { context: ReportContext }) {
       ) : (
         <ReportCenter
           api={api}
-          canEdit={capabilities.edit}
+          scope={scope}
           projectName={context.projectName}
           taskName={context.taskName}
           onOpen={open}
         />
       )}
-    </>
+    </Suspense>
   )
 }
 

@@ -20,7 +20,12 @@ export function StudioView({ view, data, offlinePage }: { view: string; data: un
     }
     window.addEventListener('message', listener)
     if (offlinePage) element.srcdoc = offlinePage
-    else element.src = new URL('./api/studio-viewer.html', location.href).href
+    else {
+      // Studio 的在线入口使用同源带哈希模块，多个视图共用静态资源。独立部署仍走原入口。
+      const url = new URL('./api/studio-viewer.html', location.href)
+      if (window.parent !== window && location.pathname.startsWith('/vis-backend/')) url.searchParams.set('online', '1')
+      element.src = url.href
+    }
     const timer = window.setTimeout(() => { if (!complete) setFailure('工作流展示服务暂不可用，固化数据仍然保留') }, 15000)
     return () => { window.removeEventListener('message', listener); window.clearTimeout(timer) }
   }, [view, data, offlinePage])

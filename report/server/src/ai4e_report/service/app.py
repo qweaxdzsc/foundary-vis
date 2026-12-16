@@ -1,5 +1,6 @@
 """装配独立报告HTTP应用；没有构建前端时明确返回不可用。"""
 from contextlib import asynccontextmanager
+import re
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -79,15 +80,20 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
         if 'Content-Security-Policy' not in response.headers:
             response.headers['Content-Security-Policy'] = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Cache-Control'] = 'no-store'
+        # 入口、权限和所有用户数据禁止缓存。仅本次构建输出的带哈希文件允许浏览器复用。
+        asset = re.fullmatch(r'/report/assets/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2)', request.url.path)
+        response.headers['Cache-Control'] = ('private, max-age=31536000, immutable'
+                                             if asset and response.status_code in (200, 304) else 'no-store')
         response.headers['Referrer-Policy'] = 'same-origin'
         return response
 
     @app.get('/report/api/studio-viewer.html', include_in_schema=False)
-    def studio_viewer():
+    def studio_viewer(request: Request):
         """独立发布时让在线和导出使用同一校验流程，常规部署仍由 Studio 托管。"""
         viewer = app.state.exports.viewer
         if not settings.studio_viewer_replaces_revision or viewer is None:
+            return RedirectResponse('/embed/viewer.html')
+        if request.query_params.get('online') == '1' and not viewer.uses_installed_replacement():
             return RedirectResponse('/embed/viewer.html')
         return HTMLResponse(viewer.load()[1])
 

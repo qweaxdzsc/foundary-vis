@@ -26,12 +26,12 @@ const SORT_OPTIONS: { value: SortPreset; label: string }[] = [
 export function ReportCenter({
   api,
   onOpen,
-  canEdit,
+  scope,
   projectName,
   taskName,
 }: {
   api: ReportApi
-  canEdit: boolean
+  scope: Awaited<ReturnType<ReportApi['context']>> | null
   projectName: string
   taskName: string
   onOpen: (id: string | 'new') => void
@@ -53,6 +53,7 @@ export function ReportCenter({
   const [versions, setVersions] = useState<string[]>([])
   const [updaters, setUpdaters] = useState<string[]>([])
 
+  const canEdit = !!scope?.capabilities.edit
   const live = view === 'live'
   const deleted = !live
 
@@ -86,7 +87,7 @@ export function ReportCenter({
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false)
         })
-    }, 150)
+    }, q.trim() ? 150 : 0)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
@@ -95,6 +96,11 @@ export function ReportCenter({
 
   useEffect(() => {
     const controller = new AbortController()
+    if (epoch === 0) {
+      setVersions(scope?.versions ?? [])
+      setUpdaters(scope?.updaters ?? [])
+      return
+    }
     void api.context(controller.signal).then(
       value => {
         setVersions(value.versions)
@@ -103,7 +109,7 @@ export function ReportCenter({
       () => {},
     )
     return () => controller.abort()
-  }, [api, epoch])
+  }, [api, epoch, scope])
 
   const command = async (item: Item, action: 'duplicate' | 'restore' | 'delete' | 'rename', nextName?: string) => {
     try {
