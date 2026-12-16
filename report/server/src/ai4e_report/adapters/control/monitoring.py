@@ -62,7 +62,10 @@ class ControlMonitoring:
             # 子工况的监控图片只保存在子运行，图片目录和取图仍按原有时间顺序选择。
             batch = prefer_batch and any(tag.get('key') == 'awf.runtime.cae_role' and tag.get('value') == 'batch'
                         for tag in record.get('tags') or [])
-            rank = (record.get('attempt', 1), batch, record.get('start_time') or '', record.get('id') or '')
+            start = record.get('start_time')
+            # 兼容数值时间戳（包括 0）、ISO 时间和缺失时间，避免混合类型直接比较。
+            timestamp = (2, start) if isinstance(start, str) and start else (1, start) if isinstance(start, (int, float)) else (0, 0)
+            rank = (record.get('attempt', 1), batch, timestamp, record.get('id') or '')
             if key not in latest or rank > latest[key][0]:
                 latest[key] = (rank, record)
         return {key: value[1] for key, value in latest.items()}

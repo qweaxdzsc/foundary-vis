@@ -119,7 +119,7 @@ def test_cae_batch_survives_later_case_records():
         return {'call_path': 'Execute_CAE', 'attempt': attempt, 'start_time': start,
                 'tags': [{'key': 'awf.runtime.cae_role', 'value': role}]}
 
-    batch = record('batch', 1)
+    batch = record('batch', 0)
     cases = [record('case', i) for i in range(2, 102)]
     key = ('Execute_CAE', None)
     for records in ([batch, *cases], [*cases, batch]):
