@@ -1,7 +1,7 @@
 /** 修订防回退与真实六手柄射线命中的纯函数边界。 */
 import {describe,it,expect} from 'vitest';
 import type {SessionState} from '../src/api/types';
-import {acceptState,clearDraft} from '../src/session/state';
+import {acceptState,clearDraft,visibilityReceipt} from '../src/session/state';
 import {worldRay,hitPlaneHandle} from '../src/render/interaction';
 import {fieldKey,fieldValue,seedSurfaceKey,seedSurfaceReference} from '../src/workbench/ParameterEditor';
 const state=(scene:number,event:number)=>({scene_revision:scene,event_seq:event,presentation_revision:event}) as SessionState;
@@ -17,4 +17,14 @@ describe('真实六手柄与坐标',()=>{
 describe('原UI字段和命名面身份',()=>{
  it('区分point/cell同名和向量分量',()=>{expect(fieldKey({name:'T',association:'cell'})).toBe('cell|T');expect(fieldValue('point|Velocity',1)).toEqual({association:'point',name:'Velocity',component:1});expect(fieldValue('')).toBeNull();});
  it('命名面保留对象/块/patch真实引用，名称允许冒号',()=>{for(const key of ['object:node-1','patch:wall:upper','block:2:wall:upper'])expect(seedSurfaceKey(seedSurfaceReference(key))).toBe(key);expect(()=>seedSurfaceReference('fake:no')).toThrow();});
+});
+
+it('仅连续的显隐回执复用当前几何，场景、会话、相机修订和事件缺口使复用失效',()=>{
+ const hide=visibilityReceipt('a',state(3,4),state(3,5));
+ expect(visibilityReceipt('a',state(3,5),state(3,6),hide)?.geometry).toBe(4);
+ expect(visibilityReceipt('b',state(3,5),state(3,6),hide)?.geometry).toBe(5);
+ expect(visibilityReceipt('a',state(3,6),state(3,7),hide)?.geometry).toBe(6);
+ expect(visibilityReceipt('a',state(3,5),state(4,6),hide)).toBeUndefined();
+ expect(visibilityReceipt('a',state(3,5),state(3,7),hide)).toBeUndefined();
+ expect(visibilityReceipt('a',state(3,5),{...state(3,6),event_seq:8},hide)).toBeUndefined();
 });

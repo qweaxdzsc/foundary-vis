@@ -16,3 +16,13 @@ export function displayKey(id:string,view:number){return `${view}:${id}`;}
 
 /** 仅完成当前窗口显示草稿，其他窗口仍保留；全部应用入口才显式清理整份草稿。 */
 export function finishDraftView(drafts:Record<string,Draft>,id:string,view:number,allViews=false){const current=drafts[id];if(!current)return drafts;const remaining={...current.displayByView};delete remaining[view];if(allViews||!Object.keys(remaining).length)return clearDraft(drafts,id);return {...drafts,[id]:{...current,isNew:false,dirty:true,displayByView:remaining}};}
+
+/** 仅当本次可见性回执恰好推进一次呈现修订，且没有漏过其它事件时，复用已有几何。
+ * 科学状态及公共修订保持原样；相机、预览、数据变更或事件缺口均需重新同步。 */
+export type VisibilityReceipt={session:string;scene:number;presentation:number;geometry:number};
+export function visibilityReceipt(session:string,previous:SessionState|null,next:SessionState,last?:VisibilityReceipt):VisibilityReceipt|undefined{
+ if(!previous||previous.scene_revision!==next.scene_revision||
+    next.presentation_revision!==previous.presentation_revision+1||next.event_seq!==previous.event_seq+1)return;
+ const reuse=last?.session===session&&last.scene===previous.scene_revision&&last.presentation===previous.presentation_revision;
+ return {session,scene:next.scene_revision,presentation:next.presentation_revision,geometry:reuse?last.geometry:previous.presentation_revision};
+}
