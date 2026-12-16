@@ -64,7 +64,7 @@ function buildViewProbes(spec:Spec,snapshot:Snapshot,viewId:number):ProbeOverlay
   return {id:probe.id,name:probe.name||'Probe',position:[Number(pos[0]),Number(pos[1]),Number(pos[2])],lines,visible,labelVisible};
  });
 }
-export interface VisWorkbenchController {appendJobResults:(artifactIds:string[],requestId:string)=>Promise<unknown>;jobImportReceipt:(requestId:string)=>Promise<unknown>}
+export interface VisWorkbenchController {setFrameVisibility?:(visible:boolean)=>void;appendJobResults:(artifactIds:string[],requestId:string)=>Promise<unknown>;jobImportReceipt:(requestId:string)=>Promise<unknown>}
 /** 工具栏默认固定的是全部分析工具；用户可在「全部功能」里增减。 */
 /** 可新建的空白数据视图，顺序即菜单顺序。 */
 const DATA_MODES:{mode:DataMode;icon:typeof Table2;hint:string}[]=[{mode:'table',icon:Table2,hint:'显示一个表格类文件或探针 / 线段结果'},{mode:'chart',icon:ChartLine,hint:'最多叠加 4 个表格类文件，比较多个样本'},{mode:'text',icon:FileText,hint:'显示一个文本文件'},{mode:'tensor',icon:Boxes,hint:'显示一个张量文件'},{mode:'image',icon:ImageIcon,hint:'独立图片视口：缩放、平移、旋转与多页查看'},{mode:'video',icon:Film,hint:'独立视频视口：进度拖动、倍速、循环与逐帧步进'}];
@@ -303,7 +303,7 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
    else if(files.length>1)setNotice(`已按顺序导入 ${files.length} 个数据资产`);
    return receipt;
   };
-  const controller:VisWorkbenchController={appendJobResults:async(artifactIds,requestId)=>{
+  const controller:VisWorkbenchController={setFrameVisibility:show=>notifyVisibility.current?.(show),appendJobResults:async(artifactIds,requestId)=>{
    const currentTotal=sourcesCountRef.current+assetsRef.current.length,max=limitsRef.current.maxSessionAssets;
    if(currentTotal+artifactIds.length>max){
     const remaining=Math.max(0,max-currentTotal);
@@ -346,14 +346,26 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
    preparing.current=false;workspace.retryWarmup();
   }
  },[visible,status]);
+ // 宿主消息可直接进入原命令队列。首次渲染和仅传 props 的宿主共用同一去重逻辑。
+ const notifyVisibility=useRef<((show:boolean)=>void)|undefined>(undefined);
+ const lastVisibility=useRef<{id:string;show:boolean}|undefined>(undefined);
  useEffect(()=>{
-  if(!id||visible===undefined)return;
-  const activating=visible&&preparing.current;
-  if(activating)preparing.current=false;
-  void command({operation:'visibility',visible},false).catch(exc=>{
-   if(activating&&identityRef.current===id&&exc.status===404)workspace.retryWarmup();
-   else setError(exc.message);
-  });
+  if(!id)return;
+  const send=(show:boolean)=>{
+   if(identityRef.current!==id||(lastVisibility.current?.id===id&&lastVisibility.current.show===show))return;
+   lastVisibility.current={id,show};
+   const activating=show&&preparing.current;
+   if(activating)preparing.current=false;
+   void command({operation:'visibility',visible:show},false).catch(exc=>{
+    if(identityRef.current!==id)return;
+    if(lastVisibility.current?.show===show)lastVisibility.current=undefined;
+    if(activating&&exc.status===404)workspace.retryWarmup();
+    else setError(exc.message);
+   });
+  };
+  notifyVisibility.current=send;
+  if(visible!==undefined)send(visible);
+  return()=>{notifyVisibility.current=undefined;};
  },[id,visible,command]);
  useEffect(()=>{setAnimation(value=>({...value,stop:Math.max(0,(activeTimeline.length||1)-1)}));},[activeTimeline.length,activeTimeSourceId]);
  /** 三维视图全部关掉后，焦点交给最后一个数据窗口，小眼睛仍有作用对象。 */

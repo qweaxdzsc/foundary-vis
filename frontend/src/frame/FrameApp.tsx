@@ -1,6 +1,5 @@
 /** VIS嵌入页：由Studio交来授权直接进入工作台；作业导入、提示与授权生命周期留在宿主。 */
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {flushSync} from 'react-dom';
 import {createVisClient,xhrFormUpload,type UploadTransportInit,type VisClient} from '../api/client';
 import {VisWorkbench,type VisWorkbenchController} from '../workbench/Workbench';
 import {csrfHeader,waitForHost,type HostLink} from './page';
@@ -86,10 +85,9 @@ export function FrameApp({baseUrl,assetsUrl,host=window.parent===window?null:win
   const current=linkRef.current;
   if(!current)return;
   if(message.type==='vis:visible'){
-   // 宿主已切页。直接提交激活状态，让会话命令和 Studio 的下一帧重绘并行。
-   const show=message.value;
-   if(show)flushSync(()=>setVisible(true));
-   else setVisible(false);
+   // 已就绪时先将显隐命令入队，无需等待 React 重绘三维工作台。
+   controller.current?.setFrameVisibility?.(message.value);
+   setVisible(message.value);
    return;
   }
   if(message.type==='vis:theme'){setHostTheme(message.value);return;}

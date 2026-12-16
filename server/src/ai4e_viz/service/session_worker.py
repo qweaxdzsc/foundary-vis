@@ -3,6 +3,21 @@
 import asyncio
 
 
+def prepare(connection) -> None:
+    """只加载依赖。收到一次已授权的启动参数后永久归该会话，不复用用户进程。"""
+    try:
+        from trame.app import get_server  # noqa: F401
+        from ai4e_viz.modules.visPhysField import Scene  # noqa: F401
+        from .rendering import RenderRuntime  # noqa: F401
+
+        if connection.poll(20):
+            run(connection, *connection.recv())
+    except (EOFError, OSError):
+        pass
+    finally:
+        connection.close()
+
+
 def run(connection, bindings: list, spec: dict, port: int, secret: str) -> None:
     """启动统一业务和渲染协议；初始化失败通过IPC明确返回。"""
     scene = rendering = None

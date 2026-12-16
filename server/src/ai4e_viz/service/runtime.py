@@ -8,7 +8,7 @@ from weakref import WeakValueDictionary
 from ai4e_viz.modules.dataAssets import dependency_snapshot, source_fingerprint, default_file_roots, normalize_file_roots, AccessContexts, active_access_context, stored_access_context
 from ai4e_viz.modules.visSession import SessionRegistry
 from ai4e_viz.modules.visIO import Exports
-from .session_worker import run
+from .session_worker import prepare, run
 
 
 class Runtime:
@@ -24,6 +24,7 @@ class Runtime:
             int(os.getenv('AI4E_VIS_SESSION_TTL', '900')),
             int(os.getenv('AI4E_VIS_SESSION_IDLE', '45')),
             worker=run,
+            prepare_worker=prepare,
         )
         self.exports = Exports()
         self.control_token = os.getenv('AI4E_VIS_CONTROL_TOKEN', secrets.token_urlsafe(32))

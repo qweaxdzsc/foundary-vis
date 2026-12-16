@@ -66,7 +66,7 @@ export function ReportCenter({
     if (!prepared.current || preparing) setLoading(true)
     prepared.current = preparing
     setError('')
-    const timer = window.setTimeout(() => {
+    const read = () => {
       void api
         .list(
           {
@@ -92,7 +92,9 @@ export function ReportCenter({
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false)
         })
-    }, q.trim() ? 150 : 0)
+    }
+    const timer = q.trim() ? window.setTimeout(read, 150) : undefined
+    if (timer === undefined) read()
     return () => {
       window.clearTimeout(timer)
       controller.abort()

@@ -152,7 +152,8 @@ describe('嵌入页',()=>{
   channel.port1.postMessage({type:'vis:import',requestId:'r0',ids:['a']});
   await vi.waitFor(()=>expect(fromFrame).toContainEqual({type:'vis:result',requestId:'r0',ok:false,error:{message:'VIS 工作台尚未就绪',status:409}}));
   const appendJobResults=vi.fn().mockResolvedValue({ok:1}),jobImportReceipt=vi.fn().mockRejectedValue(Object.assign(new Error('超时'),{status:504}));
-  mocked.props.onControllerReady({appendJobResults,jobImportReceipt});
+  const setFrameVisibility=vi.fn();
+  mocked.props.onControllerReady({appendJobResults,jobImportReceipt,setFrameVisibility});
   channel.port1.postMessage({type:'vis:import',requestId:'r1',ids:['a','b']});
   channel.port1.postMessage({type:'vis:receipt',requestId:'r2'});
   await vi.waitFor(()=>expect(fromFrame).toEqual(expect.arrayContaining([
@@ -163,6 +164,7 @@ describe('嵌入页',()=>{
   expect(appendJobResults).toHaveBeenCalledWith(['a','b'],'r1');
   channel.port1.postMessage({type:'vis:visible',value:true});
   await vi.waitFor(()=>expect(mocked.props.visible).toBe(true));
+  expect(setFrameVisibility).toHaveBeenCalledExactlyOnceWith(true);
   // 旧宿主 init 不带主题：亮色；之后宿主推送暗色，工作台与整页都切换。
   expect(mocked.props.theme).toBe('light');
   channel.port1.postMessage({type:'vis:theme',value:'dark'});

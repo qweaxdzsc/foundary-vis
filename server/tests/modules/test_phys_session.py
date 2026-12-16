@@ -157,7 +157,7 @@ def test_worker_initialization_error_never_publishes_session():
 def test_expired_real_worker_is_reaped_without_heartbeat(monkeypatch):
     """推进管理器单调时钟跨越TTL且不续租，真实进程与IPC被回收，旧身份不可调用。"""
     import pytest
-    from ai4e_viz.modules.visPhysField import session as session_module
+    from ai4e_viz.modules.visSession import registry as session_module
     manager = Sessions(worker=session_worker,ttl=2)
     context = {'context_id':'ttl-context','bindings':[]}
     try:
@@ -207,3 +207,34 @@ def test_session_links_views_without_coordinate_space(tmp_path):
     finally:
         manager.shutdown()
     assert manager.items == {}
+
+
+def test_prepared_worker_is_empty_single_use_and_cancelable():
+    from ai4e_viz.service.session_worker import prepare
+    from ai4e_viz.modules.visSession import SessionRegistry
+    registry = SessionRegistry(worker=session_worker, prepare_worker=prepare, maximum=1)
+    ctx = {"context_id": "test", "bindings": []}
+    try:
+        registry.prepare_next_worker()
+        spare = registry._spare[0]
+        registry.prepare_next_worker()
+        assert registry._spare[0] is spare and not registry.items
+        sid = registry.create(ctx, default_spec([]))["session_id"]
+        assert registry._spare is None and registry.get(sid, "test")["process"] is spare
+        registry._discard_spare(spare)
+        assert registry.command(sid, "test", {"operation": "snapshot"})["spec"]["sources"] == []
+        registry.prepare_next_worker()
+        assert registry._spare is None
+        registry.close(sid, "test")
+        assert not spare.is_alive()
+        registry.prepare_next_worker()
+        unused = registry._spare[0]
+        registry._discard_spare(unused)
+        assert not unused.is_alive() and registry._spare is None
+        registry.prepare_next_worker()
+        last = registry._spare[0]
+    finally:
+        registry.shutdown()
+    assert not last.is_alive()
+    registry.prepare_next_worker()
+    assert registry._spare is None

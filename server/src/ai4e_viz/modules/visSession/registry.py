@@ -13,7 +13,7 @@ import asyncio
 from copy import deepcopy
 import multiprocessing as mp
 import time
-from threading import RLock
+from threading import RLock, Timer
 from typing import Literal
 from uuid import uuid4
 
@@ -70,11 +70,15 @@ class SessionRegistry:
         idle=45,
         *,
         worker=None,
+        prepare_worker=None,
         lock_manager: WorkspaceLockManager | None = None,
     ):
         """配置会话上限、断连回收、短空闲回收与统一任务锁管理器。"""
         self.maximum, self.ttl, self.idle = maximum, ttl, idle
         self.worker = worker
+        self._prepare_worker = prepare_worker
+        self._spare = None
+        self._stopping = False
         self.items: dict[str, dict] = {}
         self.lock = RLock()
         self.lock_manager = lock_manager or WorkspaceLockManager()
@@ -99,6 +103,73 @@ class SessionRegistry:
             scope_root_hint=self._scope_root_hint(context),
         )
         return int(latest["workspace_revision"]) if latest else 0
+
+    def _discard_spare(self, process) -> None:
+        with self.lock:
+            if self._spare is None or self._spare[0] is not process:
+                return
+            _, pipe, timer = self._spare
+            self._spare = None
+            timer.cancel()
+            pipe.close()
+            stop_process(process)
+
+    def prepare_next_worker(self) -> None:
+        """首次授权后，让一次性进程导入 VTK，与 iframe 下载和绑定恢复并行。"""
+        if self._prepare_worker is None or not self.lock.acquire(blocking=False):
+            return
+        try:
+            if self._stopping or self._spare or len(self.items) >= self.maximum:
+                return
+            if any(item.get("warmup") for item in self.items.values()):
+                return
+            ctx = mp.get_context("spawn")
+            parent, child = ctx.Pipe()
+            process = ctx.Process(target=self._prepare_worker, args=(child,), daemon=True)
+            try:
+                process.start()
+                timer = Timer(12, self._discard_spare, args=(process,))
+                timer.daemon = True
+                self._spare = (process, parent, timer)
+                timer.start()
+            except (OSError, RuntimeError):
+                self._spare = None
+                parent.close()
+                if process.pid is not None:
+                    stop_process(process)
+            finally:
+                child.close()
+        except (OSError, RuntimeError):
+            # 预备失败不改变授权结果，按原路径创建。
+            return
+        finally:
+            self.lock.release()
+
+    def _start_worker(self, bindings, spec, port, secret):
+        """持有注册表锁时，一次性取走空白进程。没有可用进程时仍走原启动路径。"""
+        if self._spare:
+            process, parent, timer = self._spare
+            self._spare = None
+            timer.cancel()
+            try:
+                if process.is_alive():
+                    parent.send((bindings, spec, port, secret))
+                    return process, parent
+            except (EOFError, OSError):
+                pass
+            parent.close()
+            stop_process(process)
+        ctx = mp.get_context("spawn")
+        parent, child = ctx.Pipe()
+        process = ctx.Process(target=self.worker, args=(child, bindings, spec, port, secret), daemon=True)
+        try:
+            process.start()
+        except Exception:
+            parent.close()
+            raise
+        finally:
+            child.close()
+        return process, parent
 
     def _check_warmup_capacity(self) -> None:
         """预热只用一个空闲位置，至少留一个给前台；不能为预热驱逐其他会话。"""
@@ -166,17 +237,9 @@ class SessionRegistry:
             if len(self.items) >= self.maximum:
                 raise ValueError("phys_session_capacity")
             identity = uuid4().hex
-            ctx = mp.get_context("spawn")
-            parent, child = ctx.Pipe()
             port = available_port()
             secret = uuid4().hex
-            process = ctx.Process(
-                target=self.worker,
-                args=(child, context["bindings"], effective_spec, port, secret),
-                daemon=True,
-            )
-            process.start()
-            child.close()
+            process, parent = self._start_worker(context["bindings"], effective_spec, port, secret)
             if not parent.poll(60):
                 stop_process(process)
                 parent.close()
@@ -947,6 +1010,10 @@ class SessionRegistry:
 
     def shutdown(self) -> None:
         """服务退出清理全部本实例工作进程。"""
+        with self.lock:
+            self._stopping = True
+            if self._spare:
+                self._discard_spare(self._spare[0])
         for identity, item in list(self.items.items()):
             self.close(identity, item["context"]["context_id"])
 

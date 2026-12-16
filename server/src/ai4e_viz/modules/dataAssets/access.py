@@ -378,6 +378,8 @@ class AccessContexts:
             previous = await authorize_context(body.context_id, headers) if body.context_id else None
             if previous and previous['user_id'] != identity['user_id']:
                 raise AccessDenied(403, 'vis_context_user_mismatch')
+            if not previous:
+                self.runtime.sessions.prepare_next_worker()
             recovered = await self._recover_bindings(body, identity, headers) if not previous else None
         finally:
             _BYPASS_VERIFY_CACHE.reset(token)
@@ -407,7 +409,8 @@ class AccessContexts:
                 task_key = (task['project_id'], task['task_id'])
                 if task_key not in policies:
                     try:
-                        user = await verify_control(headers, *task_key)
+                        # 本次 grant 已实时核验当前任务。跨任务来源仍须独立查权，所有路径仍按当前根目录校验。
+                        user = identity if task_key == (body.project_id, body.task_id) else await verify_control(headers, *task_key)
                         if user['user_id'] != identity['user_id']:
                             raise AccessDenied(403, 'vis_context_user_mismatch')
                         policies[task_key] = task_policy(task)
