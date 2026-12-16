@@ -123,6 +123,7 @@ def test_cae_batch_survives_later_case_records():
     cases = [record('case', i) for i in range(2, 102)]
     key = ('Execute_CAE', None)
     for records in ([batch, *cases], [*cases, batch]):
-        assert ControlMonitoring.latest_records(records)[key] == batch
+        assert ControlMonitoring.latest_records(records, prefer_batch=True)[key] == batch
+        assert ControlMonitoring.latest_records(records)[key] == cases[-1]
     retry = record('batch', 103, 2)
-    assert ControlMonitoring.latest_records([batch, retry, *cases])[key] == retry
+    assert ControlMonitoring.latest_records([batch, retry, *cases], prefer_batch=True)[key] == retry

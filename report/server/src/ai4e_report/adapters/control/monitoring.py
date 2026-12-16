@@ -52,14 +52,15 @@ class ControlMonitoring:
         return True
 
     @staticmethod
-    def latest_records(records):
+    def latest_records(records, *, prefer_batch=False):
         """按步骤和工况分别取最近尝试，确保目录与完整刷新选择相同的跟踪记录。"""
         latest = {}
         for record in records:
             key = (record.get('call_path') or record.get('name', ''), record.get('case'))
             # CAE 的批次和子工况共享 call_path，且 Control 可能不返回 case 字段。
             # 同次尝试优先用含各工况曲线的批次，避免被最后启动的单个工况覆盖。
-            batch = any(tag.get('key') == 'awf.runtime.cae_role' and tag.get('value') == 'batch'
+            # 子工况的监控图片只保存在子运行，图片目录和取图仍按原有时间顺序选择。
+            batch = prefer_batch and any(tag.get('key') == 'awf.runtime.cae_role' and tag.get('value') == 'batch'
                         for tag in record.get('tags') or [])
             rank = (record.get('attempt', 1), batch, record.get('start_time') or '', record.get('id') or '')
             if key not in latest or rank > latest[key][0]:
@@ -74,7 +75,7 @@ class ControlMonitoring:
             records = [record for record in records if any(item.get('key') == source.key for item in record.get('metrics', []))]
         if not records:
             raise ReportError('material_not_available', '该作业没有此项监控素材', 404)
-        latest = self.latest_records(records)
+        latest = self.latest_records(records, prefer_batch=source.kind == 'metric')
         if len(latest) > 1:
             raise ReportError('ambiguous_monitor_source', '同名指标来自多个步骤或工况，请明确选择来源', 409)
         return next(iter(latest.values()))
@@ -83,7 +84,7 @@ class ControlMonitoring:
         """只取名称、最后值和来源，不为每项加载全部曲线。"""
         catalog = await self.records(actor, job, credentials)
         items = []
-        for (path, case), record in self.latest_records(catalog['records']).items():
+        for (path, case), record in self.latest_records(catalog['records'], prefer_batch=True).items():
             tags = {item['key']: item['value'] for item in record.get('tags', [])}
             for metric in record.get('metrics', []):
                 key = metric['key']
