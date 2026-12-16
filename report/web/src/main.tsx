@@ -23,6 +23,15 @@ function TaskApp({ context }: { context: ReportContext }) {
   const [page, setPage] = useState<string | null>(context.reportId ?? null)
   const [scope, setScope] = useState<Awaited<ReturnType<ReportApi['context']>> | null>(null)
   const [error, setError] = useState('')
+  const prepared = useRef(context.preparing)
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    if (!context.preparing && prepared.current) {
+      prepared.current = false
+      setError('')
+      setRefresh(n => n + 1)
+    }
+  }, [context.preparing])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -31,13 +40,13 @@ function TaskApp({ context }: { context: ReportContext }) {
       err => { if (!controller.signal.aborted) setError(err.message) },
     )
     return () => controller.abort()
-  }, [api])
+  }, [api, refresh])
 
   useEffect(() => {
-    if (page || !scope) return
+    if (page || !scope || context.preparing) return
     const timer = window.setTimeout(() => void loadBuilder().catch(() => {}), 500)
     return () => window.clearTimeout(timer)
-  }, [page, scope])
+  }, [page, scope, context.preparing])
 
   const navigationTarget = useRef(context.reportId ?? null)
   useEffect(() => {
@@ -85,6 +94,7 @@ function TaskApp({ context }: { context: ReportContext }) {
         <ReportCenter
           api={api}
           scope={scope}
+          preparing={context.preparing}
           projectName={context.projectName}
           taskName={context.taskName}
           onOpen={open}

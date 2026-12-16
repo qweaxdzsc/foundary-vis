@@ -145,7 +145,7 @@ describe('嵌入页',()=>{
   cleanups.push(()=>channel.port1.close());
   await act(async()=>{window.dispatchEvent(Object.assign(new Event('message'),{data:{type:'vis:init',protocol:FRAME_PROTOCOL,init:{contextId:'ctx-9',visible:false,labels:{jobImport:'从作业导入'}}},origin:location.origin,source:fakeHost,ports:[channel.port2]}));});
   expect(mocked.props.client.contextId).toBe('ctx-9');
-  expect(mocked.props).toMatchObject({visible:false,embedded:true,jobImportLabel:'从作业导入',fileBrowserAssetsUrl:'https://studio.test/vendor/'});
+  expect(mocked.props).toMatchObject({visible:false,session:{warmup:true},embedded:true,jobImportLabel:'从作业导入',fileBrowserAssetsUrl:'https://studio.test/vendor/'});
   mocked.props.onJobImport();
   mocked.props.onDirtyChange(true);
   // 工作台未就绪：明确失败为未提交。

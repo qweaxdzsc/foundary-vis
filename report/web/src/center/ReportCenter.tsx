@@ -1,5 +1,5 @@
 /** 任务报告中心：与 Studio 资源管理页（文件与资源 / 版本管理）保持一致的页头、搜索/筛选/排序栏与静默列表风格。 */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, App as AntApp, Breadcrumb, Button, Dropdown, Empty, Input, Modal, Pagination, Segmented, Select, Table, Tag, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { ArrowLeft, ArrowUpDown, Copy, Ellipsis, FileBarChart2, ListFilter, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react'
@@ -27,10 +27,12 @@ export function ReportCenter({
   api,
   onOpen,
   scope,
+  preparing,
   projectName,
   taskName,
 }: {
   api: ReportApi
+  preparing?: boolean
   scope: Awaited<ReturnType<ReportApi['context']>> | null
   projectName: string
   taskName: string
@@ -53,13 +55,16 @@ export function ReportCenter({
   const [versions, setVersions] = useState<string[]>([])
   const [updaters, setUpdaters] = useState<string[]>([])
 
+  const prepared = useRef(preparing)
   const canEdit = !!scope?.capabilities.edit
   const live = view === 'live'
   const deleted = !live
 
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true)
+    // 首次展现保留已授权列表，静默复核，不遮挡搜索和导航。
+    if (!prepared.current || preparing) setLoading(true)
+    prepared.current = preparing
     setError('')
     const timer = window.setTimeout(() => {
       void api
@@ -92,7 +97,7 @@ export function ReportCenter({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [api, q, version, updater, deleted, sort.field, sort.order, page, epoch])
+  }, [api, q, version, updater, deleted, sort.field, sort.order, page, epoch, preparing])
 
   useEffect(() => {
     const controller = new AbortController()

@@ -359,3 +359,45 @@ def test_session_registry_studio_and_standalone_shared_lock_and_autosave(tmp_pat
             registry.close(sid1, "ctx-alice")
         if sid2 in registry.items:
             registry.close(sid2, "ctx-bob")
+
+
+def test_warmup_yields_to_real_sessions_until_first_show(tmp_path, monkeypatch):
+    """预热不夺锁，不抢前台名额，首次展示后与普通会话相同。"""
+    monkeypatch.setenv("AI4E_VIS_WORKSPACE_ROOT", str(tmp_path / "oss"))
+    monkeypatch.setenv("AI4E_VIS_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("OSS_ACCESS_KEY_ID", raising=False)
+    registry = SessionRegistry(maximum=2, worker=run_session_worker,
+                               lock_manager=WorkspaceLockManager(db_path=tmp_path / "locks.sqlite3"))
+    ctx = {"context_id": "c", "username": "a", "user_id": "a", "bindings": [],
+           "scope": {"project_id": "p", "task_id": "t", "writable": True, "root": str(tmp_path)}}
+
+    def create(warmup=False):
+        return registry.create(ctx, default_spec([]), client_source="studio", warmup=warmup)["session_id"]
+
+    try:
+        unused = create(True)
+        with pytest.raises(ValueError, match="capacity"):
+            create(True)
+        with pytest.raises(PermissionError):
+            registry.acquire_lock(unused, "c")
+        a, b = create(), create()
+        assert set(registry.items) == {a, b}
+        registry.close(a, "c")
+        with pytest.raises(ValueError, match="capacity"):
+            create(True)
+        registry.close(b, "c")
+        shown = create(True)
+        with pytest.raises(ValueError, match="context_mismatch"):
+            registry.command(shown, "foreign", {"operation": "visibility", "visible": True})
+        assert registry.items[shown]["warmup"]
+        registry.command(shown, "c", {"operation": "session_command", "request_id": "show",
+                                      "command": {"operation": "visibility", "visible": True}})
+        registry.command(shown, "c", {"operation": "visibility", "visible": False})
+        assert not registry.items[shown]["warmup"]
+        other = create()
+        with pytest.raises(ValueError, match="capacity"):
+            create()
+        assert set(registry.items) == {shown, other}
+        assert read_latest_workspace("p", "t") is None
+    finally:
+        registry.shutdown()

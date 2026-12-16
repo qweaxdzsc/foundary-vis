@@ -100,6 +100,11 @@ class SessionRegistry:
         )
         return int(latest["workspace_revision"]) if latest else 0
 
+    def _check_warmup_capacity(self) -> None:
+        """预热只用一个空闲位置，至少留一个给前台；不能为预热驱逐其他会话。"""
+        if len(self.items) >= self.maximum - 1 or any(item.get("warmup") for item in self.items.values()):
+            raise ValueError("phys_session_capacity")
+
     def create(
         self,
         context: dict,
@@ -108,6 +113,7 @@ class SessionRegistry:
         restore_task_workspace: bool = False,
         workspace_revision: int | None = None,
         client_source: str = "standalone",
+        warmup: bool = False,
     ) -> dict:
         """先按需解析 OSS 任务工作区并启动工作进程，核验成功后再发布会话与锁快照。"""
         if self.worker is None:
@@ -124,6 +130,9 @@ class SessionRegistry:
         restored_updated_by = None
         requested_renderer = spec.get("renderer") if isinstance(spec, dict) else None
 
+        if warmup:
+            with self.lock:
+                self._check_warmup_capacity()
         if restore_task_workspace:
             saved_doc = (
                 read_workspace_revision(task_info["project_id"], task_info["task_id"], workspace_revision, scope_root_hint=scope_hint)
@@ -145,6 +154,13 @@ class SessionRegistry:
 
         with self.lock:
             self.reap()
+            if warmup:
+                self._check_warmup_capacity()
+            elif len(self.items) >= self.maximum:
+                for sid, unused in list(self.items.items()):
+                    if unused.get("warmup"):
+                        self.close(sid, unused["context"]["context_id"])
+                        break
             if len(self.items) >= self.maximum:
                 self.reap_idle()
             if len(self.items) >= self.maximum:
@@ -190,6 +206,7 @@ class SessionRegistry:
                 "task_info": task_info,
                 "task_key": task_info["task_key"],
                 "client_source": "studio" if client_source == "studio" else "standalone",
+                "warmup": warmup,
                 "task_workspace_bound": bool(restore_task_workspace),
                 "workspace_revision": restored_revision,
                 "restore_warnings": restored_warnings,
@@ -403,7 +420,10 @@ class SessionRegistry:
         takeover: bool = False,
     ) -> dict:
         """为指定会话获取或接管任务唯一编辑锁；接管前先强刷原会话至 OSS，接锁前先同步本会话至最新修订。"""
-        item = self.get(session_id, context_id)
+        with self.lock:
+            item = self.get(session_id, context_id)
+            if item.get("warmup"):
+                raise PermissionError("vis_write_forbidden")
         context = item["context"]
         task_info = extract_task_identity(context)
         if not task_info["writable"]:
@@ -729,7 +749,12 @@ class SessionRegistry:
         op = body.get("operation")
         if op in _INTERNAL_ONLY_OPERATIONS:
             raise ValueError("trusted_source_binding_required")
-        item = self.get(identity, context_id)
+        with self.lock:
+            item = self.get(identity, context_id)
+            # 只认当前上下文的首次显示，后续切换页面绝不把正式会话降级。
+            command = body.get("command") if op == "session_command" else body
+            if isinstance(command, dict) and command.get("operation") == "visibility" and command.get("visible") is True:
+                item["warmup"] = False
 
         # workspace_ui_update 需要比较前后内容决定是纯切换窗口（免锁）还是增删资产/改布局（需锁）
         if op == "workspace_ui_update":
@@ -911,7 +936,7 @@ class SessionRegistry:
         """心跳只延长活动会话，断连十五分钟后释放资源；同步巡检过期/空闲锁。"""
         self.sweep_locks()
         for identity, item in list(self.items.items()):
-            if time.monotonic() - item["last_seen"] > self.ttl or not item["process"].is_alive():
+            if time.monotonic() - item["last_seen"] > (min(self.idle, self.ttl) if item.get("warmup") else self.ttl) or not item["process"].is_alive():
                 self.close(identity, item["context"]["context_id"])
 
     def reap_idle(self) -> None:

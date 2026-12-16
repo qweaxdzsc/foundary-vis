@@ -96,6 +96,7 @@ def create_session(request: Request, body: Annotated[dict, Body(description='创
         restore_task_workspace=restore_flag,
         workspace_revision=workspace_revision,
         client_source=client_source,
+        warmup=client_source == "studio" and body.get("warmup") is True,
     )
 
 

@@ -47,4 +47,4 @@ export type WorkspaceLockResponse=components['schemas']['WorkspaceLockResponse']
 export type WorkspaceSaveResponse=components['schemas']['WorkspaceSaveResponse'];
 export type WorkspaceReleaseResponse=components['schemas']['WorkspaceReleaseResponse'];
 export type WorkspaceRestoreResponse=components['schemas']['WorkspaceRestoreResponse'];
-export interface CreateSessionOptions {restoreTaskWorkspace?:boolean;workspaceRevision?:number;clientSource?:'studio'|'standalone'}
+export interface CreateSessionOptions {warmup?:boolean;restoreTaskWorkspace?:boolean;workspaceRevision?:number;clientSource?:'studio'|'standalone'}

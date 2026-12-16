@@ -8,6 +8,7 @@ export interface SessionOptions {
  id?:string;
  ownership:'owned'|'borrowed';
  enabled?:boolean;
+ warmup?:boolean;
  restoreTaskWorkspace?:boolean;
  workspaceRevision?:number;
  clientSource?:'studio'|'standalone';
@@ -105,6 +106,7 @@ export function useVisSession(client:VisClient,options:SessionOptions,initialMod
     if(!sid){
      if(options.ownership==='borrowed')throw new Error('借用会话必须提供会话身份');
      const createOpts:CreateSessionOptions|undefined=(options.restoreTaskWorkspace!==undefined||options.workspaceRevision!==undefined||options.clientSource!==undefined)?{
+      ...(options.warmup&&retry===0?{warmup:true}:{}),
       ...(options.restoreTaskWorkspace===undefined?{}:{restoreTaskWorkspace:options.restoreTaskWorkspace}),
       ...(options.workspaceRevision===undefined?{}:{workspaceRevision:options.workspaceRevision}),
       ...(options.clientSource===undefined?{}:{clientSource:options.clientSource}),
@@ -130,7 +132,7 @@ export function useVisSession(client:VisClient,options:SessionOptions,initialMod
    }
   })();
   return()=>{disposed=true;window.removeEventListener('pagehide',pagehide);if(generation.current===version){generation.current++;currentId.current='';}release();};
- },[client,options.id,options.ownership,options.enabled,options.restoreTaskWorkspace,options.workspaceRevision,options.clientSource,initialMode,initialSpec,refresh,isCurrent,syncLock,retry]);
+ },[client,options.id,options.ownership,options.enabled,options.warmup,options.restoreTaskWorkspace,options.workspaceRevision,options.clientSource,initialMode,initialSpec,refresh,isCurrent,syncLock,retry]);
 
  /** 事件只使快照失效；初连和重连都回读权威状态，并实时消费同任务锁/新版本广播事件。 */
  useEffect(()=>{
@@ -424,6 +426,7 @@ export function useVisSession(client:VisClient,options:SessionOptions,initialMod
 
  return {
   id,state,status,error,setError,busy,run,refresh,command,applySpec,enqueue,reconnect,
+  retryWarmup:()=>setRetry(value=>value+1),
   whenIdle:()=>queue.current,
   lock,workspaceRevision,restoreWarnings,
   clearRestoreWarnings:()=>setRestoreWarnings([]),

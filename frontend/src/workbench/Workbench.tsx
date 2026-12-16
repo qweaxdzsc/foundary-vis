@@ -337,7 +337,22 @@ export function VisWorkbench({connectionMessage,onReconnect,sourceAccess=true,so
  async function renderFailed(viewId:number,message:string){const pending=renderTransitions.current.get(viewId);if(!pending||pending.sessionId!==identityRef.current){setError(message);return;}renderTransitions.current.delete(viewId);const before=pending.layer;const body:Command=before?{operation:'display',id:pending.id,view:viewId,field:before.field??null,color:before.color||{},style:before.style||{},helpers:before.helpers||{}}:{operation:'apply',spec:pending.spec};try{await client.command(pending.sessionId,body,pending.revision);await refresh();setError(`${message}；已恢复进入LIC前的显示和渲染模式`);}catch(error){await refresh().catch(()=>{});setError(`${message}；自动回退未执行：${(error as Error).message}`);}}
  useEffect(()=>{if(id&&status==='ready')onSessionReady?.(id);},[id,status,onSessionReady]);
  useEffect(()=>{let canceled=false;if(status==='ready')client.capabilities().then(value=>{if(!canceled)setCapabilities(value);}).catch(exc=>{if(!canceled)setError(exc.message);});return()=>{canceled=true;};},[client,status]);
- useEffect(()=>{if(id&&visible!==undefined)void command({operation:'visibility',visible},false).catch(exc=>setError(exc.message));},[id,visible,command]);
+ // 隐藏创建只尝试一次。若后台名额不足或已被回收，首次显示时转走普通创建路径。
+ const preparing=useRef(!!session.warmup);
+ useEffect(()=>{
+  if(visible&&preparing.current&&(status==='failed'||status==='lost')){
+   preparing.current=false;workspace.retryWarmup();
+  }
+ },[visible,status]);
+ useEffect(()=>{
+  if(!id||visible===undefined)return;
+  const activating=visible&&preparing.current;
+  if(activating)preparing.current=false;
+  void command({operation:'visibility',visible},false).catch(exc=>{
+   if(activating&&identityRef.current===id&&exc.status===404)workspace.retryWarmup();
+   else setError(exc.message);
+  });
+ },[id,visible,command]);
  useEffect(()=>{setAnimation(value=>({...value,stop:Math.max(0,(activeTimeline.length||1)-1)}));},[activeTimeline.length,activeTimeSourceId]);
  /** 三维视图全部关掉后，焦点交给最后一个数据窗口，小眼睛仍有作用对象。 */
  useEffect(()=>{if(spec&&!spec.views.length&&!activeData&&dataWindows.length)focusData(dataWindows[dataWindows.length-1].key);},[spec?.views.length,activeData,dataWindows]);
