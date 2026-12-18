@@ -1,0 +1,61 @@
+name: ${COMPOSE_PROJECT_NAME:?}
+x-common: &common
+  restart: unless-stopped
+  pull_policy: never
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+services:
+  vis:
+    <<: *common
+    image: ${VIS_IMAGE:?}
+    user: "10001:10001"
+    stop_grace_period: 25s
+    networks: [runtime]
+    ports: ["${BIND_IP:?}:${VIS_PORT:?}:8080"]
+    environment:
+      VIS_FRAME_PARENT: ${VIS_FRAME_PARENT:?}
+      PYTHONDONTWRITEBYTECODE: "1"
+      AI4E_VIS_RUNTIME_DIR: /data/runtime
+      AI4E_VIS_ACCESS_ROOT: /data/access
+      AI4E_VIS_RUNS_ROOT: ${AWF_WORK_ROOT:?}/runs/id
+      AI4E_VIS_WORKSPACE_ROOT: /data/workspaces
+      AI4E_VIS_UPLOAD_ROOT: /data/uploads
+      AI4E_VIS_CONTROL_TOKEN: ${AI4E_VIS_CONTROL_TOKEN:?}
+      AI4E_VIS_PUBLIC_ORIGIN: ${AI4E_VIS_PUBLIC_ORIGIN:?}
+      AI4E_VIS_CONTROL_URL: ${AI4E_VIS_CONTROL_URL:-}
+      VIS_CONFIG_SOURCE: ${VIS_CONFIG_SOURCE:-managed}
+      AI4E_VIS_CONTROL_URL_ALLOWLIST: ${VIS_CONTROL_ALLOWLIST:-}
+      AI4E_VIS_PUBLIC_ORIGIN_ALLOWLIST: ${VIS_ORIGIN_ALLOWLIST:-}
+      VIS_ADMIN_TOKEN: ${VIS_ADMIN_TOKEN:?}
+      AI4E_VIS_LOCK_TTL_SECONDS: ${AI4E_VIS_LOCK_TTL_SECONDS:-30}
+      AI4E_VIS_AUTH_CACHE_SECONDS: ${AI4E_VIS_AUTH_CACHE_SECONDS:-0}
+      REPORT_DATA: /report-data
+      REPORT_CONTROL_URL: ${REPORT_CONTROL_URL:?}
+      REPORT_VIS_URL: http://127.0.0.1:8091
+      REPORT_PUBLIC_ORIGIN: ${AI4E_VIS_PUBLIC_ORIGIN:?}
+      REPORT_ARTIFACT_PROVIDER: vis_bridge
+      REPORT_VISUALIZATION_PROVIDER: vis_bridge
+      REPORT_WEB_ROOT: /opt/report/web
+      REPORT_CHROMIUM_EXECUTABLE: /usr/bin/chromium
+    group_add: ["24001"]
+    shm_size: 1g
+    mem_limit: 10g
+    cpus: 6
+    volumes:
+      - {type: bind, source: "${VIS_DATA_DIR:?}", target: /data, bind: {create_host_path: false}}
+      - {type: bind, source: "${REPORT_DATA_DIR:?}", target: /report-data, bind: {create_host_path: false}}
+      - {type: bind, source: "${HOST_WORK_ROOT:?}/runs/id", target: "${AWF_WORK_ROOT}/runs/id", read_only: true, bind: {create_host_path: false}}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request as u;
+          [u.urlopen("http://127.0.0.1:8080"+path,timeout=3).close()
+          for path in ("/api/health","/report/api/health","/workspace/","/report/frame.html")]
+      interval: 5s
+      timeout: 14s
+      retries: 12
+      start_period: 20s
+networks:
+  runtime: {external: true, name: "${RUNTIME_NETWORK:?}"}

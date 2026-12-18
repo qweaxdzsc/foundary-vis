@@ -1,0 +1,21 @@
+# The three inputs are build stages only. The release has one runtime image.
+ARG VIS_BASE=dojo-vis:release-db59f2b
+ARG WEB_BASE=dojo-vis-web:frame-db59f2b
+ARG REPORT_BASE=dojo-report:release-d508e49
+FROM ${VIS_BASE} AS visual
+FROM ${WEB_BASE} AS web
+FROM ${REPORT_BASE}
+# Keep VIS and Report Python installations isolated. Both use Debian bookworm.
+COPY --from=visual /usr/local/ /opt/vis/
+COPY --from=visual /usr/lib/x86_64-linux-gnu/libEGL*.so* /usr/lib/x86_64-linux-gnu/libOpenGL.so* /usr/lib/x86_64-linux-gnu/libOSMesa.so* /usr/lib/x86_64-linux-gnu/
+COPY --from=visual /usr/share/glvnd/egl_vendor.d/ /usr/share/glvnd/egl_vendor.d/
+COPY --from=web /usr/share/nginx/html/workspace/ /usr/share/nginx/html/workspace/
+# Use the original Alpine nginx runtime with its own loader and libraries.
+COPY --from=web /lib/ld-musl-x86_64.so.1 /opt/web/
+COPY --from=web /usr/lib/libpcre2-8.so* /usr/lib/libz.so* /usr/lib/libcrypto.so.3 /usr/lib/libssl.so.3 /opt/web/
+COPY --from=web /usr/sbin/nginx /etc/nginx/mime.types /opt/web/
+COPY launch.py admin_config.py combined.py nginx.conf /bootstrap/
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/tini","--","/usr/local/bin/python","/bootstrap/combined.py"]
+CMD []
