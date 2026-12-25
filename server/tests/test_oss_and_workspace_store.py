@@ -144,3 +144,27 @@ def test_task_scope_id_shared_across_users_and_safe_paths():
     assert task_scope_id("proj/1", "task 2") == task_scope_id("proj/1", "task 2")
     with pytest.raises(ValueError):
         common_oss.sanitize_relative_path("../escape.json")
+
+
+def test_delegated_receipts_after_index_loss_and_noop(monkeypatch,tmp_path):
+    from ai4e_viz.modules.visTaskManage.operationReceipt import lookup
+    root = tmp_path/'workspace'
+    monkeypatch.setenv('AI4E_VIS_WORKSPACE_ROOT',str(root))
+    monkeypatch.setenv('AI4E_VIS_RUNTIME_DIR',str(tmp_path/'runtime'))
+    monkeypatch.delenv('OSS_ACCESS_KEY_ID',raising=False)
+    first = dict(key='a'*64,base=0,digest='v1',result=dict(aliases={'cut':{'id':'n1'}}))
+    held = []
+    def save(receipt):
+        return save_task_workspace('p','t',spec={'sources':[]},source_origins={},workspace_ui={},
+            updated_by='user',receipt=receipt,verify_holder=lambda:held.append(True))
+    assert save(first)['workspace_revision']==1
+    next(root.rglob(first['key']+'.json')).unlink()
+    assert lookup('p','t',first,None)['aliases']['cut']['id']=='n1'
+    with pytest.raises(ValueError,match='operation_id_conflict'):
+        lookup('p','t',{**first,'digest':'edit'},None)
+    with pytest.raises(ValueError,match='workspace_revision_conflict'):
+        save({**first,'key':'b'*64})
+    noop=dict(key='c'*64,base=1,digest='v2',result={})
+    assert save(noop)['deduplicated']
+    assert lookup('p','t',noop,None)['workspace_revision']==1
+    assert len(held)==2

@@ -92,7 +92,23 @@ def save_configuration(request:Request,payload:dict=Body(..., description='保�
 def export_task_visualization(visualization_id: Annotated[str, Path(description='已保存的可视化配置标识。')], request: Request, payload: dict = Body(..., description='输出参数：context_id、revision、options。options.format为png/csv/png_sequence/mp4，其他尺寸、帧率和时间范围按所选格式能力设置。')):
     """显式生成固定修订输出。"""
     runtime = request.app.state.runtime
-    return runtime.exports.create(runtime.context(payload.get('context_id')), visualization_id, payload['revision'], payload['options'])
+    context = runtime.context(payload.get('context_id'))
+    if visualization_id == 'workspace':
+        from ai4e_viz.modules.visSession import prepare_restore_plan
+        from .internal import _workspace_record
+        from .surfaces import workspace
+        revision = payload.get('revision')
+        if type(revision) is not int or revision < 1 or not context['scope']['writable']:
+            raise PermissionError('workspace_export_requires_revision_and_permission')
+        saved = workspace(context, revision)
+        plan = prepare_restore_plan(context, saved)
+        if plan['restore_warnings']:
+            raise ValueError('workspace_source_unavailable')
+        record = _workspace_record(saved['project_id'], saved['task_id'], saved)
+        record['spec'] = plan['spec']
+        return runtime.exports.create({**context, 'bindings':plan['bindings']}, visualization_id,
+                                      revision, payload['options'], saved_override=record)
+    return runtime.exports.create(context, visualization_id, payload['revision'], payload['options'])
 
 
 
@@ -134,6 +150,8 @@ async def upload_recording(visualization_id: Annotated[str, Path(description='�
         content.extend(chunk)
         if len(content) > 256*1024*1024:
             raise ValueError('recording_too_large')
+    from ai4e_viz.modules.dataAssets import request_grant, recheck_grant
+    await recheck_grant(request_grant.get())
     return recording(request.app.state.runtime.context(context_id)['scope'], visualization_id, revision, bytes(content))
 
 

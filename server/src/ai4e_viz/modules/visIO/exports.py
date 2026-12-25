@@ -1,5 +1,6 @@
 """显式输出用例；暂存完成后提交，取消与失败均不发布成功清单。"""
 
+import asyncio
 import multiprocessing as mp
 import os
 import shutil
@@ -10,7 +11,7 @@ from uuid import uuid4
 from ai4e_viz.infrastructure.process.supervisor import stop_process
 from ai4e_viz.infrastructure.storage.atomic import contained
 
-from ai4e_viz.modules.dataAssets import source_fingerprint
+from ai4e_viz.modules.dataAssets import source_fingerprint, request_grant, recheck_grant
 
 from .assetRepository import scope_root
 from .exportRepository import export_root, get_export, put_export
@@ -47,7 +48,8 @@ class Exports:
 
     def create(self, context, asset_id, revision, options, *, saved_override: dict | None = None):
         """从固定修订开始输出，生成摘要不会改变配置身份；支持直接导出任务工作区固定修订。"""
-        scope = context["scope"]
+        grant = request_grant.get()
+        scope = dict(context["scope"])
         saved = saved_override if saved_override is not None else read_asset(scope, asset_id, revision)
         verify_asset = saved_override is None
         export_id = uuid4().hex
@@ -92,6 +94,9 @@ class Exports:
                             return
                         put_export(scope, asset_id, {**current, "progress": response["progress"]})
                     response = parent.recv() if parent.poll(600) else {"error": "export_timeout"}
+                # 在监督线程内复验，凭据不发给渲染进程，网络等待不占导出锁。
+                if grant:
+                    asyncio.run(recheck_grant(grant))
                 with self.lock:
                     current = _read_current()
                     if current["status"] == "canceled":

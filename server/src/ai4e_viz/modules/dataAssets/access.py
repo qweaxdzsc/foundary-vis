@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 import httpx
 from ai4e_viz.modules.visTaskManage.taskScope import task_scope_id, task_scope_segments
+from .delegation import Denied, Grant
 from .repository import get_access_context, save_access_context, source_context_history
 
 _HEX64 = re.compile(r'^[0-9a-f]{64}$')
@@ -49,13 +50,34 @@ class AccessDenied(Exception):
         super().__init__(code)
 
 
+# AnyIO 将请求上下文传入同步路由工作线程。这里不向科学 worker 传递凭据。
+request_grant = ContextVar('vis_request_grant', default=None)
+
+
+async def recheck_grant(grant):
+    """仅在原请求已核验且即将提交时复查，拒绝变更主体及已撤权请求。"""
+    if grant:
+        if not grant.subject:
+            raise AccessDenied(403, 'vis_delegation_rejected')
+        await verify_control({'grant': grant}, *grant.subject[2:])
+
+
 def access_enabled():
     """独立站保持原授权模式，宿主模式必须显式配置Control验证源。"""
     return bool(os.getenv('AI4E_VIS_CONTROL_URL', '').strip())
 
 
 async def verify_control(headers, project_id, task_id):
-    """通过Control现有只读接口验证Cookie与项目任务权限，不接收客户端角色。"""
+    """委托逐次核验实际动作，网页登录沿用原检查与缓存。"""
+    grant = headers.get('grant')
+    if isinstance(grant, Grant):
+        try:
+            await grant.verify(project_id, task_id)
+        except Denied as exc:
+            raise AccessDenied(exc.status, 'vis_delegation_rejected') from None
+        return {'user_id': grant.subject[0], 'workspace_id': grant.subject[1],
+                'writable': not grant.archived and grant.action in {'vis.edit', 'vis.takeover', 'vis.export'},
+                'auth_mode': 'delegated', 'expires_at': grant.expires}
     base = os.getenv('AI4E_VIS_CONTROL_URL', '').rstrip('/')
     parsed = urlsplit(base)
     if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:
@@ -169,8 +191,13 @@ def task_policy(target):
 async def authorize_context(context_id, headers):
     """当前用户必须仍能访问场景中所有已授权任务，防止换任务绕过撤权。"""
     value = active_access_context(context_id)
+    delegated = value.get('auth_mode') == 'delegated'
+    if delegated != isinstance(headers.get('grant'), Grant) or (delegated and value['authorized_tasks'] != [value['active_task']]):
+        raise AccessDenied(403, 'vis_context_scope_mismatch')
     for target in value['authorized_tasks']:
         identity = await verify_control(headers, target['project_id'], target['task_id'])
+        if delegated and identity['workspace_id'] != value['workspace_id']:
+            raise AccessDenied(403, 'vis_context_scope_mismatch')
         if identity['user_id'] != value['user_id']:
             raise AccessDenied(403, 'vis_context_user_mismatch')
         if target == value['active_task']:
@@ -328,7 +355,7 @@ class AccessContexts:
 
     def remember_verified_auth(self, context_id, headers):
         """记录本上下文最新已通过鉴权的Cookie/CSRF，并取消待执行的401宽限撤销。"""
-        if not context_id or not headers:
+        if not context_id or not headers or 'grant' in headers:
             return
         self._latest_auth[context_id] = {k: headers[k] for k in ('cookie', 'x-csrf-token') if headers.get(k)}
         pending = self._pending_revokes.pop(context_id, None)
@@ -376,6 +403,8 @@ class AccessContexts:
         try:
             identity = await verify_control(headers, body.project_id, body.task_id)
             previous = await authorize_context(body.context_id, headers) if body.context_id else None
+            if identity.get('auth_mode') and previous and previous['active_task'] != {'project_id': body.project_id, 'task_id': body.task_id}:
+                raise AccessDenied(403, 'vis_context_scope_mismatch')
             if previous and previous['user_id'] != identity['user_id']:
                 raise AccessDenied(403, 'vis_context_user_mismatch')
             if not previous:
@@ -407,6 +436,8 @@ class AccessContexts:
             for binding in record.get('bindings', []):
                 task = binding.get('access_task', record['active_task'])
                 task_key = (task['project_id'], task['task_id'])
+                if identity.get('auth_mode') and task_key != (body.project_id, body.task_id):
+                    continue
                 if task_key not in policies:
                     try:
                         # 本次 grant 已实时核验当前任务。跨任务来源仍须独立查权，所有路径仍按当前根目录校验。
@@ -468,6 +499,9 @@ class AccessContexts:
         tasks = self.runtime.context(body.context_id)['authorized_tasks'] if previous else recovered['authorized_tasks']
         context.update(active_task=target, authorized_tasks=tasks if target in tasks else [*tasks, target],
                        expires_at=time.time()+max(60, int(os.getenv('AI4E_VIS_CONTEXT_TTL', '28800'))), revoked=False)
+        if identity.get('auth_mode'):
+            context.update(auth_mode='delegated', workspace_id=identity['workspace_id'],
+                           expires_at=min(context['expires_at'], identity['expires_at']))
         save_access_context(context)
         if previous:
             # 保持会话引用同一个context对象，不重建VTK或清空已导入来源。

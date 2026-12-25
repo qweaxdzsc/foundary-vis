@@ -31,6 +31,8 @@ from .jobResults import job_results, job_results_summary, job_result_bindings
 from .formats import format_fields, session_limits
 from .access import (
     AccessContexts,
+    request_grant,
+    recheck_grant,
     AccessDenied,
     access_enabled,
     active_access_context,

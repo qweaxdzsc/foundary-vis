@@ -179,6 +179,15 @@ def _resolve_single_source_bundle(context: dict, source: dict, origin: dict) -> 
         rel = str(origin.get("relative_path") or "")
         if not rel:
             raise ValueError("missing_job_relative_path")
+        if context.get('auth_mode') == 'delegated':
+            from ai4e_viz.modules.dataAssets import job_results
+            version, job = origin.get('version_id'), origin.get('job_id')
+            if not version or not job:
+                raise PermissionError('missing_job_scope')
+            rows = job_results(context, version_ids=[version], job_ids=[job])['items']
+            if sum(row['relative_path']==rel and row['version_id']==version and row['job_id']==job
+                   for row in rows) != 1:
+                raise PermissionError('invalid_job_origin')
         root_id = str(origin.get("root_id") or context.get("job_root") or "runs")
         bundle = server_file_binding(context, root_id, rel, origin.get("block"))
         return _finalize_binding_revisions(bundle)
@@ -319,6 +328,11 @@ def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list
 def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
     """根据 OSS 已保存任务工作区文档，结合当前用户授权实时重建 bindings、降级 spec 与 workspace_ui。"""
     spec = deepcopy(saved_doc.get("spec") or {})
+    strict = context.get('auth_mode') == 'delegated'
+    if strict:
+        scope = context['scope']
+        if any(saved_doc.get(k, scope[k]) != scope[k] for k in ('project_id', 'task_id')):
+            raise PermissionError('workspace_scope_mismatch')
     saved_origins = saved_doc.get("source_origins") if isinstance(saved_doc.get("source_origins"), dict) else {}
     warnings: list[str] = []
     restored_bindings: list[dict] = []
@@ -339,7 +353,20 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
                 candidates = bundle.get("sources") or []
                 target_member = str((source.get("ref") or {}).get("member") or origin.get("member") or "")
                 target_block = source.get("block")
-                if target_member:
+                if strict:
+                    matches = [s for s in candidates
+                               if (not target_member or (s.get('ref') or {}).get('member') == target_member)
+                               and (target_block is None or s.get('block') == target_block)]
+                    if len(matches) != 1:
+                        raise ValueError('source_ambiguous')
+                    matched_source = matches[0]
+                    old_ref, new_ref = source.get('ref') or {}, matched_source.get('ref') or {}
+                    if any(old_ref.get(k) and old_ref[k] != new_ref.get(k)
+                           for k in ('asset_id','revision','member','project_id')):
+                        raise ValueError('source_changed')
+                    if source.get('data_revision') and source['data_revision'] != matched_source.get('data_revision'):
+                        raise ValueError('data_revision_changed')
+                elif target_member:
                     matched_source = next((s for s in candidates if str((s.get("ref") or {}).get("member") or "") == target_member), None)
                 if matched_source is None and target_block is not None:
                     matched_source = next((s for s in candidates if s.get("block") == target_block), None)
@@ -351,6 +378,8 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
                         None,
                     )
             except Exception as exc:
+                if strict:
+                    raise PermissionError('workspace_source_unavailable:' + sid) from None
                 warnings.append(f"三维来源原文件已失效或无权访问，已跳过「{label}」（{exc}）")
                 removed_source_ids.add(sid)
                 continue
@@ -390,6 +419,8 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
         spec = _prune_removed_sources(spec, removed_source_ids)
 
     workspace_ui = _validate_and_prune_workspace_ui(context, saved_doc.get("workspace_ui") or {}, warnings)
+    if strict and warnings:
+        raise PermissionError('workspace_source_unavailable')
     return {
         "spec": spec,
         "bindings": restored_bindings,

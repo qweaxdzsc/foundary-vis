@@ -49,12 +49,25 @@ def public_asset(item):
     return base | extra | {"id": item["artifact_id"], "leaf": True, "view": _asset_view(item)}
 
 
+def _authorized_upload(item):
+    """任务委托不能借上传者身份读取同一用户在其他项目上传的文件。"""
+    from .access import request_grant
+    from .upload_storage import resolve_task_upload_path
+    grant = request_grant.get()
+    if not grant:
+        return True
+    project, task = grant.subject[2:]
+    key = (item.get('profile') or {}).get('oss_key')
+    path = resolve_task_upload_path(key, project_id=project, task_id=task)
+    return path is not None and path.resolve() == Path(item['file_path']).resolve()
+
+
 def list_data_assets(*, owner=None):
     """列出已上传的可视化资产。"""
     return [
         public_asset(item)
         for item in list_artifacts()
-        if owner is None or upload_owner(item["artifact_id"]) == owner
+        if (owner is None or upload_owner(item["artifact_id"]) == owner) and _authorized_upload(item)
     ]
 
 
@@ -224,6 +237,8 @@ async def register_uploaded_batch(
     for upload_file, raw_rel in items:
         safe_rel = sanitize_relative_path(raw_rel or getattr(upload_file, "filename", "") or "mesh.vtu")
         stored_files.append(await stream_upload_file_to_dir(upload_file, batch_dir, oss_prefix, safe_rel))
+    from .access import request_grant, recheck_grant
+    await recheck_grant(request_grant.get())
 
     # 识别复合主索引及其引用成员，避免把 .vtm 的附属 .vti 重复注册成独立资产。
     by_path = {entry.local_path.resolve(): entry for entry in stored_files}
@@ -278,4 +293,6 @@ def resolve_data_asset_file(asset_id, *, owner=None, project_id=None, task_id=No
                 return public_asset(item), str(task_path)
         raise PermissionError("upload_not_authorized")
     item = get_artifact(asset_id)
+    if not _authorized_upload(item):
+        raise PermissionError("upload_not_authorized")
     return public_asset(item), item["file_path"]

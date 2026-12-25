@@ -89,7 +89,18 @@ def create_session(request: Request, body: Annotated[dict, Body(description='创
     restore_flag = bool(body.get("restore_task_workspace", False))
     raw_rev = body.get("workspace_revision")
     workspace_revision = int(raw_rev) if raw_rev is not None else None
-    client_source = str(body.get("client_source") or "standalone")
+    client_source = "studio" if body.get("client_source") == "studio" else "standalone"
+    if context.get('auth_mode') == 'delegated':
+        client_source = 'mcp'
+        if body.get('read_only') is True:
+            from copy import deepcopy
+            from ai4e_viz.modules.dataAssets import request_grant
+            grant = request_grant.get()
+            if not grant or grant.action != 'vis.read' or not restore_flag or not workspace_revision or body.get('spec'):
+                raise PermissionError('private_revision_required')
+            context = deepcopy(context)
+            context['_private_operation'] = grant.operation_id
+            context['scope']['writable'] = False
     return runtime.sessions.create(
         context,
         spec,

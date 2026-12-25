@@ -11,9 +11,10 @@ from http.cookies import SimpleCookie
 from email.message import Message
 from urllib.parse import unquote
 from starlette.requests import Request
+from .delegated_access import SELECTORS, delegated_headers
 from starlette.responses import JSONResponse
 from starlette.datastructures import Headers, QueryParams
-from ai4e_viz.modules.dataAssets import AccessDenied, access_enabled, authorize_context
+from ai4e_viz.modules.dataAssets import AccessDenied, access_enabled, authorize_context, request_grant
 
 
 def authenticated_headers(headers, *, websocket=False):
@@ -64,6 +65,13 @@ class AccessMiddleware:
                 parsed = json.loads(body)
                 if isinstance(parsed, dict):
                     scope.setdefault('state', {})['vis_body_context'] = parsed.get('context_id')
+                    if 'authorization' in headers:
+                        selectors = {key: parsed[key] for key in SELECTORS if key in parsed}
+                        if isinstance(parsed.get('commands'), list):
+                            selectors['commands'] = [
+                                {k: v for k,v in cmd.items() if k in SELECTORS or k in ('operation','id','input')}
+                                for cmd in parsed['commands'][:50] if isinstance(cmd, dict)]
+                        scope['state']['vis_selectors'] = selectors
             except ValueError:
                 pass
             original_receive = receive
@@ -105,16 +113,27 @@ class AccessMiddleware:
     async def _serve(self, scope, receive, send, *, summary_lock=None):
         """提取各现有接口的context并拒绝多处不一致，独立站行为保持兼容。"""
         path = self._path(scope)
+        if scope['type'] in ('http', 'websocket') and path.startswith('/api/') and 'authorization' in Headers(scope=scope):
+            if scope['type'] == 'websocket':
+                return await send({'type': 'websocket.close', 'code': 1008})
+            # 独立站原有可信登记使用自己的 Authorization，由该路由单独核对固定宿主凭据。
+            if (not access_enabled() and path == '/api/contexts' and scope.get('method') == 'POST'
+                    and len(Headers(scope=scope).getlist('authorization')) == 1
+                    and 'cookie' not in Headers(scope=scope)):
+                return await self.app(scope, receive, send)
+            if not access_enabled():
+                return await JSONResponse({'detail': 'vis_login_required'}, status_code=401)(scope, receive, send)
         if scope['type'] not in ('http', 'websocket') or not access_enabled() or not path.startswith('/api/') or path == '/api/health':
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
         runtime = scope['app'].state.runtime
         token = headers.get('x-control-token', '')
         # 可信服务端控制通道仍使用既有令牌，绝不从浏览器上下文继承它。
-        if token and secrets.compare_digest(token.encode(), runtime.control_token.encode()):
+        if 'authorization' not in headers and token and secrets.compare_digest(token.encode(), runtime.control_token.encode()):
             return await self.app(scope, receive, send)
         try:
-            auth = authenticated_headers(headers, websocket=scope['type'] == 'websocket')
+            auth = (delegated_headers(scope, path, headers) if 'authorization' in headers
+                    else authenticated_headers(headers, websocket=scope['type'] == 'websocket'))
             scope.setdefault('state', {})['vis_auth_headers'] = auth
             if path == '/api/bootstrap':
                 raise AccessDenied(403, 'vis_dynamic_context_required')
@@ -129,9 +148,15 @@ class AccessMiddleware:
             identity = values[0] if values else None
             if path == '/api/access-contexts' and scope['type'] == 'http' and scope['method'] == 'POST':
                 # 申请接口自身从Control生成授权，不允许在此信任body身份。
-                return await self.app(scope, receive, send)
+                handle = request_grant.set(auth.get('grant'))
+                try:
+                    return await self.app(scope, receive, send)
+                finally:
+                    request_grant.reset(handle)
             if path == '/api/contexts':
                 raise AccessDenied(403, 'vis_control_token_required')
+            if identity and path.startswith('/api/access-contexts/') and identity != parts[3]:
+                raise AccessDenied(403, 'vis_context_mismatch')
             if not identity and path.startswith('/api/access-contexts/'):
                 identity = parts[3]
             if not identity:
@@ -140,6 +165,18 @@ class AccessMiddleware:
             async with summary_lock or nullcontext():
                 checked = perf_counter()
                 value = await authorize_context(identity, auth)
+                grant = auth.get('grant')
+                if grant and grant.action == 'vis.takeover':
+                    raise AccessDenied(403, 'delegated_takeover_forbidden')
+                if grant and path.startswith('/api/phys/sessions/'):
+                    item = runtime.sessions.items.get(parts[4])
+                    if not item or item['context']['context_id'] != identity:
+                        raise AccessDenied(403, 'session_not_accessible')
+                    owner = item['context'].get('_private_operation')
+                    if owner and (owner != grant.operation_id or grant.action not in ('vis.read','vis.render')):
+                        raise AccessDenied(403, 'private_read_only')
+                    if scope['method'] == 'DELETE' and grant.action == 'vis.read' and not owner:
+                        raise AccessDenied(403, 'private_session_required')
                 runtime.access.remember_verified_auth(identity, auth)
                 context = runtime.context(identity)
                 if scope['type'] == 'http':
@@ -169,7 +206,11 @@ class AccessMiddleware:
                         timing = f'queue;dur={queued*1000:.1f}, auth;dur={(authorized-checked)*1000:.1f}, handler;dur={(perf_counter()-authorized)*1000:.1f}'
                         message['headers'].append((b'server-timing', timing.encode()))
                 await send(message)
-            return await self.app(scope, receive, private_send)
+            handle = request_grant.set(auth.get('grant'))
+            try:
+                return await self.app(scope, receive, private_send)
+            finally:
+                request_grant.reset(handle)
         async def recheck():
             """即使连接没有业务消息，也不能无限持有已撤销权限。"""
             while True:

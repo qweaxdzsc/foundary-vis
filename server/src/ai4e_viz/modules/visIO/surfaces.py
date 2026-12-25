@@ -111,6 +111,8 @@ def _selected_scene(context, selection):
         if not node.get('parent'):
             break
         current = node['parent']
+    if context.get('auth_mode')=='delegated' and (not node.get('job_id') or not node.get('version_id')):
+        raise PermissionError('surface_job_scope_missing')
     if (node.get('job_id') and node['job_id'] != selection.job_id or
             node.get('version_id') and node['version_id'] != selection.version_id):
         raise PermissionError('surface_job_mismatch')

@@ -536,6 +536,7 @@ BATCH_LOAD_OPERATIONS = frozenset({'open_file', 'open_source', 'open_example', '
 
 class BatchCommandRequest(StrictModel):
     """v2 强类型批处理事务请求：支持步骤别名引用、默认值合并、幂等重放与原子回滚。"""
+    expected_workspace_revision: int | None = Field(default=None, ge=0)
     context_id: str = Field(description='可信上下文标识。由启动配置或受控登记取得；必须与当前会话一致。')
     protocol_version: Literal[2] = Field(default=2, description='批处理仅支持 v2 协议，强制具备请求防重与修订校验能力。')
     request_id: str = Field(min_length=1, max_length=128, description='调用方生成的稳定请求标识，重试时返回同一幂等结果。')

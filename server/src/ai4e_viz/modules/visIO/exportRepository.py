@@ -6,7 +6,7 @@ from .assetRepository import asset_root, asset_root_for_read, get_asset, readabl
 def export_root(scope, asset_id, export_id, *, for_read: bool = False):
     """解析资产内受控输出位置；读取时支持从历史个人目录回落。"""
     eid = identity(export_id)
-    if for_read:
+    if for_read and asset_id != 'workspace':
         aid = identity(asset_id)
         for root in readable_roots(scope):
             cand = contained(contained(root, aid), 'exports/' + eid)
@@ -19,12 +19,19 @@ def export_root(scope, asset_id, export_id, *, for_read: bool = False):
 def put_export(scope, asset_id, record):
     """原子发布导出状态，不修改 asset.json。"""
     scope_root(scope, write=True)
+    if asset_id == 'workspace':
+        record = {**record, 'project_id': scope['project_id'], 'task_id': scope['task_id']}
     write_json(contained(export_root(scope, asset_id, record['export_id']), 'manifest.json'), record)
 
 
 def get_export(scope, asset_id, export_id):
     """先核验资产所属项目任务，再按明确导出身份读取状态。"""
     # 不同上下文可共享底层存储卷，物理路径相同不代表拥有其他任务的导出权限。
+    if asset_id == 'workspace':
+        doc = read_json(contained(export_root(scope, asset_id, export_id), 'manifest.json'))
+        if any(not scope.get(k) or doc.get(k) != scope[k] for k in ('project_id','task_id')):
+            raise PermissionError('workspace_export_scope_mismatch')
+        return doc
     get_asset(scope, asset_id)
     return read_json(contained(export_root(scope, asset_id, export_id, for_read=True), 'manifest.json'))
 

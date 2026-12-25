@@ -1,5 +1,7 @@
 # Studio 同域接入
 
+以下说明适用于网页会话。另见[无浏览器 HTTP 委托接入](DELEGATED_HTTP.md)，该入口默认关闭。
+
 本文对应 `feat/vis_webconnect` 应用候选。193 容器已于 2026-12-03 启用宿主认证（见文末「193 采用记录」）；staging 入口的 `/vis-backend/` 路由尚未生效。Compute 不转发。
 
 ## 调用步骤

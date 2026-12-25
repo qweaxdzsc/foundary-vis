@@ -280,7 +280,7 @@ class SessionRegistry:
                 "context": context,
                 "task_info": task_info,
                 "task_key": task_info["task_key"],
-                "client_source": "studio" if client_source == "studio" else "standalone",
+                "client_source": client_source if client_source in ("studio", "mcp") else "standalone",
                 "warmup": warmup,
                 "task_workspace_bound": bool(restore_task_workspace),
                 "workspace_revision": restored_revision,
@@ -307,7 +307,7 @@ class SessionRegistry:
             **({"initial_state": {key: value for key, value in initial.items() if key != "snapshot"}}
                if initial is not None and client_source == "studio" else {}),
             "context_id": context["context_id"],
-            "secret": secret,
+            **({} if client_source == "mcp" else {"secret": secret}),
             "workspace_revision": restored_revision,
             "workspace_updated_at": restored_updated_at,
             "workspace_updated_by": restored_updated_by,
@@ -386,6 +386,9 @@ class SessionRegistry:
         if item is None or not item["process"].is_alive():
             return None
         context = item["context"]
+        # 过期、空闲回收或交接时没有当前请求的委托，禁止后台代写。委托调用者须显式保存。
+        if context.get("auth_mode") == "delegated":
+            return None
         task_info = extract_task_identity(context)
         if not task_info["writable"]:
             return None
@@ -612,6 +615,7 @@ class SessionRegistry:
         fencing_token: int | None = None,
         reason: str = "autosave",
         auto_acquire: bool = False,
+        receipt: dict | None = None,
     ) -> dict:
         """校验锁与栅栏令牌后将当前权威会话快照落盘 OSS 生成不可变修订，并广播同任务其他会话。"""
         item = self.get(session_id, context_id)
@@ -638,6 +642,13 @@ class SessionRegistry:
             state = item["channel"].call({"operation": "session_state"})
             payload = extract_workspace_payload(state, context)
 
+        if context.get("auth_mode") == "delegated":
+            import asyncio
+            from ai4e_viz.modules.dataAssets import request_grant, recheck_grant
+            grant = request_grant.get()
+            if not grant or grant.action != "vis.edit":
+                raise PermissionError("vis_write_forbidden")
+            asyncio.run(recheck_grant(grant))
         saved = save_task_workspace(
             task_info["project_id"],
             task_info["task_id"],
@@ -647,6 +658,9 @@ class SessionRegistry:
             updated_by=task_info["username"],
             fencing_token=active_token,
             save_reason=reason,
+            **({"receipt": receipt, "verify_holder": lambda: self.lock_manager.verify_holder(
+                    task_info["project_id"],task_info["task_id"],session_id=session_id,
+                    fencing_token=active_token)} if receipt else {}),
             scope_root_hint=self._scope_root_hint(context),
         )
         new_rev = int(saved["workspace_revision"])
@@ -934,12 +948,16 @@ class SessionRegistry:
 
     def list_for_context(self, context_id: str) -> list[dict]:
         """列出当前授权上下文下的全部存活物理场会话摘要（绝不暴露渲染密钥）。"""
+        from ai4e_viz.modules.dataAssets import request_grant
+        grant = request_grant.get()
         with self.lock:
             self.reap()
             candidates = [
                 (identity, item)
                 for identity, item in self.items.items()
                 if item["context"]["context_id"] == context_id and item["process"].is_alive()
+                and (not item["context"].get("_private_operation")
+                     or grant and item["context"]["_private_operation"] == grant.operation_id)
             ]
         results: list[dict] = []
         now = time.monotonic()

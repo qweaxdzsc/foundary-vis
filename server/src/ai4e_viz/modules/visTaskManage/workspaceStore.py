@@ -212,6 +212,8 @@ def save_task_workspace(
     updated_by: str,
     fencing_token: int | None = None,
     save_reason: str = "autosave",
+    receipt: dict | None = None,
+    verify_holder=None,
     scope_root_hint: str | Path | None = None,
 ) -> dict:
     """在本地 POSIX 锁保护下顺序直写任务工作区新修订到 OSS，内容完全一致时幂等去重。"""
@@ -226,6 +228,14 @@ def save_task_workspace(
                 latest = doc
                 break
 
+        if receipt:
+            from .operationReceipt import lookup, record as publish
+            if lookup(project_id, task_id, receipt, scope_root_hint) is not None:
+                raise ValueError("operation_replay_conflict")
+            current = int(latest["workspace_revision"]) if latest else 0
+            if current != receipt['base'] or current != highest_seen:
+                raise ValueError("workspace_revision_conflict")
+            verify_holder()
         candidate_core = {
             "schema_version": WORKSPACE_SCHEMA_VERSION,
             "spec": deepcopy(spec or {}),
@@ -233,7 +243,12 @@ def save_task_workspace(
             "workspace_ui": deepcopy(workspace_ui or {}),
         }
         content_hash = workspace_content_hash(candidate_core)
-        if latest is not None and latest.get("content_hash") == content_hash:
+        same = latest is not None and latest.get("content_hash") == content_hash
+        if receipt:
+            receipt["result"]["workspace_revision"] = highest_seen if same else highest_seen + 1
+            if same:
+                publish(root, http_cfg, rel_dir, receipt)
+        if same:
             return {
                 **latest,
                 "deduplicated": True,
@@ -255,9 +270,13 @@ def save_task_workspace(
             "source_origins": candidate_core["source_origins"],
             "workspace_ui": candidate_core["workspace_ui"],
         }
+        if receipt:
+            record["operation_receipt"] = receipt
         file_name = f"{next_rev:06d}-{content_hash[:12]}.json"
         rel_path = f"{rel_dir}/{file_name}"
         write_immutable_json(root, rel_path, record, http_cfg=http_cfg)
+        if receipt:
+            publish(root, http_cfg, rel_dir, receipt)
         return {
             **record,
             "storage_path": rel_path,

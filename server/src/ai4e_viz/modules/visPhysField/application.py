@@ -525,6 +525,19 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
 
     context = runtime.context(body.context_id)
     session = runtime.sessions.get(session_id, body.context_id)
+    from ai4e_viz.modules.dataAssets import request_grant
+    from ai4e_viz.modules.visTaskManage.operationReceipt import intent, lookup
+    grant = request_grant.get()
+    receipt = None
+    if grant:
+        if grant.action != 'vis.edit' or not context['scope'].get('writable'):
+            raise PermissionError('vis_write_forbidden')
+        receipt = intent(grant, body)
+        previous = lookup(*grant.subject[2:], receipt, context['scope'].get('root'))
+        if previous is not None:
+            return {**previous, 'request_id':body.request_id, 'replayed':True}
+        if session['workspace_revision'] != receipt['base']:
+            raise ValueError('workspace_revision_conflict')
     max_assets = session_limits()['max_session_assets']
 
     with runtime.sessions.lock:
@@ -542,12 +555,14 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
                 'expected_scene_revision': body.expected_scene_revision,
             })
             if preflight.get('cached'):
+                if receipt:
+                    raise ValueError('operation_result_unknown_conflict')
                 return preflight['response']
 
         # 按批处理子步骤最高变更级别决定是否获取单人编辑锁（纯只读/视角批处理免锁）
         batch_category = classify_batch_steps(body.commands)
         lock_snap = None
-        if batch_category != 'readonly':
+        if receipt or batch_category != 'readonly':
             lock_snap = runtime.sessions.ensure_can_mutate(
                 session_id,
                 body.context_id,
@@ -612,6 +627,17 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
                 context['sources'] = snapshot['spec']['sources']
                 remember_context_sources(context)
         runtime.sessions.notify(session_id)
+        if receipt:
+            receipt['result'] = {k: result[k] for k in ('aliases','scene_revision','applied_count',
+                                  'atomicity','protocol_version','rolled_back') if k in result}
+            try:
+                runtime.sessions.save_workspace(session_id,body.context_id,reason='agent_batch',
+                    fencing_token=body.fencing_token,receipt=receipt)
+            except Exception:
+                # Never reuse a worker with an uncommitted scene or uncertain write.
+                runtime.sessions.close(session_id, body.context_id)
+                raise
+            return {**receipt['result'], 'request_id':body.request_id, 'replayed':False}
         if batch_category in ('milestone', 'debounced') and lock_snap is not None:
             saved_receipt = runtime.sessions.after_mutation(
                 session_id,
