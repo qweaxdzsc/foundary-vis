@@ -5,6 +5,7 @@ RUN npm install --global pnpm@11.9.0
 COPY report/web/package.json report/web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY report/web ./
+COPY report/server/src/ai4e_report/modules/analysis/charts.json /build/report/server/src/ai4e_report/modules/analysis/charts.json
 RUN pnpm build
 
 FROM python:3.12-slim-bookworm AS wheel

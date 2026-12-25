@@ -41,3 +41,45 @@ def test_image_catalog_groups_steps_and_selects_original(settings):
         assert provenance['tracking_run_id'] == 'tracking'
         await client.close()
     asyncio.run(scenario())
+
+
+def test_percent_separator_and_missing_images_dir_are_tolerated(settings):
+    """兼容旧版 %step% 图像命名，且某个跟踪运行无 images 目录(404)不拖垮同作业其他图像。"""
+    async def scenario():
+        """同一作业有两个跟踪运行：一个无图像目录返回404，另一个使用%分隔符。"""
+        def respond(request):
+            if request.url.path.endswith('/monitoring'):
+                return httpx.Response(200, json={
+                    'status': 'ready',
+                    'jobs': [{
+                        'id': 'run',
+                        'version_id': 'v',
+                        'tracking_runs': [
+                            {'id': 'train_only', 'call_path': 'Train', 'attempt': 1},
+                            {'id': 'vis_legacy', 'call_path': 'Visualize', 'attempt': 1},
+                        ],
+                    }],
+                })
+            if '/train_only/artifacts' in request.url.path:
+                return httpx.Response(404, json={'error': {'code': 'not_found'}})
+            if '/vis_legacy/artifacts' in request.url.path:
+                return httpx.Response(200, json={
+                    'files': [
+                        {'path': 'images/err~case-01%step%50%timestamp%2000%abc.png', 'is_dir': False},
+                        {'path': 'images/err~case-01%step%50%timestamp%2000%abc%compressed.png', 'is_dir': False},
+                    ],
+                })
+            return httpx.Response(404)
+
+        client = ControlClient(settings, httpx.MockTransport(respond))
+        blobs = BlobStore(settings.data_root, settings.max_snapshot_bytes)
+        images = MonitorImages(ControlMonitoring(client), blobs)
+        actor = Actor('u', 'p', 't', True, False)
+        job = Job(key='j', version_id='v', run_id='run', revision=1)
+        catalog = await images.catalog(actor, job, Credentials('user', 'csrf'))
+        assert catalog['state'] == 'ready' and len(catalog['items']) == 1
+        assert catalog['items'][0]['name'] == 'err/case-01'
+        assert catalog['items'][0]['steps'] == [50]
+        await client.close()
+
+    asyncio.run(scenario())

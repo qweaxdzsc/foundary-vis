@@ -36,6 +36,7 @@ class SourceRef(Contract):
     key: str | None = Field(default=None, max_length=1024)
     path: str | None = Field(default=None, max_length=2048)
     visualization_id: Identifier | None = None
+    export_id: Identifier | None = None
     revision: int | None = Field(default=None, ge=1)
     step: int | None = None
 
@@ -54,6 +55,7 @@ class Tile(Contract):
     type: str = Field(min_length=1, max_length=64)
     label: str = Field(default='', max_length=200)
     source: SourceRef
+    sources: list[SourceRef] = Field(default_factory=list, max_length=8)
     jobs: list[Identifier] = Field(default_factory=list, max_length=5)
 
 

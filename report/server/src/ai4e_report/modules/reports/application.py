@@ -76,13 +76,22 @@ class ReportService:
             self.repository.remember(connection, actor.project_id, actor.task_id, 'create', request_id, fingerprint, result)
             return result
 
-    def save(self, actor: Actor, identity: str, expected_revision: int, document: Document, request_id: str, *, name: str | None = None) -> dict:
+    def replay_edit(self, actor, identity, request_id, intent):
+        """增量编辑按原始意图幂等重放，不基于新修订重复计算增量。"""
+        actor.require_edit()
+        with self.repository.transaction() as connection:
+            self.repository.find(connection, actor.project_id, actor.task_id, identity)
+            return self.repository.replay(connection, actor.project_id, actor.task_id,
+                                          'edit:' + identity, request_id, intent)[0]
+
+    def save(self, actor: Actor, identity: str, expected_revision: int, document: Document, request_id: str, *, name: str | None = None, intent: dict | None = None) -> dict:
         """条件修订保存，冲突不会覆盖已提交内容。"""
         actor.require_edit()
         encoded = self._document(document)
-        payload = {'document': json.loads(encoded), 'expected_revision': expected_revision, 'name': name}
+        command = ('edit:' if intent is not None else 'save:') + identity
+        payload = intent if intent is not None else {'document': json.loads(encoded), 'expected_revision': expected_revision, 'name': name}
         with self.repository.transaction(write=True) as connection:
-            replay, fingerprint = self.repository.replay(connection, actor.project_id, actor.task_id, 'save:' + identity, request_id, payload)
+            replay, fingerprint = self.repository.replay(connection, actor.project_id, actor.task_id, command, request_id, payload)
             if replay:
                 return replay
             current = self.repository.find(connection, actor.project_id, actor.task_id, identity)
@@ -93,7 +102,7 @@ class ReportService:
             connection.execute('UPDATE reports SET name=?,document=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?', (next_name, encoded, actor.user_id, now_iso(), identity, expected_revision))
             self.repository.index_jobs(connection, identity, document.jobs)
             result = self.repository.find(connection, actor.project_id, actor.task_id, identity)
-            self.repository.remember(connection, actor.project_id, actor.task_id, 'save:' + identity, request_id, fingerprint, result)
+            self.repository.remember(connection, actor.project_id, actor.task_id, command, request_id, fingerprint, result)
             return result
 
     def rename(self, actor, identity, expected_revision, name, request_id):

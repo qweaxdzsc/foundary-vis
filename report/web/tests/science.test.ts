@@ -1,7 +1,7 @@
 /** 多作业异步固化、来源重开和目录跟随标题的行为回归。 */
 import { describe, expect, it } from 'vitest'
 import type { Element, SourceRef } from '../src/api/types'
-import { beginOperation, finishOperation, pendingOperations, sourceIdentity } from '../src/builder/state/science'
+import { beginMetricChange, beginOperation, finishOperation, pendingOperations, sourceIdentity } from '../src/builder/state/science'
 import { contents } from '../src/reader/contents'
 
 describe('多作业固化', () => {
@@ -39,5 +39,31 @@ describe('多作业固化', () => {
       { id: 'text', version: 1, type: 'text' },
       { id: 'first', version: 1, type: 'heading', layout: { x: 0, y: 0, w: 12, h: 3 }, settings: { title: '实验设置' } },
     ])).toEqual([{ id: 'first', title: '实验设置' }, { id: 'later', title: '结果' }])
+  })
+})
+
+describe('图表整组换源', () => {
+  const original: Element = {
+    id: 'chart', version: 1, type: 'echarts', jobs: ['a', 'b'], snapshots: { a: 'old-a', b: 'old-b' },
+    settings: { metrics: ['loss'], step_range: [10, 50], customTitle: true, title: '我的对比' },
+    sources: [{ kind: 'metric', attempt: 'latest', key: 'loss' }],
+  }
+  const sources: SourceRef[] = [{ kind: 'metric', attempt: 'latest', key: 'error' }]
+  const start = beginMetricChange(original, sources, { a: 'one', b: 'two' })
+  const first = finishOperation(start, 'b', 'two', 'new-b')
+  it('作业完成顺序不影响展示，重开后整组成功才更换同数量的指标并清除旧筛选', () => {
+    expect(first.snapshots).toEqual(original.snapshots)
+    expect(first.sources).toEqual(original.sources)
+    expect(pendingOperations(first)).toEqual({ a: 'one' })
+    const saved = finishOperation(JSON.parse(JSON.stringify(first)), 'a', 'one', 'new-a')
+    expect(saved.snapshots).toEqual({ a: 'new-a', b: 'new-b' })
+    expect(saved.sources).toEqual(sources)
+    expect(saved.settings).toEqual({ title: '我的对比', customTitle: true, operation_ids: {} })
+  })
+  it('失败、取消及缺失输入不混入新快照，迟到结果不能复活候选', () => {
+    for (const result of [finishOperation(first, 'a', 'one'), finishOperation(start, 'a', 'one', 'missing', true)]) {
+      expect(result).toEqual(original)
+      expect(finishOperation(result, 'b', 'two', 'late')).toBe(result)
+    }
   })
 })

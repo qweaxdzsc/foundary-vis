@@ -77,3 +77,52 @@ def test_publication_view_is_fixed_sandboxed_and_task_authorized(client, writer,
     assert client.get(route, headers={**writer, 'cookie': writer['cookie'].replace('writer', 'reader')}).content == response.content
     assert client.get(route, headers={**writer, 'cookie': writer['cookie'].replace('writer', 'expired')}).status_code == 401
     assert client.get(route.replace('/tasks/t1/', '/tasks/t2/'), headers=writer).status_code == 404
+
+
+def test_only_content_addressed_assets_are_cacheable(settings, tmp_path):
+    """哈希静态资源可复用，入口与权限响应仍不缓存。"""
+    from ai4e_report.service.app import create_app
+    from fastapi.testclient import TestClient
+    root = tmp_path / 'web'
+    (root / 'assets').mkdir(parents=True)
+    for name in ['frame.html', 'assets/frame-aB_12345.js', 'assets/debug.js']:
+        (root / name).write_text('test')
+    with TestClient(create_app(settings.model_copy(update={'web_root': root}))) as web:
+        assert 'immutable' in web.get('/report/assets/frame-aB_12345.js').headers['cache-control']
+        for path in ('frame.html', 'assets/debug.js', 'api/health', 'assets/gone-12345678.js'):
+            assert web.get('/report/' + path).headers['cache-control'] == 'no-store'
+
+
+def test_only_inflight_list_checks_with_identical_scope_share_verification(settings):
+    import asyncio
+    from ai4e_report.adapters.control import ControlClient, Credentials
+
+    async def scenario():
+        client = ControlClient(settings)
+        calls, gate = [], asyncio.Event()
+
+        async def verify(project, task, credentials):
+            calls.append((project, task, credentials))
+            await gate.wait()
+            return len(calls)
+
+        client.verify = verify
+        writer = Credentials('writer', 'first')
+        try:
+            checks = [asyncio.create_task(client.verify_list(*values)) for values in [
+                ('p', 't', writer), ('p', 't', writer), ('p', 'other', writer),
+                ('p', 't', Credentials('reader', 'first')), ('p', 't', Credentials('writer', 'second')),
+            ]]
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert len(calls) == 4
+            checks[0].cancel()
+            gate.set()
+            await asyncio.gather(*checks[1:])
+            assert not client._list_checks
+            await client.verify_list('p', 't', writer)
+            assert len(calls) == 5
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())

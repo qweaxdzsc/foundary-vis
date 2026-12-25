@@ -90,6 +90,16 @@ export function useEditor(api: ReportApi, initialId: string | 'new', onIdentity:
     value.past.push(structuredClone(value.content)); value.content = next; value.generation += 1
     setContent(next); setHistoryVersion(version => version + 1); if (!blocked.current) setStatus('dirty')
   }, [])
+  /** 仅接纳自己刚提交的工具修订，并为整批操作保留一次撤销。 */
+  const acceptTools = useCallback(async (revision: number) => {
+    const previous=model.current
+    if (!previous.id) throw Error('请先保存报告')
+    const report=await api.read(previous.id)
+    if(model.current!==previous || previous.generation!==previous.savedGeneration || previous.revision+1!==revision || report.revision!==revision)
+      throw Error('工具已写入，检测到其他编辑。请保留本地修改并重新载入。')
+    accept(report)
+    model.current.past=[...previous.past.slice(-99),structuredClone(previous.content)]
+  },[api,accept])
   /** 载入最新是明确丢弃本地编辑的用户动作。 */
   const reload = useCallback(async () => { if (model.current.id) accept(await api.read(model.current.id)) }, [api, accept])
   /** 另存当前本地内容，冲突草稿不丢失。 */
@@ -105,5 +115,5 @@ export function useEditor(api: ReportApi, initialId: string | 'new', onIdentity:
     do { id = await persist() } while (model.current.generation !== model.current.savedGeneration)
     return { id, revision: model.current.revision }
   }, [persist])
-  return { ...content, loading, canEdit, status, error, id: model.current.id, revision: model.current.revision, dirty: model.current.generation !== model.current.savedGeneration, canUndo: model.current.past.length > 0, canRedo: model.current.future.length > 0, change, update, persist, flush, undo, redo, reload, saveCopy, historyVersion }
+  return { ...content, loading, canEdit, status, error, id: model.current.id, revision: model.current.revision, dirty: model.current.generation !== model.current.savedGeneration, canUndo: model.current.past.length > 0, canRedo: model.current.future.length > 0, change, update, persist, flush, undo, redo, acceptTools, reload, saveCopy, historyVersion }
 }

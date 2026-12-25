@@ -52,7 +52,10 @@ async def task_access(request: Request, project: str, task: str) -> Access:
     if not supplied or not secrets.compare_digest(expected.encode(), supplied.encode()):
         raise ReportError('csrf_required', '登录校验失败，请刷新后重试', 403)
     credentials = Credentials(cookie, supplied)
-    actor = await request.app.state.control.verify(project, task, credentials)
+    control = request.app.state.control
+    listing = request.method == 'GET' and request.scope['route'].name in {'task_context', 'list_reports'}
+    verify = control.verify_list if listing else control.verify
+    actor = await verify(project, task, credentials)
     return Access(actor, credentials)
 
 

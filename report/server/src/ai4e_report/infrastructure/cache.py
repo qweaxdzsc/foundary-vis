@@ -36,6 +36,13 @@ class CatalogCache:
         if previous:
             self.size -= previous[1]
 
+    def remove_previews(self, key, kind):
+        """仅清掉同一用户、任务、作业和素材分类下的预览，防止显式刷新后仍展示旧缩略图。"""
+        prefix = 'preview:' + kind + ':'
+        for candidate in list(self.entries):
+            if candidate[:-1] == key[:-1] and candidate[-1].startswith(prefix):
+                self.remove(candidate)
+
     def write(self, key, value, ttl):
         """过大或不可缓存响应直接交还调用者，不落盘或截断。"""
         self.remove(key)

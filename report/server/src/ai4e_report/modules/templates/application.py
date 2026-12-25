@@ -16,6 +16,10 @@ def blueprint(document: Document):
     elements = []
     for element in document.elements:
         settings = {key: value for key, value in element.settings.items() if key in SETTINGS}
+        if element.type == 'echarts':
+            # 不保存快照、作业名称或旧报告的观察范围。
+            settings.update({k: v for k, v in element.settings.items() if k in {
+                'preset', 'binding', 'legend', 'grid', 'colors', 'weight', 'option', 'linkZoom', 'columnX', 'columnsY'}})
         if element.type == 'heading':
             settings['content'] = element.settings.get('content')
         sources = [source.model_dump(exclude_none=True) for source in element.sources if source.kind not in {'upload', 'visualization', 'geometry'}]
