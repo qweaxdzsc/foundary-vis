@@ -1,8 +1,9 @@
 """装配独立报告HTTP应用；没有构建前端时明确返回不可用。"""
 from contextlib import asynccontextmanager
+import re
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
@@ -10,7 +11,7 @@ from ..infrastructure.config import Settings
 from ..infrastructure.errors import ReportError
 from ..infrastructure.persistence import Database
 from ..infrastructure.lease import RuntimeLease
-from ..adapters.control import ControlClient
+from ..adapters.control import ControlArtifacts, ControlClient, ControlVisualizations
 from ..modules.reports import ReportService
 from ..modules.reports.api import router as reports_router
 from ..modules.catalog import CatalogService
@@ -19,6 +20,8 @@ from ..modules.snapshots import SnapshotService
 from ..modules.snapshots.api import router as snapshots_router
 from ..infrastructure.blobs import BlobStore
 from ..adapters.control_vis_bridge import VisBridge
+from ..modules.analysis.application import AnalysisService
+from ..modules.analysis.api import router as analysis_router
 from ..modules.drafting import DraftingService
 from ..modules.drafting.api import router as drafting_router
 from ..modules.templates import TemplateService
@@ -49,13 +52,19 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
     app.state.database = Database(settings.data_root)
     app.state.reports = ReportService(app.state.database, settings.max_document_bytes)
     app.state.blobs = BlobStore(settings.data_root, settings.max_snapshot_bytes)
-    app.state.vis_bridge = VisBridge(settings, app.state.blobs) if settings.artifact_provider == 'vis_bridge' else None
-    app.state.catalog = CatalogService(control, app.state.blobs, app.state.vis_bridge)
+    vis_provider = settings.effective_visualization_provider
+    needs_vis_bridge = settings.artifact_provider == 'vis_bridge' or vis_provider == 'vis_bridge'
+    app.state.vis_bridge = VisBridge(settings, app.state.blobs) if needs_vis_bridge else None
+    artifact_adapter = app.state.vis_bridge if settings.artifact_provider == 'vis_bridge' else ControlArtifacts(control, app.state.blobs)
+    vis_adapter = app.state.vis_bridge if vis_provider == 'vis_bridge' else ControlVisualizations(control, app.state.blobs)
+    app.state.catalog = CatalogService(control, app.state.blobs, artifact_adapter, vis_adapter)
     app.state.snapshots = SnapshotService(app.state.database, app.state.blobs, app.state.reports, app.state.catalog)
     app.state.reports.snapshots = app.state.snapshots
     app.state.exports = ExportService(app.state.database, app.state.blobs, app.state.reports, app.state.snapshots, settings)
     app.state.drafting = DraftingService(app.state.reports, app.state.snapshots)
     app.include_router(drafting_router)
+    app.state.analysis = AnalysisService(app.state.reports, app.state.snapshots, app.state.catalog, app.state.exports)
+    app.include_router(analysis_router)
     app.state.templates = TemplateService(app.state.database, app.state.reports)
     app.include_router(templates_router)
     app.include_router(exports_router)
@@ -75,9 +84,22 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
         if 'Content-Security-Policy' not in response.headers:
             response.headers['Content-Security-Policy'] = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Cache-Control'] = 'no-store'
+        # 入口、权限和所有用户数据禁止缓存。仅本次构建输出的带哈希文件允许浏览器复用。
+        asset = re.fullmatch(r'/report/assets/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2)', request.url.path)
+        response.headers['Cache-Control'] = ('private, max-age=31536000, immutable'
+                                             if asset and response.status_code in (200, 304) else 'no-store')
         response.headers['Referrer-Policy'] = 'same-origin'
         return response
+
+    @app.get('/report/api/studio-viewer.html', include_in_schema=False)
+    def studio_viewer(request: Request):
+        """独立发布时让在线和导出使用同一校验流程，常规部署仍由 Studio 托管。"""
+        viewer = app.state.exports.viewer
+        if not settings.studio_viewer_replaces_revision or viewer is None:
+            return RedirectResponse('/embed/viewer.html')
+        if request.query_params.get('online') == '1' and not viewer.uses_installed_replacement():
+            return RedirectResponse('/embed/viewer.html')
+        return HTMLResponse(viewer.load()[1])
 
     @app.get('/report/api/health')
     def health():

@@ -5,6 +5,7 @@ import hashlib
 import json
 from uuid import uuid4
 
+from ...adapters.studio import StudioViewer
 from ...contracts import Document
 from ...infrastructure.errors import ReportError
 from .freeze import encoded, freeze, zip_package
@@ -16,6 +17,10 @@ class ExportService:
     def __init__(self, database, blobs, reports, snapshots, settings):
         """发布资源和导出文件使用同一个不可变内容仓库。"""
         self.database, self.blobs, self.reports, self.snapshots, self.settings = database, blobs, reports, snapshots, settings
+        self.viewer = StudioViewer(
+            settings.studio_viewer_origin, replaces_revision=settings.studio_viewer_replaces_revision,
+            web_root=settings.web_root,
+        ) if settings.studio_viewer_origin else None
         self.tasks, self.slots = {}, asyncio.Semaphore(1)
         database.migrate('exports', 1, [
             'CREATE TABLE publications (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, project_id TEXT NOT NULL, task_id TEXT NOT NULL, number INTEGER NOT NULL, revision INTEGER NOT NULL, name TEXT NOT NULL, package_hash TEXT NOT NULL, html_hash TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(report_id,request_id), UNIQUE(report_id,number))',
@@ -45,22 +50,42 @@ class ExportService:
             raise ReportError('publication_not_found', '发布版本不存在', 404)
         return dict(row)
 
+    def _freeze(self, actor, report):
+        """草稿导出和发布走同一条阅读器选择路径，取包期间不持有写事务。"""
+        return freeze(actor, report, self.snapshots, self.settings.web_root, self.settings.max_snapshot_bytes, self.viewer)
+
+    async def inspect(self, actor, report):
+        """按固定修订用同一离线浏览器检查版面，不保存文件或发布。"""
+        from .render import render
+        async with self.slots:
+            package, markup, _ = await asyncio.to_thread(self._freeze, actor, report)
+            return await render('inspect', package, markup)
+
+    def _publish_result(self, connection, report_id, request_id, revision):
+        """在取包前和写事务内检查请求，合并取包期间到达的重复提交。"""
+        old = connection.execute('SELECT * FROM publications WHERE report_id=? AND request_id=?', (report_id, request_id)).fetchone()
+        if old:
+            if old['revision'] != revision:
+                raise ReportError('request_id_reused', '发布请求身份已用于其他修订', 409)
+            return {key: old[key] for key in ['id', 'number', 'revision', 'created_at']}
+
     def publish(self, actor, report_id, revision, request_id):
         """核对修订和全部资源成功后一次发布，不复制尚在进行的数据。"""
         actor.require_edit()
         report = self.reports.read(actor, report_id)
         with self.database.connect() as connection:
-            old = connection.execute('SELECT * FROM publications WHERE report_id=? AND request_id=?', (report_id, request_id)).fetchone()
-        if old:
-            if old['revision'] != revision:
-                raise ReportError('request_id_reused', '发布请求身份已用于其他修订', 409)
-            return {key: old[key] for key in ['id', 'number', 'revision', 'created_at']}
+            existing = self._publish_result(connection, report_id, request_id, revision)
+            if existing:
+                return existing
         if report['revision'] != revision:
             raise ReportError('revision_conflict', '草稿已变化，请刷新后重新发布', 409)
-        package, markup, _ = freeze(actor, report, self.snapshots, self.settings.web_root, self.settings.max_snapshot_bytes)
+        package, markup, _ = self._freeze(actor, report)
         package_file, html_file = self.blobs.put(encoded(package).encode()), self.blobs.put(markup)
         identity, now = 'pub_' + uuid4().hex, datetime.now(timezone.utc).isoformat()
         with self.database.connect(write=True) as connection:
+            existing = self._publish_result(connection, report_id, request_id, revision)
+            if existing:
+                return existing
             # 与草稿并发保存时再次核对，固定内容只能对应明确的修订。
             self.reports.check_revision(actor, report_id, revision)
             number = connection.execute('SELECT COALESCE(MAX(number),0)+1 FROM publications WHERE report_id=?', (report_id,)).fetchone()[0]
@@ -73,15 +98,21 @@ class ExportService:
         row = self.publication(actor, report_id, identity)
         return self.blobs.read(row['html_hash'])
 
-    async def create(self, actor, report_id, revision, format, request_id, publication=None):
-        """阅读成员也可导出，输入修订与请求身份一同固定。"""
-        report = self.reports.read(actor, report_id)
-        with self.database.connect() as connection:
-            old = connection.execute('SELECT * FROM exports WHERE report_id=? AND request_id=?', (report_id, request_id)).fetchone()
+    def _create_result(self, connection, actor, report_id, request_id, revision, format):
+        """在取包前和写事务内检查请求，合并取包期间到达的重复提交。"""
+        old = connection.execute('SELECT * FROM exports WHERE report_id=? AND request_id=?', (report_id, request_id)).fetchone()
         if old:
             if old['revision'] != revision or old['format'] != format:
                 raise ReportError('request_id_reused', '导出请求身份已用于其他输入', 409)
             return self.read(actor, report_id, old['id'])
+
+    async def create(self, actor, report_id, revision, format, request_id, publication=None):
+        """阅读成员也可导出，输入修订与请求身份一同固定。"""
+        report = self.reports.read(actor, report_id)
+        with self.database.connect() as connection:
+            existing = self._create_result(connection, actor, report_id, request_id, revision, format)
+            if existing:
+                return existing
         if publication:
             record = self.publication(actor, report_id, publication)
             if record['revision'] != revision:
@@ -91,10 +122,13 @@ class ExportService:
         else:
             if report['revision'] != revision:
                 raise ReportError('revision_conflict', '草稿已变化，请保存后重新导出', 409)
-            package, markup, _ = freeze(actor, report, self.snapshots, self.settings.web_root, self.settings.max_snapshot_bytes)
+            package, markup, _ = await asyncio.to_thread(self._freeze, actor, report)
         package_file, html_file = self.blobs.put(encoded(package).encode()), self.blobs.put(markup)
         identity = 'exp_' + uuid4().hex
         with self.database.connect(write=True) as connection:
+            existing = self._create_result(connection, actor, report_id, request_id, revision, format)
+            if existing:
+                return existing
             connection.execute('INSERT INTO exports VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (identity, report_id, actor.project_id, actor.task_id, revision, format, 'queued', package_file['sha256'], html_file['sha256'], None, None, datetime.now(timezone.utc).isoformat(), request_id))
             self.snapshots.pin_document(connection, actor, report_id, Document.model_validate(package['document']).snapshot_ids(), 'export:' + identity)
         self.tasks[identity] = asyncio.create_task(self._run(identity, package, markup, format))

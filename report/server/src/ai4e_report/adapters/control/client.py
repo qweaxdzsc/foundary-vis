@@ -46,13 +46,19 @@ class ControlClient:
     """把协议失败转换为不泄露内部地址的稳定业务错误。"""
 
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
-        """测试可注入受控HTTP传输，生产没有绕过鉴权的配置。"""
+        """测试可注入受控HTTP传输，生产禁用环境代理以直连固定Control地址。"""
         self.settings = settings
-        self.http = httpx.AsyncClient(base_url=settings.control_url + '/', transport=transport, timeout=httpx.Timeout(45, connect=10), follow_redirects=False)
+        self.http = httpx.AsyncClient(base_url=settings.control_url + '/', transport=transport, timeout=httpx.Timeout(45, connect=10), follow_redirects=False, trust_env=False)
+        self._list_checks: dict[tuple[str, str, Credentials], asyncio.Task[Actor]] = {}
         self.monitoring_slots = asyncio.Semaphore(settings.monitoring_concurrency)
 
     async def close(self):
         """释放所有上游连接，不把凭据持久保存在客户端。"""
+        checks = list(self._list_checks.values())
+        for pending in checks:
+            pending.cancel()
+        if checks:
+            await asyncio.gather(*checks, return_exceptions=True)
         await self.http.aclose()
 
     async def get(self, path: str, credentials: Credentials, params: dict | None = None) -> dict:
@@ -69,6 +75,13 @@ class ControlClient:
             raise ReportError('task_access_denied', '控制服务拒绝当前任务访问', 403)
         if response.status_code == 404:
             raise ReportError('control_resource_not_found', '控制服务未找到该资源', 404)
+        if response.status_code == 409:
+            try:
+                detail = response.json()
+            except ValueError:
+                detail = None
+            if isinstance(detail, dict) and detail.get('code') == 'foundry_compute_target_mismatch':
+                raise ReportError('foundry_compute_target_mismatch', '原计算环境不可访问，当前仅保留作业记录', 409)
         if response.status_code in {429, 503}:
             raise ReportError('control_busy', '控制服务繁忙，请稍后重试', response.status_code)
         if not response.is_success:
@@ -80,6 +93,23 @@ class ControlClient:
         if not isinstance(result, dict):
             raise ReportError('control_protocol_error', '控制服务返回了无效的数据', 502)
         return result
+
+    async def verify_list(self, project_id: str, task_id: str, credentials: Credentials) -> Actor:
+        """列表和筛选条件只合并同一凭据、同一任务尚未完成的校验，结果不缓存。"""
+        key = (project_id, task_id, credentials)
+        pending = self._list_checks.get(key)
+        if pending is None or pending.done():
+            pending = asyncio.create_task(self.verify(project_id, task_id, credentials))
+            self._list_checks[key] = pending
+
+            def discard(completed):
+                if self._list_checks.get(key) is completed:
+                    del self._list_checks[key]
+                if not completed.cancelled():
+                    completed.exception()  # 取消所有请求时也消费失败，仍原样传递给等待者。
+
+            pending.add_done_callback(discard)
+        return await asyncio.shield(pending)
 
     async def verify(self, project_id: str, task_id: str, credentials: Credentials) -> Actor:
         """每次访问核验账户、项目及任务归属，不使用浏览器角色。"""

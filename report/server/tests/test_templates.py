@@ -39,3 +39,14 @@ def test_blueprint_never_copies_snapshot_or_fixed_visualization_id():
     """固定可视化不能作为跨任务的逻辑选择器复用。"""
     value = blueprint(Document(elements=[Element(id='old', type='visualization', sources=[SourceRef(kind='visualization', visualization_id='private-vis', revision=3)], snapshots={'old': 'private-snapshot'})]))
     assert 'private' not in json.dumps(value)
+
+
+def test_chart_template_rebinds_without_old_snapshot_or_viewport():
+    """图表模板保留表现和数据映射，清除原任务的快照和框选范围。"""
+    style = {'binding': 'table', 'preset': 'area', 'columnX': 0, 'columnsY': [1, 2],
+             'option': {'series': [{'lineStyle': {'type': 'dashed'}}]}}
+    chart = Element(id='c', type='echarts', snapshots={'old': 'snapshot-a'},
+                    settings={**style, 'extent': [33, 78], 'operation_ids': {'old': 'op-a'}})
+    saved = blueprint(Document(elements=[chart]))['elements'][0]
+    assert saved['settings'] == style
+    assert 'snapshots' not in saved

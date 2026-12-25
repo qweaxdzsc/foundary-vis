@@ -312,6 +312,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/report/api/projects/{project}/tasks/{task}/reports/{report_id}/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mcp
+         * @description 单请求 JSON-RPC；不接受客户端传入的任务身份、权限或任意工具名。
+         */
+        post: operations["mcp_report_api_projects__project__tasks__task__reports__report_id__mcp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/report/api/projects/{project}/tasks/{task}/reports/{report_id}/operations/{identity}": {
         parameters: {
             query?: never;
@@ -940,6 +960,8 @@ export interface components {
             call_path?: string | null;
             /** Case */
             case?: string | null;
+            /** Export Id */
+            export_id?: string | null;
             /** Key */
             key?: string | null;
             /**
@@ -987,6 +1009,8 @@ export interface components {
              */
             label: string;
             source: components["schemas"]["SourceRef"];
+            /** Sources */
+            sources?: components["schemas"]["SourceRef"][];
             /** Type */
             type: string;
         };
@@ -1621,6 +1645,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mcp_report_api_projects__project__tasks__task__reports__report_id__mcp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+                project: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

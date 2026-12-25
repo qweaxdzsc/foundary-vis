@@ -72,7 +72,7 @@ def vis(request):
     return httpx.Response(200, json={'items': []})
 
 
-settings = Settings(data_root=DATA, control_url='https://control.test/api/v1', public_origin=ORIGIN, web_root=WEB)
+settings = Settings(studio_viewer_origin=None, data_root=DATA, control_url='https://control.test/api/v1', public_origin=ORIGIN, web_root=WEB)
 app = create_app(settings, control_transport=httpx.MockTransport(control))
 app.state.vis_bridge.http = httpx.AsyncClient(base_url='http://vis.test/', transport=httpx.MockTransport(vis))
 

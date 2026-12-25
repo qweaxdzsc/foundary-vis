@@ -12,8 +12,10 @@ def install(source, metadata, web_root, allow_dirty=False):
     """只接受完整HTML和清单，生产准备拒绝来源不明或未提交的构建。"""
     content = source.read_bytes()
     manifest = json.loads(metadata.read_text())
-    if manifest.get('protocol') != 1 or not re.fullmatch('[a-f0-9]{40}', manifest.get('revision', '')) or manifest.get('sha256') != hashlib.sha256(content).hexdigest():
+    if type(manifest.get('protocol')) is not int or manifest['protocol'] != 1 or not re.fullmatch('[a-f0-9]{40}', manifest.get('revision', '')) or manifest.get('sha256') != hashlib.sha256(content).hexdigest():
         raise ValueError('Studio展示包协议、提交或实际摘要不匹配')
+    if f'<meta name="studio-revision" content="{manifest["revision"]}">'.encode() not in content[:1024]:
+        raise ValueError('Studio展示包页头与清单提交不一致')
     if manifest.get('dirty') is not False and not allow_dirty:
         raise ValueError('展示包包含未提交代码，只能用--allow-dirty做明确隔离验证')
     web_root.mkdir(parents=True, exist_ok=True)

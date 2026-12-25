@@ -76,8 +76,16 @@ class Repository:
             items = []
             for row in rows:
                 item = dict(row)
-                del item['document']
-                item['jobs'] = [dict(job) for job in connection.execute('SELECT key,version_id,run_id,display_name FROM report_jobs WHERE report_id=? ORDER BY rowid', (item['id'],))]
+                document = json.loads(item.pop('document'))
+                job_meta = {job.get('key'): job for job in document.get('jobs', []) if isinstance(job, dict)}
+                jobs = []
+                for job in connection.execute('SELECT key,version_id,run_id,display_name FROM report_jobs WHERE report_id=? ORDER BY rowid', (item['id'],)):
+                    entry = dict(job)
+                    meta = job_meta.get(entry['key'], {})
+                    entry['color'] = meta.get('color') or '#2a78d6'
+                    entry['version_name'] = meta.get('version_name') or ''
+                    jobs.append(entry)
+                item['jobs'] = jobs
                 items.append(item)
         return {'items': items, 'total': count, 'page': page, 'page_size': 20}
 

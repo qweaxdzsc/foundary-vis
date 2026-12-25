@@ -886,6 +886,20 @@
             ],
             "title": "Case"
           },
+          "export_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.:@-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Id"
+          },
           "key": {
             "anyOf": [
               {
@@ -1051,6 +1065,14 @@
           },
           "source": {
             "$ref": "#/components/schemas/SourceRef"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "maxItems": 8,
+            "title": "Sources",
+            "type": "array"
           },
           "type": {
             "maxLength": 64,
@@ -2333,6 +2355,77 @@
         "summary": "Export File",
         "tags": [
           "报告交付"
+        ]
+      }
+    },
+    "/report/api/projects/{project}/tasks/{task}/reports/{report_id}/mcp": {
+      "post": {
+        "description": "单请求 JSON-RPC；不接受客户端传入的任务身份、权限或任意工具名。",
+        "operationId": "mcp_report_api_projects__project__tasks__task__reports__report_id__mcp_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mcp",
+        "tags": [
+          "报告工具"
         ]
       }
     },

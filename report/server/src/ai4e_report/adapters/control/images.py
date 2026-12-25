@@ -29,7 +29,12 @@ class MonitorImages:
             seen.add(path)
             if len(seen) > 10000:
                 raise ReportError('image_directory_limit', '监控图像目录过大，请缩小选择范围', 413)
-            value = await self.monitoring._get(root + '/artifacts', credentials, {'path': path})
+            try:
+                value = await self.monitoring._get(root + '/artifacts', credentials, {'path': path})
+            except ReportError as error:
+                if error.status == 404 and path == 'images':
+                    return root, []
+                raise
             for item in value.get('files', []):
                 file_path = item.get('path', '')
                 SourceRef(kind='monitor-image', path=file_path)
@@ -42,22 +47,18 @@ class MonitorImages:
         return root, rows
 
     def parse(self, path):
-        """解析MLflow图像文件名；压缩图与原图使用相同步和逻辑名称。"""
-        match = re.fullmatch(r'images/(.+)\+step\+(-?\d+)\+timestamp\+(\d+)(?:\+[^/]*)?\.(?:png|jpg|jpeg|webp)', path, re.I)
+        """解析MLflow图像文件名；同时兼容新版 + 与旧版 % 分隔符。"""
+        match = re.fullmatch(r'images/(.+?)[+%]step[+%](-?\d+)[+%]timestamp[+%](\d+)(?:[+%][^/]*)?\.(?:png|jpg|jpeg|webp)', path, re.I)
         if not match:
             return None
-        return {'key': unquote(match[1]).replace('~', '/'), 'step': int(match[2]), 'timestamp': int(match[3]), 'thumbnail': '+compressed.' in path, 'path': path}
+        lower = path.lower()
+        return {'key': unquote(match[1]).replace('~', '/'), 'step': int(match[2]), 'timestamp': int(match[3]), 'thumbnail': '+compressed.' in lower or '%compressed.' in lower, 'path': path}
 
     async def catalog(self, actor, job, credentials):
         """多个时间步合并为一项，保留可选步列表和逻辑步骤来源。"""
         listing = await self.monitoring.records(actor, job, credentials)
-        latest = {}
-        for record in listing['records']:
-            path = record.get('call_path') or record.get('name', '')
-            if path not in latest or (record.get('attempt', 1), record.get('start_time') or 0) > (latest[path].get('attempt', 1), latest[path].get('start_time') or 0):
-                latest[path] = record
         items = []
-        for path, record in latest.items():
+        for (path, case), record in self.monitoring.latest_records(listing['records']).items():
             _, files = await self.files(actor, job, record, credentials)
             grouped = {}
             for file in files:
@@ -65,9 +66,15 @@ class MonitorImages:
                 if image and not image['thumbnail']:
                     grouped.setdefault(image['key'], set()).add(image['step'])
             for key, steps in grouped.items():
-                source = SourceRef(kind='monitor-image', call_path=path, key=key)
-                items.append({'id': hashlib.sha256(source.model_dump_json().encode()).hexdigest()[:24], 'name': key, 'type': 'image', 'group': path + '/' + str(PurePosixPath(key).parent), 'source': source.model_dump(exclude_none=True), 'steps': sorted(steps), 'step': max(steps), 'read_state': 'ready'})
-        return {'items': items, 'state': listing['state'], 'truncated': listing['truncated']}
+                source = SourceRef(kind='monitor-image', call_path=path, case=case, key=key)
+                items.append({'id': hashlib.sha256(source.model_dump_json().encode()).hexdigest()[:24], 'name': f'{key} · {case}' if case else key, 'type': 'image', 'group': path + '/' + str(PurePosixPath(key).parent), 'source': source.model_dump(exclude_none=True), 'steps': sorted(steps), 'step': max(steps), 'read_state': 'ready'})
+        state = listing['state']
+        reason_map = {
+            'disabled': ('monitoring_disabled', '当前控制服务未启用 MLflow 监控'),
+            'unavailable': ('monitoring_unavailable', 'MLflow 监控服务暂不可用，请稍后重试'),
+        }
+        extra = {'reason_code': reason_map[state][0], 'reason': reason_map[state][1]} if state in reason_map else {}
+        return {'items': items, 'state': state, 'truncated': listing['truncated'], **extra}
 
     async def read(self, actor, job, source, credentials, *, thumbnail=False):
         """每次通过逻辑条件重新解析记录和步骤，不信任浏览器提交文件路径。"""
