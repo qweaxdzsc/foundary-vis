@@ -6,7 +6,7 @@ from ...infrastructure.errors import ReportError
 from .capture import capture
 
 
-async def render(format, package, markup):
+async def render(format, package, markup, inspection=None):
     """浏览器仅在当前请求存活。关闭后再执行 Office 的 CPU 密集写出。"""
     try:
         from playwright.async_api import async_playwright
@@ -21,10 +21,13 @@ async def render(format, package, markup):
         except Exception as error:
             raise ReportError('chromium_unavailable', '报告导出Chromium不可用，请检查报告容器', 503) from error
         try:
-            context = await browser.new_context(viewport={'width': 1200, 'height': 900},
+            context = await browser.new_context(viewport={'width': (inspection or {}).get('width', 1200), 'height': 900},
                                                 offline=True, device_scale_factor=2)
             await context.route('**/*', lambda route: route.abort())
             page = await context.new_page()
+            if format == 'inspect' and inspection:
+                from .inspection import inspect_page
+                return await inspect_page(page, package, markup, inspection)
             if format == 'inspect':
                 from .capture import ready
                 import base64

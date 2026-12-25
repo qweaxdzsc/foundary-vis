@@ -24,6 +24,17 @@ export class ReportApi {
     this.base = new URL(`api/projects/${encodeURIComponent(project)}/tasks/${encodeURIComponent(task)}/`, new URL('./', frameUrl))
   }
 
+  /** 刷新预览和确认均经同一组报告工具，错误按业务类型还原。 */
+  async refreshTool<T>(id: string, tool: 'query' | 'apply', args: object, signal?: AbortSignal): Promise<T> {
+    const reply = await this.request<{error?: {message:string};result?: {isError:boolean;content:{text:string}[]}}>(
+      'reports/'+encodeURIComponent(id)+'/mcp','POST',
+      {jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'report.'+tool,arguments:args}},signal)
+    if (!reply.result) throw Error(reply.error?.message || '无法获取刷新结果')
+    const result = JSON.parse(reply.result.content[0].text)
+    if (reply.result.isError) throw new ApiError(result.code,result.message,result.code==='revision_conflict'?409:400,result.details)
+    return result
+  }
+
   /** 每次读取当前CSRF Cookie；登录续期后不复用旧值。 */
   async request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
     const csrf = document.cookie.split(';').map(part => part.trim()).find(part => part.startsWith('foundry_control_csrf_token='))?.slice('foundry_control_csrf_token='.length)

@@ -1,0 +1,282 @@
+[
+  {
+    "type": "echarts",
+    "name": "数据图表",
+    "w": 6,
+    "h": 10,
+    "minW": 4,
+    "minH": 7,
+    "jobMin": 1,
+    "jobMax": 5
+  },
+  {
+    "type": "job-info",
+    "name": "作业信息",
+    "w": 12,
+    "h": 3,
+    "minW": 3,
+    "minH": 2,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "key-metrics",
+    "name": "关键指标",
+    "w": 12,
+    "h": 3,
+    "minW": 3,
+    "minH": 2,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "steps",
+    "name": "步骤与用时",
+    "w": 6,
+    "h": 9,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "environment",
+    "name": "运行环境",
+    "w": 6,
+    "h": 6,
+    "minW": 3,
+    "minH": 3,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "workflow-canvas",
+    "name": "工作流画布",
+    "w": 12,
+    "h": 14,
+    "minW": 3,
+    "minH": 6,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "parameters",
+    "name": "参数表",
+    "w": 6,
+    "h": 9,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "yaml",
+    "name": "YAML 原文",
+    "w": 6,
+    "h": 9,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "metric-curve",
+    "name": "指标曲线",
+    "w": 6,
+    "h": 9,
+    "minW": 3,
+    "minH": 5,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "image",
+    "name": "图片",
+    "w": 6,
+    "h": 8,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "table",
+    "name": "表格",
+    "w": 12,
+    "h": 9,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "visualization",
+    "name": "可视化结果",
+    "w": 6,
+    "h": 9,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "scene3d",
+    "name": "三维结果",
+    "w": 6,
+    "h": 10,
+    "minW": 3,
+    "minH": 5,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "video",
+    "name": "视频",
+    "w": 6,
+    "h": 9,
+    "minW": 3,
+    "minH": 4,
+    "jobMin": 1,
+    "jobMax": 1
+  },
+  {
+    "type": "workflow-diff",
+    "name": "变更图",
+    "w": 12,
+    "h": 8,
+    "minW": 4,
+    "minH": 4,
+    "jobMin": 2,
+    "jobMax": 2
+  },
+  {
+    "type": "change-list",
+    "name": "变更清单",
+    "w": 6,
+    "h": 7,
+    "minW": 4,
+    "minH": 4,
+    "jobMin": 2,
+    "jobMax": 2
+  },
+  {
+    "type": "yaml-diff",
+    "name": "YAML 差异",
+    "w": 12,
+    "h": 10,
+    "minW": 4,
+    "minH": 4,
+    "jobMin": 2,
+    "jobMax": 2
+  },
+  {
+    "type": "parameter-diff",
+    "name": "参数差异表",
+    "w": 12,
+    "h": 7,
+    "minW": 4,
+    "minH": 4,
+    "jobMin": 2,
+    "jobMax": 5
+  },
+  {
+    "type": "curve-overlay",
+    "name": "叠加曲线",
+    "w": 6,
+    "h": 10,
+    "minW": 4,
+    "minH": 4,
+    "jobMin": 2,
+    "jobMax": 5
+  },
+  {
+    "type": "metric-comparison",
+    "name": "指标对比表",
+    "w": 6,
+    "h": 10,
+    "minW": 4,
+    "minH": 4,
+    "jobMin": 2,
+    "jobMax": 5
+  },
+  {
+    "type": "heading",
+    "name": "标题",
+    "w": 12,
+    "h": 2,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "text",
+    "name": "正文",
+    "w": 6,
+    "h": 4,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "conclusion",
+    "name": "结论框",
+    "w": 12,
+    "h": 3,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "cover",
+    "name": "封面信息",
+    "w": 12,
+    "h": 4,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "toc",
+    "name": "目录",
+    "w": 12,
+    "h": 5,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "page-break",
+    "name": "分页符",
+    "w": 12,
+    "h": 2,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "upload-image",
+    "name": "上传图片",
+    "w": 6,
+    "h": 8,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  },
+  {
+    "type": "upload-video",
+    "name": "上传视频",
+    "w": 6,
+    "h": 8,
+    "minW": 2,
+    "minH": 2,
+    "jobMin": 0,
+    "jobMax": 0
+  }
+]

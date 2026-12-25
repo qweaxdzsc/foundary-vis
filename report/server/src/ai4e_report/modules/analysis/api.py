@@ -1,4 +1,4 @@
-"""无状态 MCP Streamable HTTP 的 JSON 响应模式，沿用 Report 同源会话、CSRF 和任务权限。"""
+"""无状态 MCP Streamable HTTP 的 JSON 响应模式，网页会话或受限委托均须核验任务权限。"""
 
 import json
 
@@ -58,7 +58,11 @@ async def mcp(request: Request, access: Permission, report_id: str, body: dict):
             return {**base, "error": {"code": -32602, "message": "Unknown tool"}}
         try:
             args = TOOLS[name].model_validate(params.get("arguments", {}))
-            answer = await request.app.state.analysis.execute(name, access, report_id, args)
+            if name == "report.query" and args.refresh:
+                answer = await request.app.state.analysis.execute(
+                    name, access, report_id, args, disconnected=request.is_disconnected)
+            else:
+                answer = await request.app.state.analysis.execute(name, access, report_id, args)
         except ValidationError as error:
             return {
                 **base,

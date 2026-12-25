@@ -57,7 +57,7 @@ class ReportService:
 
     def context(self, actor):
         """返回服务器核验的能力及完整任务筛选项。"""
-        return {**self.repository.facets(actor.project_id, actor.task_id), 'capabilities': {'edit': actor.can_edit and not actor.archived, 'export': True}}
+        return {**self.repository.facets(actor.project_id, actor.task_id), 'capabilities': {'edit': actor.can_edit and not actor.archived, 'export': actor.can_export}}
 
     def create(self, actor: Actor, name: str, document: Document, request_id: str) -> dict:
         """首次实际修改时幂等创建报告，客户端不在空白进入时调用。"""

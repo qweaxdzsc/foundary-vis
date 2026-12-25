@@ -57,6 +57,17 @@ class CatalogService:
         if cached is not None:
             return cached
         value = await self._catalog(actor, credentials, job, source)
+        if source=='overview' and credentials and credentials.grant and run.get('compilation_id'):
+            try:
+                await self.resources.compilation(actor,job,credentials,include_document=False)
+            except ReportError as error:
+                if error.code != 'compilation_access_denied':
+                    raise
+                for item in value['items']:
+                    if item['source']['kind']=='compilation':
+                        item.update(read_state='unavailable',reason=error.message)
+                    elif item['type']=='steps':
+                        item.update(read_state='partial',reason='仅展示现有的步骤记录')
         if value.get('state') != 'unavailable':
             ttl = self.running_ttl if source == 'visualizations' or run.get('status') not in {'succeeded', 'failed', 'canceled', 'completed'} else 3600
             self.cache.write(key, value, ttl)
@@ -77,7 +88,7 @@ class CatalogService:
                 return await self.artifacts.catalog(actor, credentials, job, source)
             raise ReportError('source_not_available', '此来源尚未提供可读取的接口', 503)
         except ReportError as error:
-            if error.status in {401, 403}:
+            if error.status in {401, 403} or (error.status == 503 and credentials and credentials.grant):
                 raise
             return {'state': 'unavailable', 'items': [], 'truncated': False, 'reason_code': error.code, 'reason': error.message}
 
@@ -123,7 +134,7 @@ class CatalogService:
                 try:
                     catalog = await self.monitoring.records(actor, job, credentials)
                 except ReportError as error:
-                    if error.status in {401, 403}:
+                    if error.status in {401, 403} or (error.status == 503 and credentials and credentials.grant):
                         raise
                     data['monitoring_state'] = 'unavailable'
                 else:
@@ -173,7 +184,7 @@ class CatalogService:
             try:
                 records = await self.monitoring.records(actor, job, credentials)
             except ReportError as error:
-                if error.status in {401, 403}:
+                if error.status in {401, 403} or (error.status == 503 and credentials and credentials.grant):
                     raise
                 records = {'state': 'unavailable', 'records': [], 'truncated': False, 'reason_code': error.code, 'reason': error.message}
             if records['truncated']:
@@ -191,7 +202,7 @@ class CatalogService:
                 try:
                     artifacts = await self.artifacts.catalog(actor, credentials, job, 'artifacts')
                 except ReportError as error:
-                    if error.status in {401, 403}:
+                    if error.status in {401, 403} or (error.status == 503 and credentials and credentials.grant):
                         raise
                     artifacts = {'state': 'unavailable', 'reason_code': error.code, 'items': []}
                 states['evaluation_artifacts'] = {key: artifacts[key] for key in ['state', 'reason', 'reason_code'] if key in artifacts}

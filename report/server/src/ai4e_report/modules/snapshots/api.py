@@ -67,5 +67,6 @@ async def upload(request: Request, access: Permission, report_id: str, kind: Lit
         if size > request.app.state.settings.max_snapshot_bytes:
             raise ReportError('upload_too_large', '上传媒体超过报告实例大小限制', 413)
         chunks.append(chunk)
+    await access.credentials.recheck()
     import asyncio
-    return await asyncio.to_thread(request.app.state.snapshots.upload, access.actor, report_id, b''.join(chunks), kind)
+    return await asyncio.to_thread(request.app.state.snapshots.upload, access.actor, report_id, b''.join(chunks), kind, credentials=access.credentials)

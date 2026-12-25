@@ -1,6 +1,9 @@
 """报告工具的公共用例。协议层只转入已认证用户，不根据模型输出增授权限。"""
 
+from collections import OrderedDict
+import time
 from itertools import combinations
+from .group_refresh import Refresh, owner
 from uuid import uuid4
 
 from ...contracts.document import Document, Element, Layout, SourceRef
@@ -16,6 +19,7 @@ from .data import (
     usable,
     validate_chart,
 )
+from .elements import ELEMENTS, Box, Clone, Insert, Patch, Resize, arrange, edit_fields
 from .recommendations import suggest
 
 
@@ -87,7 +91,12 @@ def edit(doc, cmd, sources):
     touched = []
     before = set(overlaps(doc.elements))
     for op in cmd.operations:
-        if isinstance(op, Add):
+        if isinstance(op, Insert):
+            el = Element(id="el_" + uuid4().hex, type=op.type)
+            edit_fields(el, op, sources, new=True)
+            arrange(el, op.layout, doc.elements, new=True)
+            doc.elements.append(el)
+        elif isinstance(op, Add):
             el = Element(
                 id="el_" + uuid4().hex,
                 type="echarts",
@@ -102,10 +111,22 @@ def edit(doc, cmd, sources):
                 raise ReportError("element_not_found", "报告中没有这个元素", 404)
             if el.settings.get("operation_ids") or el.settings.get("operation_id"):
                 raise ReportError("snapshot_operation_pending", "请等待元素固化完成", 409)
-            if isinstance(op, Remove):
+            if isinstance(op, Clone):
+                el = el.model_copy(deep=True, update={"id": "el_" + uuid4().hex})
+                arrange(el, op.layout, doc.elements)
+                doc.elements.append(el)
+            elif isinstance(op, Patch):
+                edit_fields(el, op.set, sources)
+            elif isinstance(op, Resize):
+                if op.w is None and op.h is None:
+                    raise ReportError("invalid_layout", "请至少指定宽度或高度", 422)
+                arrange(el, Box(place="at", x=el.layout.x, y=el.layout.y, w=op.w, h=op.h), [])
+            elif isinstance(op, Move):
+                arrange(el, op.layout, [e for e in doc.elements if e.id != el.id])
+            elif isinstance(op, Remove):
                 doc.elements.remove(el)
             else:
-                placement = op.layout if isinstance(op, Move) else op.set.layout
+                placement = op.set.layout
                 if placement:
                     el.layout = position(placement, [e for e in doc.elements if e.id != el.id])
                 if isinstance(op, Update):
@@ -124,32 +145,55 @@ class AnalysisService:
     def __init__(self, reports, snapshots, catalog, exports):
         """注入现有服务，不新建数据库。"""
         self.reports, self.snapshots, self.catalog, self.exports = reports, snapshots, catalog, exports
+        self.refresh = Refresh(snapshots,catalog)
+        self.previews = OrderedDict()
 
-    async def execute(self, name, access, rid, body):
+    async def execute(self, name, access, rid, body, *, disconnected=None):
         """一次调用只操作路由已核验的一份报告。"""
         actor = access.actor
         report = self.reports.read(actor, rid)
         rev = report["revision"]
         doc = Document.model_validate(report["document"])
         src = Sources(self.snapshots, actor, rid, doc)
+        if name == "report.query" and body.refresh:
+            if rev != body.refresh.expected_revision:
+                raise ReportError("revision_conflict","预览版本已变化，请重新加载",409,current_revision=rev)
+            return await self.refresh.preview(access,rid,doc,body.refresh,disconnected)
         if name == "report.apply":
             actor.require_edit()
             intent = body.model_dump(mode="json", exclude_unset=True)
+            if body.candidate or access.credentials.grant:
+                intent["_owner"] = owner(access,rid)
+            if access.credentials.grant:
+                intent["_operation"] = access.credentials.grant.operation_id
             replay = self.reports.replay_edit(actor, rid, body.request_id, intent)
             if replay:
                 return self.result(replay, body)
             if rev != body.expected_revision:
                 raise ReportError("revision_conflict", "请读取最新报告后再修改", 409, current_revision=rev)
+            if body.candidate:
+                self.refresh.restore(access,rid,doc,body)
+            if body.bind_jobs:
+                if body.dry_run:
+                    await self.catalog.validate_jobs(actor,access.credentials,body.bind_jobs)
+                for job in body.bind_jobs:
+                    current = next((j for j in doc.jobs if j.key==job.key),None)
+                    if current and current != job:
+                        raise ReportError("job_conflict","作业键已绑定其他来源",409)
+                    if not current:
+                        doc.jobs.append(job)
+                doc.current_job = doc.current_job or body.bind_jobs[0].key
             updated, ids = edit(doc, body, src)
             if body.dry_run:
                 return {"revision": rev, "valid": True, "dry_run": True, "operation_count": len(ids)}
             await self.catalog.validate_jobs(actor, access.credentials, updated.jobs)
+            await access.credentials.recheck()
             result = self.reports.save(actor, rid, rev, updated, body.request_id, intent=intent)
             return self.result(result, body)
         if name == "report.export":
             if body.export_id:
                 return self.exports.read(actor, rid, body.export_id)
-            return await self.exports.create(actor, rid, body.expected_revision, body.format, body.request_id)
+            return await self.exports.create(actor, rid, body.expected_revision, body.format, body.request_id, credentials=access.credentials,retry_of=body.retry_of)
         elements = [
             {
                 "id": e.id,
@@ -161,6 +205,18 @@ class AnalysisService:
             for e in doc.elements
         ]
         if name == "report.inspect":
+            if body.expected_revision is not None and rev != body.expected_revision:
+                raise ReportError("revision_conflict", "检查版本已变化，请重新加载报告", 409, current_revision=rev)
+            for identity,(end,*_) in list(self.previews.items()):
+                if end <= time.monotonic():
+                    del self.previews[identity]
+            if body.preview_id:
+                cached = self.previews.get(body.preview_id)
+                if not cached or cached[1:3] != (owner(access,rid),rev):
+                    raise ReportError("preview_unavailable","预览已过期或不可访问",404)
+                return {"revision":rev,"preview":cached[3]}
+            if body.element_id and not any(el.id == body.element_id for el in doc.elements):
+                raise ReportError("element_not_found", "指定元素不存在", 404)
             issues = [{"code": "overlap", "ids": pair} for pair in overlaps(doc.elements)]
             for el in doc.elements:
                 if el.type != "echarts":
@@ -175,11 +231,31 @@ class AnalysisService:
                 except (KeyError, TypeError, IndexError, ValueError, AttributeError):
                     issues.append({"code": "invalid_chart", "id": el.id})
             out = {"revision": rev, "issues": issues[:100], "element_count": len(elements)}
+            if len(issues) > 100:
+                out["issues_truncated"] = True
             if body.render:
-                out.update(await self.exports.inspect(actor, report))
+                options = body.model_dump(include={"segment", "element_id", "width"}, exclude_none=True)
+                if body.image_mode != "inline":
+                    options.setdefault("segment",1)
+                out.update(await self.exports.inspect(actor, report, **options))
+                out["issues"] += [{"code": b["status"], "id": b["id"]} for b in out["boxes"]
+                                  if b.get("status", "ready") != "ready"]
                 out["issues"] += [
                     {"code": "overflow", "id": box["id"]} for box in out["boxes"] if box["overflow"]
                 ]
+                await access.credentials.recheck()
+                if body.image_mode != "inline":
+                    image = out.pop("preview",None)
+                    if image and body.image_mode=="reference":
+                        while len(self.previews)>=12:
+                            self.previews.popitem(last=False)
+                        key = "preview_"+uuid4().hex
+                        self.previews[key] = (time.monotonic()+120,owner(access,rid),rev,image)
+                        out.update(preview_id=key,preview_ttl_seconds=120)
+            out["rendered"] = body.render
+            out["repairs"] = [{**i,"operation":
+                {"overflow":"element.resize","overlap":"element.move","missing_snapshot":"chart.update"}.get(i["code"],"check_source")}
+                for i in out["issues"][:50]]
             return out
         job = None
         if body.job:
@@ -235,9 +311,14 @@ class AnalysisService:
                 "element_count": len(elements),
                 "elements": elements[page],
                 "datasets": datasets,
-                "charts": CHARTS,
+                "charts": list(CHARTS) if body.compact else CHARTS,
+                "element_types": list(ELEMENTS) if body.compact else ELEMENTS,
                 "jobs": [{"key": j.key, "name": j.display_name, "version": j.version_id} for j in doc.jobs],
             }
+            if body.preset:
+                if body.preset not in CHARTS:
+                    raise ReportError("unknown_preset","未知图表",422)
+                out["charts"] = {body.preset:CHARTS[body.preset]}
             if job:
                 eligible = [i for i in cat["items"] if chart_item(i)]
                 out.update(
@@ -304,10 +385,10 @@ class AnalysisService:
     @staticmethod
     def result(report, body):
         """追加创建的 ID 按操作顺序返回，幂等重放与首次结果一致。"""
-        count = sum(isinstance(op, Add) for op in body.operations)
+        count = sum(isinstance(op, (Add, Insert, Clone)) for op in body.operations)
         elements = report["document"]["elements"]
         return {
             "revision": report["revision"],
             "added": [e["id"] for e in elements[-count:]] if count else [],
-            "changed": [op.id for op in body.operations if not isinstance(op, Add)],
+            "changed": [op.id for op in body.operations if not isinstance(op, (Add, Insert, Clone))],
         }

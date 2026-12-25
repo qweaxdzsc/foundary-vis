@@ -1,12 +1,16 @@
 """以当前用户身份读取Control，服务地址只来自启动配置。"""
 import asyncio
+import hashlib
 from dataclasses import dataclass, field
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 
 from ...infrastructure.config import Settings
 from ...infrastructure.errors import ReportError
+from ...infrastructure.http_auth import isolate_bearer
+from .delegation import Denied, Grant
 
 
 @dataclass(frozen=True)
@@ -15,8 +19,33 @@ class Credentials:
     cookie: str = field(repr=False)
     csrf: str = field(repr=False)
 
-    def headers(self) -> dict[str, str]:
-        """只向固定上游转发两个必要身份头。"""
+    grant: Grant | None = field(default=None, repr=False, compare=False)
+    nonce: str = field(default='', repr=False)
+
+    @classmethod
+    def delegated(cls, grant):
+        """独立请求不共享目录、来源或 VIS 上下文缓存。"""
+        return cls('', '', grant, uuid4().hex)
+
+    def cache_key(self):
+        """委托按请求隔离，原有网页凭据只保留摘要。"""
+        return self.nonce if self.grant else hashlib.sha256((self.cookie + '\0' + self.csrf).encode()).hexdigest()
+
+    async def recheck(self):
+        """队列消费、长操作和提交前复验原动作、主体与任务。"""
+        if self.grant:
+            try:
+                await self.grant.verify(*self.grant.subject[2:])
+            except Denied as exc:
+                raise ReportError('delegation_rejected', '委托已失效或权限不足', exc.status) from None
+
+    def headers(self, target='control', url='') -> dict[str, str]:
+        """网页沿用会话，委托必须有对应下游独立授权。"""
+        if self.grant:
+            try:
+                return self.grant.headers(target, url)
+            except Denied as exc:
+                raise ReportError('delegation_downstream', '下游读取授权不可用', exc.status) from None
         return {'cookie': self.cookie, 'x-csrf-token': self.csrf}
 
 
@@ -30,6 +59,7 @@ class Actor:
     archived: bool
     workspace_id: str | None = None
     platform_admin: bool = False
+    can_export: bool = True
 
     def require_edit(self):
         """写权限由服务端事实判定，归档时不可写。"""
@@ -48,7 +78,7 @@ class ControlClient:
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
         """测试可注入受控HTTP传输，生产禁用环境代理以直连固定Control地址。"""
         self.settings = settings
-        self.http = httpx.AsyncClient(base_url=settings.control_url + '/', transport=transport, timeout=httpx.Timeout(45, connect=10), follow_redirects=False, trust_env=False)
+        self.http = httpx.AsyncClient(base_url=settings.control_url + '/', transport=transport, timeout=httpx.Timeout(45, connect=10), follow_redirects=False, trust_env=False, event_hooks={'request': [isolate_bearer]})
         self._list_checks: dict[tuple[str, str, Credentials], asyncio.Task[Actor]] = {}
         self.monitoring_slots = asyncio.Semaphore(settings.monitoring_concurrency)
 
@@ -66,7 +96,7 @@ class ControlClient:
         if not path.startswith('/') or path.startswith('//') or '://' in path:
             raise ReportError('invalid_control_path', '控制服务资源路径无效')
         try:
-            response = await self.http.get(path.lstrip('/'), headers=credentials.headers(), params=params)
+            response = await self.http.get(path.lstrip('/'), headers=credentials.headers(url=self.http.base_url), params=params)
         except httpx.HTTPError as error:
             raise ReportError('control_unavailable', '控制服务暂时不可用，请稍后重试', 503) from error
         if response.status_code == 401:
@@ -133,7 +163,7 @@ class ControlClient:
         if not path.startswith('/') or path.startswith('//') or '://' in path:
             raise ReportError('invalid_control_path', '控制服务资源路径无效')
         try:
-            async with self.http.stream('GET', path.lstrip('/'), headers=credentials.headers(), params=params) as response:
+            async with self.http.stream('GET', path.lstrip('/'), headers=credentials.headers(url=self.http.base_url), params=params) as response:
                 if response.status_code == 401:
                     raise ReportError('login_required', '登录已过期，请重新登录后继续', 401)
                 if response.status_code == 403:

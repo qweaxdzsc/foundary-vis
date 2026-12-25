@@ -15,6 +15,7 @@ from PIL import Image, UnidentifiedImageError
 
 from ...contracts import SourceRef
 from ...infrastructure.errors import ReportError
+from ...infrastructure.http_auth import isolate_bearer
 from ...infrastructure.media import clean_image, probe_video
 
 
@@ -24,7 +25,7 @@ class VisBridge:
     def __init__(self, settings, blobs, transport=None):
         """授权缓存只存内存，和用户工作台使用不同context。"""
         self.settings, self.blobs = settings, blobs
-        self.http = httpx.AsyncClient(base_url=settings.vis_url.rstrip('/') + '/', transport=transport, timeout=60, follow_redirects=False, trust_env=False)
+        self.http = httpx.AsyncClient(base_url=settings.vis_url.rstrip('/') + '/', transport=transport, timeout=60, follow_redirects=False, trust_env=False, event_hooks={'request': [isolate_bearer]})
         self.contexts = {}
         self.locks = {}
 
@@ -35,7 +36,9 @@ class VisBridge:
 
     async def _request(self, method, path, credentials, *, params=None, body=None, binary=False):
         """访问固定VIS，不转发内部异常正文或任意地址。"""
-        headers = {**credentials.headers(), 'origin': self.settings.public_origin}
+        headers = credentials.headers('vis', self.http.base_url)
+        if not credentials.grant:
+            headers['origin'] = self.settings.public_origin
         try:
             if binary:
                 async with self.http.stream(method, path.lstrip('/'), headers=headers, params=params, json=body) as response:
@@ -65,12 +68,14 @@ class VisBridge:
             raise ReportError('login_required', '登录已过期，请重新登录后续取', 401)
         if status == 403:
             raise ReportError('vis_access_denied', '可视化服务拒绝此素材的访问', 403)
+        if status == 503:
+            raise ReportError('vis_unavailable', '可视化服务暂时不可用', 503)
         if not 200 <= status < 300:
             raise ReportError('vis_material_unreadable', '可视化素材尚不可读取，请稍后重试', 409 if status == 409 else 502)
 
     async def context(self, actor, credentials):
         """为用户和任务单独申请授权，登录更新后不复用旧能力。"""
-        digest = hashlib.sha256((credentials.cookie + '\0' + credentials.csrf).encode()).hexdigest()
+        digest = credentials.cache_key()
         key = (actor.user_id, actor.project_id, actor.task_id, digest)
         lock = self.locks.setdefault(key, asyncio.Lock())
         async with lock:
@@ -80,7 +85,15 @@ class VisBridge:
             value = await self._request('POST', '/api/access-contexts', credentials, body={'project_id': actor.project_id, 'task_id': actor.task_id})
             if not value.get('context_id') or not value.get('expires_at'):
                 raise ReportError('vis_protocol_error', '可视化服务未返回有效授权', 502)
-            self.contexts[key] = {'context_id': value['context_id'], 'expires_at': float(value['expires_at'])}
+            expiry = float(value['expires_at'])
+            if credentials.grant:
+                target = value.get('target')
+                if (value.get('username') != actor.user_id or not isinstance(target, dict)
+                        or target.get('project_id') != actor.project_id or target.get('task_id') != actor.task_id
+                        or target.get('writable') is not False):
+                    raise ReportError('vis_scope_mismatch', '可视化委托必须是同一用户、同一任务的只读授权', 403)
+                expiry = min(expiry, credentials.grant.expires)
+            self.contexts[key] = {'context_id': value['context_id'], 'expires_at': expiry}
             # 有界清理，不把登录产生的新摘要无限积累。
             for old in list(self.contexts):
                 if old != key and self.contexts[old]['expires_at'] <= time.time():

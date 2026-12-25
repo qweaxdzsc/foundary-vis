@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Alert, App as AntApp, Breadcrumb, Button, Dropdown, Input, Modal, Space, Spin } from 'antd'
 import {
   ArrowLeft, ChevronDown, Download, Eye, FileText, LayoutTemplate,
-  Pencil, Redo2, RefreshCw, Sparkles, Undo2,
+  ScanSearch, Pencil, Redo2, RefreshCw, Sparkles, Undo2,
 } from 'lucide-react'
 import type { Layout as GridItems } from 'react-grid-layout'
 import { ReportApi, type Catalog, type CatalogItem, type Operation } from '../api/client'
@@ -23,30 +23,13 @@ import { Library } from './palette/Library'
 import { Canvas, type DragPayload } from './canvas/Canvas'
 import { Inspector } from './inspector/Inspector'
 import { appendPosition, compactElements, insertAtLayout, insertElement } from './canvas/layout'
-import { assetGroup, hasThumbnail, resolveAsset } from './state/refresh'
+import { assetGroup, hasThumbnail, resolveAsset, isAsset } from './state/refresh'
+import { GroupRefresh } from './GroupRefresh'
+import { InspectionPanel } from './InspectionPanel'
+import { snapshotKind } from './state/groupRefresh'
 import { useEditor } from './state/editor'
 import { beginMetricChange, beginOperation, finishOperation, importTiles, insertMaterial, pendingOperations, sourceIdentity } from './state/science'
 import { formatJobTag, normalizeJobStatus, shortVersion } from '../theme/theme'
-
-/** 对比仅组合既有单作业快照，不产生第二种上游取数方式。 */
-function snapshotKind(type: string, element?: Element): string {
-  if (type === 'echarts') {
-    const binding = element?.settings?.binding
-    if (binding === 'table') return 'table'
-    if (binding === 'key-metrics' || binding === 'metric-comparison') return 'key-metrics'
-    return 'metric-curve'
-  }
-  return (
-    ({
-      'curve-overlay': 'metric-curve',
-      'parameter-diff': 'parameters',
-      'workflow-diff': 'workflow-canvas',
-      'change-list': 'workflow-canvas',
-      'yaml-diff': 'yaml',
-      'metric-comparison': 'key-metrics',
-    } as Record<string, string>)[type] ?? type
-  )
-}
 
 /** 常见内置元素选择明确来源；不能把空白来源解释成任意文件访问。 */
 function defaultSource(type: string): SourceRef {
@@ -213,6 +196,11 @@ export function Builder({
   const current = doc.jobs.find(job => job.key === doc.current_job)
   const chosen = doc.elements.find(element => element.id === selected)
   const editable = editor.canEdit && !preview
+  const [review, setReview] = useState<{kind: 'inspect'|'refresh'; revision: number; doc: typeof doc} | null>(null)
+  const ready = !!editor.id && !editor.dirty && editor.status === 'saved' &&
+    !doc.elements.some(el => Object.keys(pendingOperations(el)).length || el.settings?.metricChange)
+  const stale = review && (!ready || editor.revision !== review.revision || review.doc !== doc)
+
 
   const source = useMemo<ReaderSource>(
     () =>
@@ -1070,6 +1058,7 @@ export function Builder({
       ...(editable
         ? [
             { type: 'divider' as const },
+            { key: 'group', label: '成组刷新…', disabled: !ready || !doc.elements.some(isAsset), icon: <RefreshCw size={14} /> },
             { key: 'refresh', label: '刷新全部数据', icon: <RefreshCw size={14} /> },
             { key: 'templates', label: '团队模板…', icon: <LayoutTemplate size={14} /> },
             {
@@ -1085,6 +1074,7 @@ export function Builder({
       if (key === 'html') setExportModal({ open: true, format: 'html' })
       else if (key === 'pdf') setExportModal({ open: true, format: 'pdf' })
       else if (key === 'more') setExportModal({ open: true, format: 'zip' })
+      else if (key === 'group') setReview({kind:'refresh',revision:editor.revision,doc})
       else if (key === 'refresh') void refreshAll().catch(fail)
       else if (key === 'templates') setTemplates(true)
       else if (key === 'draft') setDrafting(true)
@@ -1199,8 +1189,10 @@ export function Builder({
             </>
           )}
           {editable && editor.id && !preview && <ReportTools api={api} id={editor.id} revision={editor.revision}
-            ready={!editor.dirty && editor.status==='saved' && !doc.elements.some(e=>Object.keys(pendingOperations(e)).length)}
+            ready={ready}
             selected={chosen} onApply={async(rev,id)=>{await editor.acceptTools(rev);if(id)revealElement(id)}}/>}
+          {editor.id && <Button aria-label="报告检查" title={ready?'全篇检查与局部预览':'请先保存报告并等待固化完成'}
+            icon={<ScanSearch size={16}/>} disabled={!ready} onClick={()=>setReview({kind:'inspect',revision:editor.revision,doc})}/>}
           <Button
             icon={preview ? <Pencil size={15} /> : <Eye size={15} />}
             onClick={() => {
@@ -1218,6 +1210,21 @@ export function Builder({
         </div>
       </header>
 
+      {stale && <Modal open title="检查结果已过期" onCancel={()=>setReview(null)} footer={<Button onClick={()=>setReview(null)}>关闭</Button>}>草稿已修改，请保存后重新检查。</Modal>}
+      {review && !stale && editor.id && (review.kind==='inspect'
+        ? <InspectionPanel api={api} id={editor.id} revision={review.revision} elements={doc.elements}
+            onClose={()=>setReview(null)} onLocate={id=>{setReview(null); setPreview(false); revealElement(id)}}/>
+        : <GroupRefresh api={api} id={editor.id} revision={review.revision} doc={doc} selected={selected}
+            onClose={()=>setReview(null)} save={async candidate=>{
+              const active=live.current
+              if (!active.id || active.dirty || active.document!==review.doc || active.revision!==review.revision)
+                throw Error('草稿已修改，请保存后重新检查')
+              const result=await api.refreshTool<{revision:number}>(active.id,'apply',{
+                expected_revision:review.revision,candidate:candidate.candidate,request_id:candidate.request
+              })
+              await active.acceptTools(result.revision)
+              void message.success('整组已更新并保存，可撤销')
+            }}/> )}
       {editor.error && (
         <div style={{ padding: '8px 16px', background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}>
           <Alert

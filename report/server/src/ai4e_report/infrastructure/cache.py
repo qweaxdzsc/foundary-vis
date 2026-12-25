@@ -1,7 +1,6 @@
 """按已核验用户作用域缓存目录和预览，内容与凭据均不持久化。"""
 from collections import OrderedDict
 import copy
-import hashlib
 import json
 import time
 
@@ -16,7 +15,7 @@ class CatalogCache:
 
     def key(self, actor, credentials, job, source):
         """只在索引保存凭据摘要，不保存Cookie或CSRF原文。"""
-        digest = hashlib.sha256((credentials.cookie + '\0' + credentials.csrf).encode()).hexdigest()
+        digest = credentials.cache_key()
         return (actor.user_id, actor.project_id, actor.task_id, digest, job.version_id, job.run_id, source)
 
     def read(self, key):

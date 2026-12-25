@@ -259,3 +259,30 @@ def test_default_online_viewer_uses_studio(client):
     """常规部署保留在线入口。"""
     response = client.get('/report/api/studio-viewer.html', follow_redirects=False)
     assert response.status_code == 307 and response.headers['location'] == '/embed/viewer.html'
+
+
+def test_retry_uses_original_frozen_content(settings,monkeypatch):
+    async def scenario():
+        service,reports=services(settings)
+        actor=Actor('u','p','t',True,False)
+        rid=reports.create(actor,'冻结版本',Document(),'create')['id']
+        async def fail(*args):
+            raise ReportError('renderer_unavailable','暂不可用',503)
+        monkeypatch.setattr('ai4e_report.modules.exports.render.render',fail)
+        old=await service.create(actor,rid,1,'pdf','first')
+        await asyncio.gather(*service.tasks.values())
+        assert service.read(actor,rid,old['id'])['status']=='failed'
+        reports.rename(actor,rid,1,'新稿','rename')
+        async def succeed(fmt,package,markup):
+            assert package['name']=='冻结版本'
+            return b'%PDF-test'
+        monkeypatch.setattr('ai4e_report.modules.exports.render.render',succeed)
+        attempt=await service.create(actor,rid,1,'pdf','again',retry_of=old['id'])
+        await asyncio.gather(*service.tasks.values())
+        assert service.download(actor,rid,attempt['id'])==('pdf',b'%PDF-test')
+        assert (await service.create(actor,rid,1,'pdf','again',retry_of=old['id']))['id']==attempt['id']
+        with pytest.raises(ReportError,match='export_already_retried'):
+            await service.create(actor,rid,1,'pdf','other',retry_of=old['id'])
+        with pytest.raises(ReportError,match='invalid_retry'):
+            await service.create(actor,rid,1,'pdf','new',retry_of=attempt['id'])
+    asyncio.run(scenario())

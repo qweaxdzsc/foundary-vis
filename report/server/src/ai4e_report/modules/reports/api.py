@@ -87,6 +87,7 @@ async def create_report(request: Request, access: Permission, body: CreateReport
     """创建第一份非空意图的报告，后端仍验证完整文档。"""
     access.actor.require_edit()
     await request.app.state.catalog.validate_jobs(access.actor, access.credentials, body.document.jobs)
+    await access.credentials.recheck()
     return request.app.state.reports.create(access.actor, body.name, body.document, body.request_id)
 
 
@@ -94,7 +95,7 @@ async def create_report(request: Request, access: Permission, body: CreateReport
 def read_report(request: Request, access: Permission, identity: str):
     """只读当前任务中的报告，不向其他任务泄露存在性。"""
     result = request.app.state.reports.read(access.actor, identity)
-    result['capabilities'] = {'edit': access.actor.can_edit and not access.actor.archived, 'export': True}
+    result['capabilities'] = {'edit': access.actor.can_edit and not access.actor.archived, 'export': access.actor.can_export}
     return result
 
 
@@ -103,6 +104,7 @@ async def save_draft(request: Request, access: Permission, identity: str, body: 
     """原子保存草稿并交还新修订。"""
     access.actor.require_edit()
     await request.app.state.catalog.validate_jobs(access.actor, access.credentials, body.document.jobs)
+    await access.credentials.recheck()
     return request.app.state.reports.save(access.actor, identity, body.expected_revision, body.document, body.request_id, name=body.name)
 
 

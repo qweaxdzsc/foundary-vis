@@ -97,7 +97,9 @@ class ControlResources:
                     if isinstance(node, dict) and node.get('id') and node.get('name'):
                         node_names[str(node['id'])] = str(node['name'])
             except ReportError as error:
-                if error.status in {401, 403}:
+                if error.code=='compilation_access_denied':
+                    run['steps_warning']='无编译读取权限，仅展示已有运行记录'
+                elif error.status in {401, 403}:
                     raise
         enriched = []
         for item in raw_steps:
@@ -132,6 +134,10 @@ class ControlResources:
             try:
                 result = unwrap(await self.client.get(path, credentials))
             except ReportError as error:
+                if credentials and credentials.grant and error.code == 'task_access_denied':
+                    await credentials.recheck()
+                    await self.run(actor,job,credentials)
+                    raise ReportError('compilation_access_denied','未授权读取本次作业的编译内容',403) from error
                 if error.status != 404 or not include_document:
                     raise
             else:

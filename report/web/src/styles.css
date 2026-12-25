@@ -1549,3 +1549,23 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-so
   .report-type-parameters .report-studio-view { height: 300px; flex: none; overflow: hidden; }
   .report-type-parameters .report-studio-view iframe { height: 100% !important; }
 }
+
+/* 全文检查与成组刷新的滚动范围局限在弹窗内，避免长报告撑开宿主。 */
+.review-controls { margin: 14px 0; }
+.review-body { display:grid; grid-template-columns:minmax(0,1fr) 274px; height:min(60vh,680px); gap:16px; margin:12px 0; }
+.review-preview { background:#f1f4f8; overflow:auto; border:1px solid #e2e7ed; border-radius:8px; }
+.review-preview .ant-spin { display:block; width:fit-content; margin:100px auto; }
+.review-preview img { display:block; max-width:none; }
+.review-items,.refresh-options,.refresh-diff { overflow:auto; overflow-wrap:anywhere; }
+.review-items>div { margin-top:6px; padding:10px; font-size:12px; border-radius:6px; border:1px solid #e6eaf1; color:#64748b; }
+.review-items .review-selected { background:#f0f6ff; border-color:#84b7ff; }
+.review-name { display:block; max-width:100%; overflow-wrap:anywhere; text-align:left; color:#155bc1; background:none; border:none; font:inherit; font-size:14px; font-weight:600; padding:0; cursor:pointer; }
+.review-name:hover { text-decoration:underline; }
+.review-warning { color:#aa4707; margin:4px 0; }
+.refresh-options,.refresh-diff { max-height:50vh; margin:12px 0; }
+.refresh-options .ant-checkbox-wrapper { display:flex; padding:10px; border-bottom:1px solid #edf1f7; }
+.refresh-options small { color:#64748b; }
+.refresh-diff table { border-collapse:collapse; width:100%; table-layout:fixed; }
+.refresh-diff th,.refresh-diff td { padding:10px; text-align:left; border-bottom:1px solid #e2e7ed; vertical-align:top; }
+.refresh-diff th { position:sticky; top:0; background:#f3f6fa; }
+@media(max-width:740px) { .review-body { grid-template-columns:100%; grid-template-rows: 54% 42%; } }

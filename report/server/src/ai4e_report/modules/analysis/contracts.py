@@ -6,7 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from ...contracts.document import Contract, Identifier
+from ...contracts.document import Contract, Identifier, Job
+from .elements import Box, Clone, Insert, Patch, Resize
 
 CHARTS = json.loads(Path(__file__).with_name("charts.json").read_text())
 Metric = Annotated[str, Field(min_length=1, max_length=1024)]
@@ -17,6 +18,8 @@ class Discover(Contract):
 
     job: Identifier | None = None
     catalog: Literal["metrics", "artifacts", "visualizations"] = "metrics"
+    compact: bool = False
+    preset: Identifier | None = None
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=40, ge=1, le=100)
 
@@ -25,6 +28,12 @@ Reference = Annotated[str, Field(min_length=1, max_length=160)]
 Compare = Annotated[
     list[Reference], Field(max_length=4, description="追加同报告其他作业的同指标快照，至多 5 个作业。")
 ]
+
+
+class RefreshRequest(Contract):
+    expected_revision: int = Field(ge=1)
+    request_id: Identifier
+    elements: list[Identifier] = Field(min_length=1,max_length=50)
 
 
 class Query(Contract):
@@ -36,6 +45,7 @@ class Query(Contract):
     items: list[Identifier] = Field(default_factory=list, max_length=8)
     request_id: Identifier | None = None
     operation_id: Identifier | None = None
+    refresh: RefreshRequest | None = None
     metrics: list[Metric] | None = Field(default=None, min_length=1, max_length=8)
     step_range: tuple[int, int] | None = None
     scope: Literal["view", "snapshot"] = Field(
@@ -50,6 +60,10 @@ class Query(Contract):
     @model_validator(mode="after")
     def target(self):
         """三种调用用途互斥，防止误把统计查询变成取数。"""
+        if self.refresh:
+            if self.model_fields_set != {'refresh'}:
+                raise ValueError("刷新预览不能与查询或取数混用")
+            return self
         if sum(map(bool, [self.data_ref, self.job, self.operation_id])) != 1:
             raise ValueError("请选择一个查询对象")
         if self.job and (self.suggest or self.compare_refs):
@@ -132,7 +146,7 @@ class Move(Contract):
 
     op: Literal["element.move"]
     id: Identifier
-    layout: Placement
+    layout: Box
 
 
 class Remove(Contract):
@@ -147,22 +161,46 @@ class Apply(Contract):
 
     request_id: Identifier
     expected_revision: int = Field(ge=1)
-    operations: list[Annotated[Add | Update | Move | Remove, Field(discriminator="op")]] = Field(
-        min_length=1, max_length=50
+    operations: list[Annotated[Add | Update | Move | Remove | Insert | Patch | Clone | Resize, Field(discriminator="op")]] = Field(
+        default_factory=list, max_length=50
     )
+    candidate: Identifier | None = None
+    bind_jobs: list[Job] = Field(default_factory=list,max_length=5)
     dry_run: bool = False
+
+    @model_validator(mode="after")
+    def mode(self):
+        if bool(self.candidate) == bool(self.operations or self.bind_jobs):
+            raise ValueError("请选择确认刷新或批量编辑其中一种方式")
+        return self
 
 
 class Inspect(Contract):
-    """默认检查结构，render=true 时由隔离浏览器读取真实图表及首屏。"""
+    """默认检查结构。render=true 保留首屏，传 segment 从 1 分段查看全文，element_id 可裁剪指定元素。"""
 
     render: bool = False
+    image_mode: Literal["inline","reference","none"] = "inline"
+    preview_id: Identifier | None = None
+    segment: int | None = Field(default=None, ge=1)
+    element_id: Identifier | None = None
+    width: int | None = Field(default=None, ge=480, le=1600)
+    expected_revision: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def capture(self):
+        """渲染参数不允许被结构检查静默忽略。"""
+        if self.preview_id and (self.expected_revision is None or self.model_fields_set - {'preview_id','expected_revision'}):
+            raise ValueError("按引用取图必须只提供对应修订和预览编号")
+        if not self.render and any(v is not None for v in (self.segment, self.element_id, self.width)):
+            raise ValueError("指定预览区域时需启用 render")
+        return self
 
 
 class Export(Contract):
     """按修订导出，或传 export_id 查进度。"""
 
     export_id: Identifier | None = None
+    retry_of: Identifier | None = None
     expected_revision: int | None = Field(default=None, ge=1)
     request_id: Identifier | None = None
     format: Literal["html", "zip", "pdf", "docx", "pptx"] | None = None
@@ -171,6 +209,6 @@ class Export(Contract):
     def command(self):
         """新建和查进度不能混用。"""
         values = [self.expected_revision, self.request_id, self.format]
-        if (self.export_id and any(values)) or (not self.export_id and not all(values)):
+        if (self.export_id and (any(values) or self.retry_of)) or (not self.export_id and not all(values)):
             raise ValueError("须提供 export_id 或完整的导出参数")
         return self

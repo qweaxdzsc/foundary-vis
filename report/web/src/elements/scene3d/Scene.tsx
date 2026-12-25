@@ -8,6 +8,7 @@ import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper'
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction'
 import '@kitware/vtk.js/Rendering/Profiles/Geometry'
 import { fitOrbit } from './orbit'
+import { checkSurfaceHeader } from './vtp'
 import type { Snapshot } from '../../api/client'
 import type { ReaderSource } from '../../reader/ElementView'
 
@@ -67,9 +68,11 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
         if (!((snapshot.data.files ?? []) as { name: string }[]).some(file => file.name === item.file)) throw new Error('几何文件不在快照成功清单中')
         const bytes = await meshBytes(source.file(snapshot.id, item.file), controller.signal)
         if (controller.signal.aborted) return
+        checkSurfaceHeader(bytes)
         const reader = vtkXMLPolyDataReader.newInstance(); objects.push(reader)
         reader.parseAsArrayBuffer(bytes)
         const poly = reader.getOutputData(0)
+        if (!poly?.getNumberOfPoints()) throw new Error("三维快照缺少可显示的几何点，请替换该素材")
         points += poly.getNumberOfPoints()
         if (points > 5_000_000) throw new Error('此场景超过浏览器五百万表面点预算，请在VIS减少显示几何后重新输出')
         const mapper = vtkMapper.newInstance(); objects.push(mapper)
@@ -195,7 +198,7 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
   useEffect(() => { if (ready) applyField.current(String(settings.field ?? '')) }, [ready, settings.field])
   return <div className="report-scene" data-scene-ready={ready ? 'true' : undefined}>
     {error && <Alert type="error" title={error}/>}
-    <div className="report-scene-viewport"><div ref={root}/>
+    <div className="report-scene-viewport" style={error ? { display: "none" } : undefined}><div ref={root}/>
       {ready && selected && <div className="report-scene-legend">
         <strong>{selected.label}</strong>
         <i style={{ background: 'linear-gradient(to right,' + selected.palette.map(rgb => 'rgb(' + rgb.map(v => Math.round(v * 255)).join(',') + ')').join(',') + ')' }} />

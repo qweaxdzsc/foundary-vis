@@ -264,3 +264,79 @@ def test_plan_matches_experiment_step_bounds_and_dense_layout():
     assert view["axis"] == "linear" and len(view["apply"]["operations"]) == 1
     mixed = suggest(Document(), 4, "element:a", {}, [("a", "s", rows), ("b", "m", rows)], [])
     assert "apply" not in mixed
+
+
+def test_group_preview_replay_and_conflict(client,writer,fixed):
+    url, add = fixed
+    def apply(rev,key,**params):
+        return rpc(client,writer,url,'apply',expected_revision=rev,request_id=key,**params)
+    ids = apply(1,'create-charts',operations=[add,add])['added']
+    initial = client.get(url,headers=writer).json()
+    candidate = rpc(client,writer,url,'query',refresh=dict(expected_revision=2,request_id='group',elements=ids))
+    assert len(candidate['changes'])==2
+    assert client.get(url,headers=writer).json()==initial
+    assert apply(2,'check',candidate=candidate['candidate'],dry_run=True)['valid']
+    assert apply(2,'wrong',candidate='nonexistent')['code']=='candidate_expired'
+    result = apply(2,'commit',candidate=candidate['candidate'])
+    assert result['revision']==3 and result==apply(2,'commit',candidate=candidate['candidate'])
+    assert apply(2,'stale',candidate=candidate['candidate'])['code']=='revision_conflict'
+    doc = client.get(url,headers=writer).json()['document']
+    assert doc['elements'][0]['snapshots']==doc['elements'][1]['snapshots']
+    assert doc['elements'][0]['snapshots']!=initial['document']['elements'][0]['snapshots']
+
+
+def test_compact_and_bind(client,writer):
+    url=create(client,writer)
+    assert len(rpc(client,writer,url,'discover',compact=True)['charts'])==20
+    chart=rpc(client,writer,url,'discover',compact=True,preset='line')['charts']
+    assert list(chart)==['line'] and chart['line']['label']=='折线图'
+    args=dict(bind_jobs=[dict(key='b',version_id='v1',run_id='run_1',revision=1)],request_id='bind',expected_revision=1)
+    assert rpc(client,writer,url,'apply',**args)['revision']==2
+    assert len(client.get(url,headers=writer).json()['document']['jobs'])==2
+
+
+def test_reference_preview_scoped_to_revision(client,writer,monkeypatch):
+    url=create(client,writer)
+    async def inspect(*args,**kw):
+        return dict(preview='aW1hZ2U=',boxes=[])
+    monkeypatch.setattr(client.app.state.exports,'inspect',inspect)
+    info=rpc(client,writer,url,'inspect',render=True,image_mode='reference')
+    assert 'preview' not in info and info['preview_ttl_seconds']==120
+    other=create(client,writer,key='other')
+    result=rpc(client,writer,other,'inspect',preview_id=info['preview_id'],expected_revision=1)
+    assert result['code']=='preview_unavailable'
+
+
+def test_ambiguous_vis_source_refused():
+    from ai4e_report.contracts import SourceRef
+    from ai4e_report.modules.analysis.group_refresh import resolve
+    from ai4e_report.infrastructure.errors import ReportError
+    ref=SourceRef(kind='geometry',key='cut',revision=1,visualization_id='workspace')
+    row=dict(type='scene3d',source=dict(ref.model_dump(),revision=2),read_state='ready')
+    assert resolve(dict(items=[row]),ref,'scene3d').revision==2
+    with pytest.raises(ReportError,match='source_ambiguous'):
+        resolve(dict(items=[row,row]),ref,'scene3d')
+
+
+def test_delegated_compilation_refusal_only_disables_related_assets(client,monkeypatch):
+    from ai4e_report.infrastructure.errors import ReportError
+    from ai4e_report.adapters.control import Actor
+    from ai4e_report.contracts import Job
+    from types import SimpleNamespace
+    import asyncio
+    catalog=client.app.state.catalog
+    async def get(path,*args,**kwargs):
+        if '/compilations/' in path:
+            raise ReportError('task_access_denied','拒绝',403)
+        assert path.endswith('/runs/run_1')
+        return dict(id='run_1',version_id='v1',project_id='p1',task_id='t1',compilation_id='c1',revision=1)
+    async def recheck():
+        return None
+    monkeypatch.setattr(catalog.resources.client,'get',get)
+    actor=Actor('alice','p1','t1',True,False)
+    job=Job(key='a',version_id='v1',revision=1,run_id='run_1')
+    credentials=SimpleNamespace(grant=True,recheck=recheck,cache_key=lambda:'delegated')
+    result=asyncio.run(catalog.catalog(actor,credentials,job,'overview'))
+    states={i['type']:i['read_state'] for i in result['items']}
+    assert states['yaml']==states['parameters']==states['workflow-canvas']=='unavailable'
+    assert states['steps']=='partial' and states['key-metrics']=='ready'
