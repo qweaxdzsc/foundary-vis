@@ -37,7 +37,7 @@ class Credentials:
             try:
                 await self.grant.verify(*self.grant.subject[2:])
             except Denied as exc:
-                raise ReportError('delegation_rejected', '委托已失效或权限不足', exc.status) from None
+                raise ReportError(exc.code, '委托已失效或权限不足', exc.status) from None
 
     def headers(self, target='control', url='') -> dict[str, str]:
         """网页沿用会话，委托必须有对应下游独立授权。"""

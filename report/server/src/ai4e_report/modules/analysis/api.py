@@ -81,6 +81,17 @@ async def mcp(request: Request, access: Permission, report_id: str, body: dict):
                     "content": [{"type": "text", "text": json.dumps(public, ensure_ascii=False)}],
                 },
             }
+        # 兼容 Control 工具解析器，同时保留 REST 和网页原有返回结构。
+        answer = dict(answer)
+        if name == "report.query":
+            if args.refresh:
+                answer["status"] = "succeeded"
+            elif "id" in answer:
+                answer["operation_id"] = answer["id"]
+        if name == "report.export":
+            answer["export_id"] = answer["id"]
+        if name == "report.inspect" and "capture" in answer:
+            answer["segments"] = answer["capture"]["segments"]
         image = answer.pop("preview", None)
         if name == "report.export" and answer.get("status") == "succeeded":
             answer["download"] = request.url.path.removesuffix("/mcp") + "/exports/" + answer["id"] + "/file"

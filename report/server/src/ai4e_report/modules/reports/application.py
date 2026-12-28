@@ -102,6 +102,11 @@ class ReportService:
             connection.execute('UPDATE reports SET name=?,document=?,revision=revision+1,updated_by=?,updated_at=? WHERE id=? AND revision=?', (next_name, encoded, actor.user_id, now_iso(), identity, expected_revision))
             self.repository.index_jobs(connection, identity, document.jobs)
             result = self.repository.find(connection, actor.project_id, actor.task_id, identity)
+            if intent and intent.get('candidate'):
+                # 保存实际变更的元素编号，候选过期后仍可回放同一回执。
+                previous = {el['id']:el for el in current['document']['elements']}
+                result['_refreshed'] = [el['id'] for el in result['document']['elements']
+                                        if previous.get(el['id']) != el]
             self.repository.remember(connection, actor.project_id, actor.task_id, command, request_id, fingerprint, result)
             return result
 

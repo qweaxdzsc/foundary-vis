@@ -1,5 +1,8 @@
 # 第二批｜Report 和 VIS 无浏览器授权联调单
 
+> 2026-12-28 更新。以下保留早期设计供追溯。当前委托字段和动作以 [Report 工具契约](../../report/agent-tools.md) 及 VIS 工作树的 docs/api/DELEGATED_HTTP.md 为准。开发分支 599599a0 的 Control 签发与核验已在隔离环境联调。原件下载、编辑关闭、可信人工确认和正式网关仍有外部依赖，未发布。
+
+
 本地分支 `feat/report-inspect-refresh-20261224` 和 `feat/vis-delegated-auth-20261224`。保留原 Cookie、CSRF、Origin 和网页 WebSocket。新分支默认关闭，尚未在 193 或 staging 启用。完整背景见[第二批方案](batch2-plan.md)。
 
 2026-12-25 已收到回填稿。下文记录现有本地适配格式，双方拟统一的协议、六工具映射与新增验收见[联合实施方案](control-vis-report-tools.md)。

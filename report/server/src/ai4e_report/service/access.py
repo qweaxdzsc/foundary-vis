@@ -20,15 +20,16 @@ class Access:
 
 
 # 每个新路由必须显式归类，不能按 HTTP 动词推断导出、下载、模板或工具权限。
-_ACTIONS = {
-    'read': {'task_context', 'list_reports', 'read_report', 'jobs', 'catalog', 'preview',
-             'operation', 'read_snapshot', 'publications', 'export_status', 'evidence', 'validate'},
-    'edit': {'save_draft', 'rename_report', 'create_snapshot', 'cancel', 'resume', 'upload'},
-    'create': {'create_report', 'duplicate_report'},
-    'delete': {'delete_report'}, 'restore': {'restore_report'},
-    'template': {'create', 'update', 'delete', 'apply'}, 'template.read': {'listing'},
-    'publish': {'publish'}, 'export': {'create_export'},
-    'download': {'export_file', 'publication_file', 'publication_view', 'read_file'},
+_ENDPOINTS = {
+    "task_context": ("R01", "read"), "jobs": ("R02", "read"), "catalog": ("R03", "read"),
+    "list_reports": ("R05", "read"), "create_report": ("R06", "create"),
+    "read_report": ("R08", "read"), "rename_report": ("R09", "edit"),
+    "save_draft": ("R10", "edit"), "duplicate_report": ("R11", "create"),
+    "create_export": ("R15", "export"), "export_status": ("R16", "read"),
+    "export_file": ("R17", "download"), "mcp": ("R18", None),
+    "operation": ("R19", "read"), "resume": ("R21", "edit"),
+    "create_snapshot": ("R26", "edit"), "read_snapshot": ("R27", "read"),
+    "upload": ("R29", "edit"), "listing": ("R30", "read"), "apply": ("R34", "read"),
 }
 
 
@@ -37,8 +38,13 @@ async def delegated_access(request, project, task, origin):
     try:
         token = bearer(request.headers, 'REPORT', origin)
         name = request.scope['route'].name
-        action = next((key for key, values in _ACTIONS.items() if name in values), None)
-        resource = {'route': name, **request.path_params}
+        if name in {"delete_report", "publish", "delete", "update", "cancel"}:
+            raise ReportError("confirmation_required", "该操作需要可信人工确认，当前未开放", 403)
+        endpoint, action = _ENDPOINTS.get(name, (None, None))
+        report = "new" if name == "create_report" else request.path_params.get("report_id")
+        if name in {"read_report", "save_draft", "rename_report", "duplicate_report"}:
+            report = request.path_params.get("identity")
+        resource = {"route": name, "endpoint": endpoint, "report": report}
         if name == 'mcp':
             body = await request.json()
             if not isinstance(body, dict):
@@ -47,12 +53,12 @@ async def delegated_access(request, project, task, origin):
             tool = params.get('name') if body.get('method') == 'tools/call' else None
             args = params.get('arguments') if isinstance(params.get('arguments'), dict) else {}
             if body.get('method') != 'tools/call':
-                action = 'read'
+                raise Denied(403)
             elif isinstance(tool, str):
-                action = {'report.apply': 'edit', 'report.query': 'edit' if args.get('job') or args.get('refresh') else 'read',
+                action = {'report.apply': 'edit', 'report.query': 'edit' if 'job' in args or 'refresh' in args else 'read',
                           'report.inspect': 'inspect', 'report.discover': 'read',
-                          'report.export': 'read' if args.get('export_id') else 'export'}.get(tool)
-                resource.update(tool=tool, **{k: args[k] for k in ('job', 'items', 'catalog', 'export_id', 'retry_of', 'operation_id', 'refresh', 'candidate', 'element_id', 'render', 'preview_id', 'expected_revision', 'bind_jobs') if k in args})
+                          'report.export': 'export'}.get(tool)
+                resource.update(operation=tool, tool=tool, **{k: args[k] for k in ('job', 'items', 'catalog', 'export_id', 'retry_of', 'operation_id', 'refresh', 'candidate', 'element_id', 'render', 'preview_id', 'expected_revision', 'bind_jobs') if k in args})
         elif name in ('create_report','save_draft'):
             body = await request.json()
             doc = body.get('document') if isinstance(body,dict) else None
@@ -80,7 +86,7 @@ async def delegated_access(request, project, task, origin):
         return Access(Actor(user, project, task, writable, grant.archived, workspace,
                             can_export=action == 'export'), Credentials.delegated(grant))
     except Denied as exc:
-        raise ReportError('delegation_rejected', '委托无效、权限不足或核验服务不可用', exc.status) from None
+        raise ReportError(exc.code, '委托无效、权限不足或核验服务不可用', exc.status) from None
 
 
 async def task_access(request: Request, project: str, task: str) -> Access:

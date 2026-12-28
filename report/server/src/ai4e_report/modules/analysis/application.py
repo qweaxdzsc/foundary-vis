@@ -184,6 +184,9 @@ class AnalysisService:
                         doc.jobs.append(job)
                 doc.current_job = doc.current_job or body.bind_jobs[0].key
             updated, ids = edit(doc, body, src)
+            if access.credentials.grant:
+                from ..reports.mutation_policy import check_replacement
+                check_replacement(report, updated)
             if body.dry_run:
                 return {"revision": rev, "valid": True, "dry_run": True, "operation_count": len(ids)}
             await self.catalog.validate_jobs(actor, access.credentials, updated.jobs)
@@ -390,5 +393,6 @@ class AnalysisService:
         return {
             "revision": report["revision"],
             "added": [e["id"] for e in elements[-count:]] if count else [],
-            "changed": [op.id for op in body.operations if not isinstance(op, (Add, Insert, Clone))],
+            "changed": (report.get("_refreshed", []) if body.candidate else
+                        [op.id for op in body.operations if not isinstance(op, (Add, Insert, Clone))]),
         }

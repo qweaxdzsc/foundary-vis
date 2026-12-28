@@ -134,3 +134,20 @@ POST /report/api/projects/{project}/tasks/{task}/reports/{report_id}/mcp
 - `report.apply` 用 candidate、expected_revision 和新 request_id 确认。不得附带其他编辑。候选有效期 15 分钟，限定原主体、任务、报告与修订。可先 dry_run。过期或并发冲突后重新预览；响应丢失原样重试。
 - `report.inspect` 开启 render 后可用 image_mode=none 只取结构结果，或 reference 获取短效 preview_id。使用 preview_id 和 expected_revision 再调 inspect 按权取 JPEG。进程内最多缓存 12 张，最长 120 秒，重启失效。默认 inline 兼容旧端。
 - `report.export` 失败或中断后可用 retry_of 指向旧导出 ID，附原 expected_revision、原 format 和新的 request_id。读取原冻结内容，每个失败任务最多派生一次。导出和快照续做分开。
+
+
+## Control 开发版委托适配
+
+浏览器继续使用网页会话。工具端由 Control 发放短期报告委托，独立调用单份报告的 R18 tools/call。核验使用真实报告编号。新建用 R06 和 report=new，创建后换成目标报告委托。服务端拒绝混合凭据、跨报告和未登记动作。
+
+| 请求 | 动作 | 返回或后续 |
+| --- | --- | --- |
+| report.discover、report.inspect | view | 分段总数同时出现在 segments 与 capture.segments |
+| report.query 统计或查进度 | view | 返回数据引用或当前状态 |
+| report.query 带 job 或 refresh | edit | 素材操作同时返回 id 与 operation_id，刷新成功返回 status=succeeded 和候选 |
+| report.apply | edit | 提交时复核。返回 revision、added 和 changed，同号同意图重放 |
+| report.export | export | 返回 id 与 export_id。状态可经 R16 按 view 查询，R17 下载要求 download |
+
+普通固化和图表固化都可由 R19 查进度、R21 续做。路径使用 Report 快照操作号。新委托须与原操作号、工作区和用户一致。已成功的素材不重复生成。禁止将委托操作号、审计号和快照编号互换。
+
+删除报告、正式发布、清空或整体替换原有元素等操作在可信人工确认就绪前拒绝。整稿提交与增量提交均检查，客户端自报确认无效。委托入口不提供未登记的初始化和工具列表方法。VIS 取材须使用独立受众凭据，禁止透传原始授权。

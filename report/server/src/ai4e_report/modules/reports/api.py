@@ -105,18 +105,25 @@ async def save_draft(request: Request, access: Permission, identity: str, body: 
     access.actor.require_edit()
     await request.app.state.catalog.validate_jobs(access.actor, access.credentials, body.document.jobs)
     await access.credentials.recheck()
+    if access.credentials.grant:
+        from .mutation_policy import check_replacement
+        current = request.app.state.reports.read(access.actor, identity)
+        if current['revision'] == body.expected_revision:
+            check_replacement(current, body.document)
     return request.app.state.reports.save(access.actor, identity, body.expected_revision, body.document, body.request_id, name=body.name)
 
 
 @router.patch('/reports/{identity}', response_model=ReportRecord)
-def rename_report(request: Request, access: Permission, identity: str, body: RenameReport):
+async def rename_report(request: Request, access: Permission, identity: str, body: RenameReport):
     """重命名也不得覆盖其他编辑者修订。"""
+    await access.credentials.recheck()
     return request.app.state.reports.rename(access.actor, identity, body.expected_revision, body.name, body.request_id)
 
 
 @router.post('/reports/{identity}/duplicate', status_code=201, response_model=ReportRecord)
-def duplicate_report(request: Request, access: Permission, identity: str, body: Command):
+async def duplicate_report(request: Request, access: Permission, identity: str, body: Command):
     """复制布局与引用，不复制快照文件。"""
+    await access.credentials.recheck()
     return request.app.state.reports.duplicate(access.actor, identity, body.request_id)
 
 
