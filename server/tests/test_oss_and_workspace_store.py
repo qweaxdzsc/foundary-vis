@@ -168,3 +168,32 @@ def test_delegated_receipts_after_index_loss_and_noop(monkeypatch,tmp_path):
     assert save(noop)['deduplicated']
     assert lookup('p','t',noop,None)['workspace_revision']==1
     assert len(held)==2
+
+
+def test_request_status_recovery_and_scope(monkeypatch, tmp_path):
+    """新进程可读不可变回执，成功索引丢失时按修订恢复，控制身份冲突时拒写。"""
+    from types import SimpleNamespace
+    from ai4e_viz.modules.visTaskManage import batch_receipt, operation_status
+    from ai4e_viz.modules.visPhysField.contracts import BatchCommandRequest
+
+    monkeypatch.setenv("AI4E_VIS_WORKSPACE_ROOT", str(tmp_path / "workspaces"))
+    monkeypatch.setenv("AI4E_VIS_RUNTIME_DIR", str(tmp_path / "runtime"))
+    monkeypatch.delenv("OSS_ACCESS_KEY_ID", raising=False)
+    grant = SimpleNamespace(subject=('alice', 'space', 'p', 't'), operation_id='op-one')
+    body = BatchCommandRequest(context_id='ctx', expected_workspace_revision=0, expected_scene_revision=0,
+                               request_id='one', fencing_token=10, commands=[{'operation': 'camera', 'direction': 'iso'}])
+    with batch_receipt(grant, body, None) as (receipt, previous):
+        assert previous is None
+        receipt['result'] = {'aliases': {}, 'objects': []}
+        save_task_workspace('p', 't', spec={}, source_origins={}, workspace_ui={}, updated_by='alice',
+                            receipt=receipt, verify_holder=lambda: None)
+    next((tmp_path / 'workspaces').rglob(receipt['key'] + '.json')).unlink()
+    monkeypatch.setenv("AI4E_VIS_RUNTIME_DIR", str(tmp_path / "fresh-runtime"))
+    reader = SimpleNamespace(subject=grant.subject, operation_id='new-read')
+    result = operation_status(reader, 'one', None)
+    assert result['status'] == 'completed' and result['workspace_revision'] == 1
+    for subject in [('bob', 'space', 'p', 't'), ('alice', 'other', 'p', 't'), ('alice', 'space', 'p', 'other')]:
+        assert operation_status(SimpleNamespace(subject=subject), 'one', None) == {'status': 'none'}
+    with pytest.raises(ValueError, match='request_id_conflict'):
+        with batch_receipt(grant, body.model_copy(update={'request_id': 'two'}), None):
+            pytest.fail('不能将一条委托回执关联到另一个请求')

@@ -1,6 +1,8 @@
 """显式输出用例；暂存完成后提交，取消与失败均不发布成功清单。"""
 
 import asyncio
+import hashlib
+import json
 import multiprocessing as mp
 import os
 import shutil
@@ -46,13 +48,18 @@ class Exports:
         self.jobs = {}
         self.lock = RLock()
 
-    def create(self, context, asset_id, revision, options, *, saved_override: dict | None = None):
+    def create(self, context, asset_id, revision, options, *, saved_override: dict | None = None, request_id=None):
         """从固定修订开始输出，生成摘要不会改变配置身份；支持直接导出任务工作区固定修订。"""
         grant = request_grant.get()
         scope = dict(context["scope"])
         saved = saved_override if saved_override is not None else read_asset(scope, asset_id, revision)
         verify_asset = saved_override is None
         export_id = uuid4().hex
+        if request_id is not None:
+            if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
+                raise ValueError("invalid_request_id")
+            owner = grant.subject if grant else [context.get('user_id'), scope['project_id'], scope['task_id']]
+            export_id = hashlib.sha256(json.dumps([owner, asset_id, request_id]).encode()).hexdigest()[:32]
         record = {
             "export_id": export_id,
             "visualization_id": asset_id,
@@ -62,8 +69,10 @@ class Exports:
             "format": options["format"],
             "files": [],
         }
+        if request_id is not None:
+            record["intent"] = hashlib.sha256(json.dumps([revision,options],sort_keys=True).encode()).hexdigest()
         staging = contained(scope_root(scope, write=True), ".runtime/staging/" + export_id)
-        staging.mkdir(parents=True)
+
         ctx = mp.get_context("spawn")
         parent, child = ctx.Pipe()
         process = ctx.Process(
@@ -71,7 +80,21 @@ class Exports:
             args=(child, context["bindings"], saved["spec"], options, str(staging)),
             daemon=True,
         )
+        if grant:
+            asyncio.run(recheck_grant(grant))
         with self.lock:
+            if request_id is not None:
+                try:
+                    prior = get_export(scope, asset_id, export_id)
+                except FileNotFoundError:
+                    prior = None
+                if prior:
+                    parent.close()
+                    child.close()
+                    if prior.get("intent") != record["intent"]:
+                        raise ValueError("request_id_conflict")
+                    return prior
+            staging.mkdir(parents=True)
             put_export(scope, asset_id, record)
             process.start()
             child.close()

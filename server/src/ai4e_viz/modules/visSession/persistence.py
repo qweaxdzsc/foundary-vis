@@ -12,9 +12,11 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from ai4e_viz.modules.dataAssets import (
+    AccessDenied,
     DATA_SUFFIXES,
     dependency_snapshot,
     example_binding,
@@ -187,7 +189,7 @@ def _resolve_single_source_bundle(context: dict, source: dict, origin: dict) -> 
             rows = job_results(context, version_ids=[version], job_ids=[job])['items']
             if sum(row['relative_path']==rel and row['version_id']==version and row['job_id']==job
                    for row in rows) != 1:
-                raise PermissionError('invalid_job_origin')
+                raise ValueError('job_result_unavailable')
         root_id = str(origin.get("root_id") or context.get("job_root") or "runs")
         bundle = server_file_binding(context, root_id, rel, origin.get("block"))
         return _finalize_binding_revisions(bundle)
@@ -271,7 +273,56 @@ def _prune_removed_sources(spec: dict, removed_source_ids: set[str]) -> dict:
     return cleaned
 
 
-def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list[str]) -> dict:
+class WorkspaceRestoreIncomplete(Exception):
+    """拒绝发布部分恢复的会话，只返回安全对象编号与固定原因码。"""
+
+    def __init__(self, issues):
+        """不传出文件位置、原始异常或未授权的对象属性。"""
+        super().__init__("workspace_restore_incomplete")
+        self.issues = issues
+
+
+def _issue(issues, kind, identity, index, reason):
+    """数据窗口的内部键可能含文件路径，无法公开的键用保存时的序号定位。"""
+    key = str(identity or "")
+    safe_id = key if re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}", key) else f"{kind}:{index}"
+    issues.append({"kind": kind, "id": safe_id, "reason": reason})
+
+
+def _reason(error):
+    """权限问题不降级成内容缺失，其他异常仅返回白名单原因。"""
+    if isinstance(error, (PermissionError, AccessDenied)):
+        raise error
+    if isinstance(error, FileNotFoundError):
+        return "source_missing"
+    code = str(error)
+    if code in {"storage_path_escape", "未授权的文件目录", "授权目录已变更，请重新登记"}:
+        raise PermissionError("workspace_scope_mismatch") from None
+    if code in {"source_changed", "data_revision_changed", "source_ambiguous", "job_result_unavailable"}:
+        return code
+    return "source_unavailable"
+
+
+def _affected_nodes(spec, missing, issues):
+    """报告来源缺失影响的下游对象，不丢弃原始工作区中的标识。"""
+    blocked = set(missing)
+    pending = [(kind, i, obj) for kind in ("pipeline", "probes", "layers")
+               for i, obj in enumerate(spec.get(kind) or [])]
+    while pending:
+        remaining = []
+        for kind, i, obj in pending:
+            if obj.get("input") not in blocked:
+                remaining.append((kind, i, obj))
+                continue
+            _issue(issues, kind, obj.get("id"), i, "dependency_unavailable")
+            if obj.get("id"):
+                blocked.add(obj["id"])
+        if len(remaining) == len(pending):
+            break
+        pending = remaining
+
+
+def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list[str], issues=None) -> dict:
     """校验非三维资产（图片/视频/张量/表格/折线/文本）当前可读性，失效项自动裁剪并记录中文告警。"""
     ui = deepcopy(raw_ui) if isinstance(raw_ui, dict) else {}
     data_assets = ui.get("data_assets") if isinstance(ui.get("data_assets"), list) else []
@@ -282,8 +333,10 @@ def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list
 
     kept_assets: list[dict] = []
     kept_keys: set[str] = set()
-    for asset in data_assets:
+    for index, asset in enumerate(data_assets):
         if not isinstance(asset, dict):
+            if issues is not None:
+                _issue(issues, "asset", None, index, "invalid_asset")
             continue
         key = str(asset.get("key") or "")
         root_id = str(asset.get("root_id") or "")
@@ -291,18 +344,22 @@ def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list
         oss_key = str(asset.get("oss_key") or "")
         display_name = str(asset.get("name") or asset.get("file_name") or rel_path or key)
         if not root_id or not rel_path:
+            if issues is not None:
+                _issue(issues, "asset", key, index, "binding_missing")
             continue
         ok = False
         try:
             server_path(context, root_id, rel_path, suffixes=DATA_SUFFIXES)
             ok = True
-        except Exception:
+        except Exception as exc:
             # _uploads 类资产脱离本地 SQLite 时，尝试按便携 oss_key 改写 path 后重新验证。
             if root_id == "_uploads" and oss_key:
                 resolved = resolve_task_upload_path(oss_key, project_id=project_id, task_id=task_id)
                 if resolved is not None and resolved.suffix.lower() in DATA_SUFFIXES:
                     asset = {**asset, "path": oss_key}
                     ok = True
+            if not ok and issues is not None:
+                _issue(issues, "asset", key, index, _reason(exc))
         if ok:
             kept_assets.append(asset)
             kept_keys.add(key)
@@ -310,10 +367,14 @@ def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list
             warnings.append(f"数据/媒体原文件已失效或无权访问，已跳过：{display_name}")
 
     kept_windows: list[dict] = []
-    for win in data_windows:
+    for index, win in enumerate(data_windows):
         if not isinstance(win, dict):
+            if issues is not None:
+                _issue(issues, "window", None, index, "invalid_window")
             continue
         assets_in_win = [k for k in (win.get("assets") or []) if k in kept_keys]
+        if issues is not None and len(assets_in_win) != len(win.get("assets") or []):
+            _issue(issues, "window", win.get("key"), index, "dependency_unavailable")
         if assets_in_win or not (win.get("assets") or []):
             kept_windows.append({**win, "assets": assets_in_win})
 
@@ -325,10 +386,11 @@ def _validate_and_prune_workspace_ui(context: dict, raw_ui: dict, warnings: list
     return ui
 
 
-def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
+def prepare_restore_plan(context: dict, saved_doc: dict, *, strict_restore: bool = False) -> dict:
     """根据 OSS 已保存任务工作区文档，结合当前用户授权实时重建 bindings、降级 spec 与 workspace_ui。"""
     spec = deepcopy(saved_doc.get("spec") or {})
-    strict = context.get('auth_mode') == 'delegated'
+    strict = strict_restore or context.get('auth_mode') == 'delegated'
+    issues = []
     if strict:
         scope = context['scope']
         if any(saved_doc.get(k, scope[k]) != scope[k] for k in ('project_id', 'task_id')):
@@ -340,7 +402,7 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
     removed_source_ids: set[str] = set()
     existing_bindings = context.get("bindings") if isinstance(context.get("bindings"), list) else []
 
-    for source in spec.get("sources") or []:
+    for index, source in enumerate(spec.get("sources") or []):
         sid = str(source.get("id") or "")
         label = str(source.get("name") or sid)
         origin = saved_origins.get(sid) or _infer_origin_from_source(source, context)
@@ -378,6 +440,10 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
                         None,
                     )
             except Exception as exc:
+                if strict_restore:
+                    _issue(issues, "source", sid, index, _reason(exc))
+                    removed_source_ids.add(sid)
+                    continue
                 if strict:
                     raise PermissionError('workspace_source_unavailable:' + sid) from None
                 warnings.append(f"三维来源原文件已失效或无权访问，已跳过「{label}」（{exc}）")
@@ -393,12 +459,26 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
             if found and Path(found["path"]).exists():
                 matched_binding = dict(found)
                 matched_source = source
+                if strict_restore and source.get("data_revision"):
+                    # 旧修订只有固定绑定时，重新计算实际文件及依赖的版本。
+                    matched_binding.pop("data_revision", None)
+                    try:
+                        fresh = _finalize_binding_revisions({"sources": [source], "bindings": [matched_binding]})
+                        matched_binding = fresh["bindings"][0]
+                        if matched_binding["data_revision"] != source["data_revision"]:
+                            raise ValueError("data_revision_changed")
+                    except (ValueError, OSError, KeyError) as exc:
+                        _issue(issues, "source", sid, index, _reason(exc))
+                        removed_source_ids.add(sid)
+                        continue
             else:
+                _issue(issues, "source", sid, index, "binding_missing")
                 warnings.append(f"三维来源缺少可移植绑定信息，已跳过「{label}」")
                 removed_source_ids.add(sid)
                 continue
 
         if matched_source is None or matched_binding is None:
+            _issue(issues, "source", sid, index, "binding_unmatched")
             warnings.append(f"三维来源未能匹配有效块或成员，已跳过「{label}」")
             removed_source_ids.add(sid)
             continue
@@ -415,10 +495,15 @@ def prepare_restore_plan(context: dict, saved_doc: dict) -> dict:
         if isinstance(origin, dict):
             restored_origins[sid] = deepcopy(origin)
 
-    if removed_source_ids:
+    if strict_restore and removed_source_ids:
+        _affected_nodes(spec, removed_source_ids, issues)
+    elif removed_source_ids:
         spec = _prune_removed_sources(spec, removed_source_ids)
 
-    workspace_ui = _validate_and_prune_workspace_ui(context, saved_doc.get("workspace_ui") or {}, warnings)
+    workspace_ui = _validate_and_prune_workspace_ui(context, saved_doc.get("workspace_ui") or {}, warnings,
+                                                issues if strict_restore else None)
+    if strict_restore and issues:
+        raise WorkspaceRestoreIncomplete(issues)
     if strict and warnings:
         raise PermissionError('workspace_source_unavailable')
     return {

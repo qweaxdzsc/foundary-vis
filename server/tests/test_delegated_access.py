@@ -12,7 +12,8 @@ from ai4e_viz.modules.dataAssets import stored_access_context, request_grant
 from ai4e_viz.service.api import app
 from ai4e_viz.service.runtime import Runtime
 
-TOKEN = 'dgt_' + 'v' * 24
+OP = 'op_' + 'a' * 32
+TOKEN = 'header.payload.signature'
 AUTH = {'authorization': 'Bearer ' + TOKEN}
 PATH = '/api/access-contexts'
 TASK = {'project_id': 'p', 'task_id': 't'}
@@ -41,14 +42,14 @@ def service(tmp_path, monkeypatch):
         assert request.headers['authorization'] == 'Bearer vis-test' and 'cookie' not in request.headers
         body = json.loads(request.content)
         assert body.pop('credential') == TOKEN and not body['need']
-        body['coarse'] = body['action']
-        body['action'] = body['subaction']
+        assert set(body) <= {'action','route','operation','project_id','task_id','objects','need'}
         state.calls.append(body)
-        data = dict(**TASK, user_id='alice', workspace_id='w', archived=False, expires_at=state.expires,
-                    allowed=True, allowed_actions=[body['action']], audit_id='d', operation_id=getattr(state,'operation','op-test'), subaction=body['action'], audience='vis')
+        data = dict(**TASK, user={'id': 'alice'}, workspace_id='w', archived=False, expires_at=state.expires,
+                    allowed=True, actions=[body['action']], audit_id='d', operation_id=getattr(state,'operation',OP),
+                    source='external', report=None, credentials={})
         if getattr(state, 'reject_at', None) == len(state.calls):
             return httpx.Response(200, json=dict(allowed=False, status=403))
-        if state.status == 403 or ('allowed_actions' in state.result and body['action'] not in state.result['allowed_actions']):
+        if state.status == 403 or ('actions' in state.result and body['action'] not in state.result['actions']):
             return httpx.Response(200, json=dict(allowed=False, status=403))
         return httpx.Response(state.status, json={**data, **state.result})
 
@@ -92,8 +93,8 @@ def test_identity_and_revoke(service):
     url = '/api/contexts/' + cid
     assert c.get(url, headers=AUTH).status_code == 200
     assert c.get(url, headers={'cookie': 'foundry_control_csrf_token=a', 'x-csrf-token': 'a'}).status_code == 403
-    for key in ('user_id', 'workspace_id', 'project_id', 'task_id', 'audience'):
-        service.result = {key: 'other'}
+    for key in ('user', 'workspace_id', 'project_id', 'task_id', 'actions'):
+        service.result = {key: {'id':'other'} if key=='user' else ['edit'] if key=='actions' else 'other'}
         assert c.get(url, headers=AUTH).status_code == 403
     service.result = {'expires_at': 0}
     assert c.get(url, headers=AUTH).status_code == 401
@@ -107,21 +108,22 @@ def test_identity_and_revoke(service):
 
 def test_read_cannot_edit(service):
     """读权限可浏览作业，但不可切任务、编辑、导出、下载、接管或使用内部接口。"""
-    service.result = {'allowed_actions': ['vis.read']}
+    service.result = {'actions': ['view']}
     c, cid = service.client, grant(service)
     data = {'context_id': cid}
     assert c.get('/api/visualizations', params=data, headers=AUTH).status_code == 200
     assert c.post(PATH, headers=AUTH, json={**data, **TASK, 'task_id': 'other'}).status_code == 403
     for path, action in [('phys/sessions', 'edit'), ('visualizations', 'edit'),
-                         ('phys/sessions/s/workspace/lock', 'takeover'), ('phys/sessions/s/workspace/save', 'edit'),
+                         ('phys/sessions/s/workspace/save', 'edit'),
                          ('visualizations/v/exports', 'export')]:
         res = c.post('/api/' + path, headers=AUTH, json={**data, 'action': 'takeover'})
-        assert res.status_code == 403 and service.calls[-1]['action'] == 'vis.' + action
+        assert res.status_code == 403 and service.calls[-1]['action'] == action
     assert c.get('/api/visualizations/v/exports/e/files/a', headers=AUTH, params=data).status_code == 403
-    assert service.calls[-1]['action'] == 'vis.download'
+    assert service.calls[-1]['action'] == 'download'
     assert c.get('/api/internal/projects/p/tasks/t/visualizations', headers=AUTH, params=data).status_code == 403
     assert c.post('/api/task-workspace/surface', headers=AUTH, json={**data, 'revision': 3, 'node': 'cut'}).status_code == 422
-    assert service.calls[-1]['resource']['body']['node'] == 'cut'
+    assert 'node:cut' in service.calls[-1]['objects']
+    assert c.post('/api/phys/sessions/s/workspace/lock', headers=AUTH, json={**data,'action':'takeover'}).status_code == 403
 
 
 def test_editor_source(service, monkeypatch):
@@ -200,15 +202,28 @@ def test_agent_slice_lifecycle(service, tmp_path):
     def close(path, **kw):
         return c.delete(path, params={**args, **kw}, headers=AUTH)
     artifact = c.get('/api/job-results', headers=AUTH, params=args).json()['items'][0]
-    base = session()
+    file_id = artifact['files'][0]['file_id']
+    raw = '/api/task-workspace/files/' + file_id
+    original = (folder / 'field.vtk').read_bytes()
+    assert c.get(raw, headers=AUTH,params=args).content == original
+    partial = c.get(raw, headers={**AUTH,'range':'bytes=5-19'},params=args)
+    assert partial.status_code == 206 and partial.content == original[5:20]
+    assert c.get(raw, headers={**AUTH,'if-range':'wrong'},params=args).status_code == 412
+    assert service.calls[-1]['route'] == 'V57' and service.calls[-1]['action'] == 'download'
+    initial = post('/api/phys/sessions')
+    assert initial['scene_revision'] == 0
+    base = '/api/phys/sessions/' + initial['session_id']
     lock = post(base+'/workspace/lock',action='acquire')
-    payload = dict(request_id='slice-a', expected_scene_revision=0, expected_workspace_revision=0,
+    payload = dict(request_id=OP, expected_scene_revision=0, expected_workspace_revision=0,
                    fencing_token=lock['fencing_token'], commands=[
         {'operation':'import_job_results', 'artifact_ids':[artifact['artifact_id']], 'as':'flow'},
         {'as':'cut','operation':'object_create','input':'$flow.source_id','type':'slice',
          'use_defaults':True,'parameters':{'normal':[0,0,1]}},
         {'operation':'display','id':'$cut.id','view':0,'field':{'name':'temperature','association':'point'}},
         {'operation':'camera','view':0,'direction':'iso'}])
+    denied = c.post(base+'/commands/batch',headers=AUTH,json={**args,**payload,
+        'commands': [*payload['commands'], {'operation':'object_delete','id':'x'}], 'confirmed':True})
+    assert denied.status_code == 403 and denied.json()['detail']=='confirmation_required'
     result = post(base+'/commands/batch', **payload)
     assert result['workspace_revision'] == 1 and not result['replayed']
     cut = result['aliases']['cut']['id']
@@ -221,8 +236,8 @@ def test_agent_slice_lifecycle(service, tmp_path):
     assert c.post(ro+'/workspace/lock', headers=AUTH,json={**args,'action':'acquire'}).status_code == 403
     service.operation = 'unrelated'
     assert close(ro,read_only=True).status_code == 403
-    service.operation = 'op-test'
-    service.result = {'allowed_actions':['vis.read']}
+    service.operation = OP
+    service.result = {'actions':['view']}
     render = dict(**args,width=320,height=256,view_id=0)
     assert c.post(ro+'/render',headers=AUTH,json=render).status_code == 403
     service.result = {}
@@ -240,6 +255,34 @@ def test_agent_slice_lifecycle(service, tmp_path):
         (dest/'slice.png').write_bytes(image.content)
         (dest/'cut.id').write_text(cut)
     exports = '/api/visualizations/workspace/exports'
+    saved_spec = c.get('/api/visualizations/workspace', params={**args, 'revision':1}, headers=AUTH)
+    assert saved_spec.status_code==200 and any(n['id']==cut for n in saved_spec.json()['spec']['pipeline']), saved_spec.text[:300]
+    tree = c.get('/api/visualizations',headers=AUTH,params={**args,'include_assets':True}).json()['assets'][0]
+    source_file = tree['nodes'][0]['files'][0]
+    file_url = '/api/task-workspace/files/' + source_file['file_id']
+    assert c.get(file_url, params={**args,'revision':1}, headers=AUTH).content == original
+    assert c.post('/api/phys/sessions',headers=AUTH,json=args).status_code==409
+    params = dict(revision=1,request_id='vtp-cut',options={'format':'vtp','node':cut,'job_id':'job','version_id':'v1'})
+    vtp = post(exports, **params)
+    assert post(exports, **params)['export_id'] == vtp['export_id']
+    status_path = exports+'/'+vtp['export_id']
+    for _ in range(100):
+        state=c.get(status_path,headers=AUTH,params=args).json()
+        if state.get('status')!='running':
+            break
+        time.sleep(.2)
+    assert state['status']=='succeeded',state
+    content = c.get(status_path+'/files/selection.vtp',headers=AUTH,params=args)
+    target = tmp_path/'cut.vtp'
+    target.write_bytes(content.content)
+    reader = vtk.vtkXMLPolyDataReader()
+    reader.SetFileName(str(target))
+    reader.Update()
+    assert reader.GetOutput().GetNumberOfPoints()>0
+    assert reader.GetOutput().GetPointData().GetArray('temperature') is not None
+    if os.environ.get('VIS_TEST_OUTPUT'):
+        (dest/'cut.vtp').write_bytes(content.content)
+        (dest/'field.vtk').write_bytes(original)
     created = post(exports,revision=1,options={'format':'png','width':512,'height':384})
     path = exports + '/' + created['export_id']
     for _ in range(100):
@@ -250,5 +293,240 @@ def test_agent_slice_lifecycle(service, tmp_path):
     assert state['status']=='succeeded', state
     download = path+'/files/'+state['files'][0]['name']
     assert c.get(download,headers=AUTH,params=args).content.startswith(b'\x89PNG')
-    service.result = {'allowed_actions':['vis.read']}
+    service.result = {'actions':['view']}
     assert c.get(download,headers=AUTH,params=args).status_code == 403
+
+    # 关闭三维会话后，换只读委托操作号和新上下文仍能查询已保存的对象。
+    service.operation = 'receipt-read'
+    new_context = grant(service)
+    query = {'context_id': new_context}
+    endpoint = '/api/task-workspace/operations/' + OP
+    receipt = c.get(endpoint, params=query, headers=AUTH)
+    assert receipt.status_code == 200, receipt.text
+    assert receipt.json()['status'] == 'completed'
+    assert receipt.json()['workspace_revision'] == 1
+    assert receipt.json()['aliases']['cut']['id'] == cut
+    assert receipt.json()['objects'][1]['id'] == cut
+    assert service.calls[-1]['action'] == 'view' and service.calls[-1]['route'] == 'V56'
+    assert c.get(endpoint, params=query).status_code in (401, 403)
+    service.result = {'user': {'id':'bob'}}
+    assert c.get(endpoint, params=query, headers=AUTH).status_code == 403
+    bob = grant(service)
+    assert c.get(endpoint, params={'context_id': bob}, headers=AUTH).json()['status'] == 'none'
+    service.result = {}
+    assert c.get(endpoint + '-missing', params=query, headers=AUTH).json()['status'] == 'none'
+
+    # 视角修改不增加场景修订，但独立发布工作区修订。无需再显式保存。
+    service.operation = 'op_' + 'b'*32
+    edit = session(restore_task_workspace=True, workspace_revision=1)
+    lock = post(edit + '/workspace/lock', action='acquire')
+    change = dict(request_id=service.operation, expected_workspace_revision=1, expected_scene_revision=0,
+                  fencing_token=lock['fencing_token'], commands=[dict(operation='camera', view=0, direction='+x')])
+    result = post(edit + '/commands/batch', **change)
+    assert result['workspace_revision'] == 2 and not result['aliases']
+    assert close(edit).is_success
+    saved = c.get('/api/task-workspace/operations/' + service.operation, params=query, headers=AUTH).json()
+    assert saved['status'] == 'completed' and saved['workspace_revision'] == 2
+    assert not saved['objects']
+
+    # 指定修订中的网格已丢失，返回来源与受影响切面，禁止泄露路径或启动半成品。
+    (folder / 'field.vtk').write_bytes(b'replaced')
+    assert c.get(raw,headers=AUTH,params=args).status_code in (404,409)
+    (folder / 'field.vtk').unlink()
+    unavailable = c.get('/api/visualizations',headers=AUTH,params={**args,'include_assets':True})
+    assert unavailable.status_code == 200 and unavailable.json()['assets'][0]['nodes'][0]['action']=='unavailable'
+    gone = c.get('/api/visualizations/workspace', headers=AUTH, params={**args,'revision':1})
+    assert gone.status_code==409 and gone.json()['code']=='workspace_restore_incomplete'
+    restore = dict(**query, read_only=True, restore_task_workspace=True, strict_restore=True, workspace_revision=2)
+    before = set(service.runtime.sessions.items)
+    response = c.post('/api/phys/sessions', headers=AUTH, json=restore)
+    assert response.status_code == 409, response.text
+    failure = response.json()
+    assert failure['code'] == 'workspace_restore_incomplete'
+    assert any(i['kind'] == 'source' and i['reason'] == 'source_missing' for i in failure['issues']), response.text
+    assert any(i['id'] == cut and i['reason'] == 'dependency_unavailable' for i in failure['issues'])
+    assert 'field.vtk' not in response.text and str(tmp_path) not in response.text
+    # 作业清单刷新后，来源完全不在该作业中也必须失败。
+    (job / 'run_report.json').unlink()
+    refreshed = c.post('/api/phys/sessions', headers=AUTH, json=restore)
+    assert refreshed.status_code == 409 and 'job_result_unavailable' in refreshed.text, refreshed.text
+    assert set(service.runtime.sessions.items) == before
+    assert c.get(endpoint, params=query, headers=AUTH).json()['status'] == 'completed'
+    assert c.post('/api/phys/sessions', headers=AUTH, json={**restore, 'strict_restore': False}).status_code == 422
+    assert c.post('/api/phys/sessions', headers=AUTH, json={**restore, 'workspace_revision': 99}).status_code == 404
+    service.status = 403
+    assert c.post('/api/phys/sessions', headers=AUTH, json=restore).status_code == 403
+    assert c.get(endpoint, params=query, headers=AUTH).status_code == 403
+
+
+def test_receipt_during_batch_and_after_rollback(service, monkeypatch):
+    """同上下文查在途操作不等待写锁，失败不产生成功修订。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from ai4e_viz.modules.visPhysField import application
+
+    cid = grant(service)
+    args = dict(context_id=cid)
+    c = service.client
+    sid = c.post('/api/phys/sessions', headers=AUTH, json=args).json()['session_id']
+    base = '/api/phys/sessions/' + sid
+    lock = c.post(base + '/workspace/lock', headers=AUTH, json={**args, 'action': 'acquire'}).json()
+    payload = dict(**args, request_id=OP, expected_scene_revision=0, expected_workspace_revision=0,
+                   fencing_token=lock['fencing_token'], commands=[dict(operation='camera', direction='invalid')])
+    endpoint = '/api/task-workspace/operations/' + OP
+    entered, go = Event(), Event()
+    execute = application._execute_batch
+
+    def pause(*pos):
+        """只延迟执行，保留真实 VTK 校验、事务与错误处理。"""
+        entered.set()
+        assert go.wait(8)
+        return execute(*pos)
+
+    monkeypatch.setattr(application, '_execute_batch', pause)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(c.post, base + '/commands/batch', headers=AUTH, json=payload)
+        try:
+            assert entered.wait(5)
+            assert c.get(endpoint, headers=AUTH, params=args).json()['status'] == 'running'
+        finally:
+            go.set()
+        result = pending.result(timeout=8)
+    assert result.status_code == 422 and result.json()['rolled_back']
+    assert c.get(endpoint, headers=AUTH, params=args).json() == {'status': 'failed', 'request_id': OP}
+    assert not c.get('/api/task-workspace', headers=AUTH, params=args).json()['exists']
+    payload['request_id'] = 'different-op'
+    assert c.post(base + '/commands/batch', headers=AUTH, json=payload).status_code == 409
+    # 新对象无别名时，查询仍应返回对应的步骤和对象编号。
+    assert c.delete(base, headers=AUTH, params=args).is_success
+    service.operation = 'op_' + 'c'*32
+    sid = c.post('/api/phys/sessions', headers=AUTH, json=args).json()['session_id']
+    base = '/api/phys/sessions/' + sid
+    lock = c.post(base + '/workspace/lock', headers=AUTH, json={**args, 'action':'acquire'}).json()
+    payload.update(request_id=service.operation, fencing_token=lock['fencing_token'], commands=[{'operation': 'view_create'}])
+    created = c.post(base + '/commands/batch', headers=AUTH, json=payload)
+    assert created.status_code == 200, created.text
+    assert c.delete(base, headers=AUTH, params=args).is_success
+    result = c.get('/api/task-workspace/operations/' + service.operation, headers=AUTH, params=args).json()
+    assert result['status'] == 'completed' and not result['aliases']
+    assert result['objects'][0]['index'] == 0 and 'view_id' in result['objects'][0]
+
+
+def test_strict_restore_multiple_assets_and_scope():
+    """一次返回多个失效对象和关联窗口，禁止返回路径或解释越权资源。"""
+    from ai4e_viz.modules.visSession import WorkspaceRestoreIncomplete, prepare_restore_plan
+
+    context = {'auth_mode': 'delegated', 'scope': TASK}
+    saved = {**TASK, 'workspace_ui': {
+        'data_assets': [{'key': 'chart'}, {'key': 'runs:/private/item.vtk'}],
+        'data_windows': [{'key': 'panel', 'assets': ['chart']}],
+    }}
+    with pytest.raises(WorkspaceRestoreIncomplete) as failure:
+        prepare_restore_plan(context, saved, strict_restore=True)
+    assert failure.value.issues == [
+        {'kind': 'asset', 'id': 'chart', 'reason': 'binding_missing'},
+        {'kind': 'asset', 'id': 'asset:1', 'reason': 'binding_missing'},
+        {'kind': 'window', 'id': 'panel', 'reason': 'dependency_unavailable'},
+    ]
+    with pytest.raises(PermissionError):
+        prepare_restore_plan(context, {**saved, 'task_id': 'other'}, strict_restore=True)
+
+
+def test_http_disconnect_replay(service, monkeypatch):
+    """实际关闭 TCP 连接后，换上下文查回执，同号重试只提交一次。"""
+    c, cid = service.client, grant(service)
+    args = dict(context_id=cid)
+    def post(path, **data):
+        """保持同一工具授权。"""
+        res = c.post(path, headers=AUTH, json={**args, **data})
+        assert res.is_success, res.text
+        return res.json()
+    def session(**kw):
+        """创建目标私有会话。"""
+        return '/api/phys/sessions/' + post('/api/phys/sessions', **kw)['session_id']
+    def close(path):
+        """只关闭本操作创建的会话。"""
+        return c.delete(path, params=args, headers=AUTH)
+    other = session()
+    locked = post(other+'/workspace/lock', action='acquire')
+    change = dict(request_id=OP, expected_scene_revision=0, expected_workspace_revision=0,
+                  fencing_token=locked['fencing_token'], commands=[{'operation':'view_create'}])
+    import socket,threading,uvicorn
+    from ai4e_viz.modules.visPhysField import application
+    started=threading.Event(); proceed=threading.Event(); finished=threading.Event()
+    real=application._execute_batch
+    outcome=[]
+    def gated(*pos,**kw):
+        """让客户端在进入执行后断线，保持真实工作进程和提交路径。"""
+        started.set()
+        assert proceed.wait(5)
+        try:
+            result=real(*pos,**kw)
+            outcome.append(result)
+            return result
+        finally: finished.set()
+    monkeypatch.setattr(application,'_execute_batch',gated)
+    config=uvicorn.Config(app,host="127.0.0.1",port=0,lifespan="off",access_log=False,log_level="warning")
+    sock=config.bind_socket()
+    server=uvicorn.Server(config)
+    thread=threading.Thread(target=server.run,kwargs=dict(sockets=[sock]),daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:break
+            time.sleep(.025)
+        assert server.started
+        body=json.dumps({**args,**change}).encode()
+        headers='POST '+other+'/commands/batch HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer '+TOKEN+'\r\nContent-Type: application/json\r\nContent-Length: '+str(len(body))+'\r\n\r\n'
+        with socket.create_connection(sock.getsockname(),timeout=5) as client:
+            client.sendall(headers.encode()+body)
+            assert started.wait(5)
+        time.sleep(.25)
+        endpoint='/api/task-workspace/operations/' + OP
+        with httpx.Client(base_url='http://127.0.0.1:'+str(sock.getsockname()[1]),trust_env=False,timeout=3) as http:
+            reading=http.get(endpoint,params=args,headers=AUTH).json()
+            assert reading['status']=='running'
+
+        proceed.set()
+        assert finished.wait(15)
+        assert outcome[0]['workspace_revision']==1 and not outcome[0]['replayed']
+    finally:
+        proceed.set();server.should_exit=True;thread.join(5);sock.close()
+    monkeypatch.setattr(application,'_execute_batch',real)
+    assert close(other).is_success
+    new_context=grant(service)
+    status=c.get(endpoint,params=dict(context_id=new_context),headers=AUTH).json()
+    assert status['status']=='completed' and status['workspace_revision']==1
+    again=session(restore_task_workspace=True,workspace_revision=1)
+    reply=post(again+'/commands/batch',**change)
+    assert reply['replayed'] and reply['workspace_revision']==1
+    assert close(again).is_success
+
+
+def test_versioned_data_download(service, tmp_path):
+    """表格、媒体和序列子件按任务清单下载，旧引用、符号链接和别的任务均不可取。"""
+    job = tmp_path / 'runs/id/p/t/v1-r1/job'
+    folder = job / 'outputs/solver/attempts/1'
+    folder.mkdir(parents=True)
+    (job / 'run_report.json').write_text('{"ok":true}')
+    expected = {'samples.csv': b'step,loss\n1,0.3\n', 'plot.png': b'\x89PNG\r\n', 'flow.mp4': b'ftyp'}
+    for name, content in expected.items():
+        (folder / name).write_bytes(content)
+    hidden = tmp_path / 'not-in-task.csv'
+    hidden.write_bytes(b'should never be read')
+    (folder / 'other.csv').symlink_to(hidden)
+    c = service.client
+    params = dict(context_id=grant(service))
+    rows = c.get('/api/job-results', headers=AUTH, params=params).json()['items']
+    assert {row['name'] for row in rows} == set(expected)
+    for row in rows:
+        url = '/api/task-workspace/files/' + row['files'][0]['file_id']
+        assert c.get(url, headers=AUTH, params=params).content == expected[row['name']]
+        service.result = {'task_id':'other'}
+        assert c.get(url, headers=AUTH, params=params).status_code==403
+        service.result = {}
+        path = folder / row['name']
+        path.unlink()
+        path.symlink_to(hidden)
+        denied = c.get(url, headers=AUTH, params=params)
+        assert denied.status_code == 404 and hidden.read_bytes() not in denied.content

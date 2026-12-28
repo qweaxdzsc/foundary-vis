@@ -13,7 +13,7 @@ from ai4e_viz.modules.visPhysField.api import router as physical
 from .runtime import Runtime
 from .access import AccessMiddleware
 from ai4e_viz.modules.dataAssets import AccessDenied, access_enabled
-from ai4e_viz.modules.visSession import WorkspaceLockedError
+from ai4e_viz.modules.visSession import WorkspaceLockedError, WorkspaceRestoreIncomplete
 
 
 @asynccontextmanager
@@ -50,6 +50,12 @@ app.state.runtime=Runtime()
 app.add_middleware(AccessMiddleware)
 for router in (inputs,configurations,physical):
     app.include_router(router)
+
+
+@app.exception_handler(WorkspaceRestoreIncomplete)
+async def incomplete_workspace(request, exc):
+    """工作区读取、导出与会话创建使用同一份受控恢复诊断。"""
+    return JSONResponse({'code':'workspace_restore_incomplete','issues':exc.issues}, status_code=409)
 
 
 @app.exception_handler(ValueError)

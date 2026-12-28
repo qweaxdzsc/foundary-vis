@@ -218,6 +218,10 @@ def job_results(context, version_ids=None, job_ids=None):
             raise ValueError('job_result_scope_mismatch')
         item = _public_row(row)
         if item:
+            if context.get("auth_mode") == "delegated":
+                from .downloads import download_info
+                item["files"] = download_info(context, row)
+                item["action"] = "download" if item["files"] else "unavailable"
             items.append(item)
     return {'project_id': project_id, 'task_id': task_id, 'items': items}
 
@@ -307,3 +311,23 @@ def job_result_bindings(context, identities):
         sources.extend(binding['sources'])
         bindings.extend(binding['bindings'])
     return {'sources': sources, 'bindings': bindings, 'data_files': data_files}
+
+
+def resolve_job_download(context, file_id):
+    """按现场清单反查原件，失效后不能由旧 ID 读到替换的文件。"""
+    from .downloads import file_members
+    scope = context['scope']
+    for row in _rows(context):
+        if any(row.get(k) != scope.get(k) for k in ('project_id', 'task_id')):
+            raise PermissionError('job_result_scope_mismatch')
+        try:
+            for info, path in file_members(context, row):
+                if info['file_id'] == file_id:
+                    return path
+        except (OSError, KeyError, ValueError):
+            continue
+    from .downloads import task_uploads
+    for info, path in task_uploads(context):
+        if info['file_id'] == file_id:
+            return path
+    raise FileNotFoundError('file_reference_missing')

@@ -13,24 +13,20 @@ import httpx
 class Denied(Exception):
     """只向上层返回分类，不回显令牌、上游正文或异常。"""
 
-    def __init__(self, status):
+    def __init__(self, status, code=None):
         """保留可公开的状态码。"""
         self.status = status
+        self.code = code if code in {
+            "credential_expired", "credential_revoked", "credential_invalid",
+            "action_denied", "scope_mismatch", "access_changed", "archived", "grant_denied"
+        } else "delegation_rejected"
         super().__init__(status)
 
 
-def _valid_token(value, prefix):
-    marker = os.getenv(prefix + "_DELEGATION_TOKEN_PREFIX", "dgt_")
-    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9]{1,23}_", marker) or marker.lower() in (
-        "fat_",
-        "pat_",
-    ):
-        raise Denied(503)
-    return (
-        isinstance(value, str)
-        and value.startswith(marker)
-        and re.fullmatch(r"[A-Za-z0-9_-]{16,512}", value[len(marker) :]) is not None
-    )
+def _valid_token(value):
+    """仅检查传输格式。签名、受众和主体完全由 Control 核验。"""
+    return (isinstance(value, str) and 1 <= len(value) <= 8192
+            and re.fullmatch(r"[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+", value) is not None)
 
 
 def bearer(headers, prefix, origin):
@@ -43,7 +39,7 @@ def bearer(headers, prefix, origin):
     ):
         raise Denied(401)
     scheme, _, token = values[0].partition(" ")
-    if scheme.lower() != "bearer" or not _valid_token(token, prefix):
+    if scheme.lower() != "bearer" or not _valid_token(token):
         raise Denied(401)
     if any(v != origin or not origin for v in headers.getlist("origin")) or any(
         v not in ("same-origin", "none") for v in headers.getlist("sec-fetch-site")
@@ -72,14 +68,18 @@ class Grant:
         action = {
             "report.read": "view",
             "report.inspect": "view",
-            "report.template.read": "view",
             "vis.read": "view",
             "vis.render": "export",
             "vis.export": "export",
             "report.export": "export",
             "report.download": "download",
             "vis.download": "download",
-        }.get(self.action, "edit")
+            "vis.edit": "edit",
+            "report.edit": "edit",
+            "report.create": "edit",
+        }.get(self.action)
+        if not action or not self.resource.get("endpoint"):
+            raise Denied(403, "action_denied")
         resource = self.resource
         need = []
         if self.audience == "report":
@@ -120,23 +120,26 @@ class Grant:
                     )
                 ):
                     need.append("vis")
-        return dict(
-            audience=self.audience,
-            project_id=project,
-            task_id=task,
-            credential=self.token,
-            action=action,
-            subaction=self.action,
-            resource=resource,
-            need=need,
-        )
+        payload = dict(project_id=project, task_id=task, credential=self.token,
+                       action=action, route=resource["endpoint"], need=need)
+        if resource.get("operation"):
+            payload["operation"] = resource["operation"]
+        if resource.get("report"):
+            payload["report"] = resource["report"]
+        # 审计不转发路径、文档、文件内容或任意业务参数。
+        audited = ("read_only", "strict_restore", "restore_task_workspace",
+                   "workspace_revision", "expected_workspace_revision", "revision", "node", "request_id")
+        payload["objects"] = [f"{key}:{str(resource[key]).lower() if type(resource[key]) is bool else resource[key]}"
+                              for key in audited if key in resource
+                              and re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", str(resource[key]))]
+        return payload
 
     def headers(self, audience, url):
         """只把对应受众的子凭据交给固定 HTTPS 客户端。"""
         if urlsplit(str(url)).scheme != "https":
             raise Denied(503)
         if time.time() >= self.expires:
-            raise Denied(401)
+            raise Denied(401, "credential_expired")
         if audience not in self.children:
             raise Denied(403)
         value, expiry = self.children[audience]
@@ -150,7 +153,7 @@ class Grant:
         if os.getenv(prefix + "_DELEGATION_ENABLED") != "1" or (
             self.expires and self.expires <= time.time()
         ):
-            raise Denied(401)
+            raise Denied(401, "credential_expired")
         url = os.getenv(prefix + "_DELEGATION_URL", "")
         service = os.getenv(prefix + "_DELEGATION_SERVICE_TOKEN", "")
         try:
@@ -177,32 +180,10 @@ class Grant:
             data = result.json()
             if data["allowed"] is False:
                 status = data.get("status")
-                raise Denied(
-                    status if type(status) is int and status in (401, 403) else 503
-                )
-            operation = data["operation_id"]
-            if (
-                not isinstance(operation, str)
-                or not operation.strip()
-                or len(operation) > 160
-            ):
-                raise Denied(503)
-            if self.operation_id and self.operation_id != operation:
-                raise Denied(403)
-            if data["allowed"] is not True or data["subaction"] != self.action:
-                raise Denied(403)
-            if not set(data.get("delegations", {})).issubset(payload["need"]):
-                raise Denied(403)
-            self._validate(
-                {
-                    **data,
-                    "decision_id": data["audit_id"],
-                    "allowed_actions": [data["subaction"]],
-                },
-                project,
-                task,
-            )
-            self.operation_id = operation
+                if type(status) is not int or status not in (401, 403):
+                    raise Denied(503)
+                raise Denied(status, data.get("code"))
+            self._validate(data, project, task)
         except (
             httpx.HTTPError,
             ValueError,
@@ -216,65 +197,42 @@ class Grant:
 
     def _validate(self, data, project, task):
         """只接受明确、限时且与真实路由一致的决定，子凭据必须独立、只读且更短。"""
-        if data["allowed"] is not True:
-            raise Denied(403)
-        subject = tuple(
-            data[k] for k in ("user_id", "workspace_id", "project_id", "task_id")
-        )
-        actions = data["allowed_actions"]
-        if (
-            not all(
-                isinstance(v, str) and v.strip()
-                for v in (*subject, data["decision_id"])
-            )
-            or type(data["archived"]) is not bool
-            or not isinstance(actions, list)
-        ):
+        payload = self._request(project, task)
+        operation = data["operation_id"]
+        subject = (data["user"]["id"], data["workspace_id"], data["project_id"], data["task_id"])
+        if (data["allowed"] is not True or type(data["archived"]) is not bool
+                or data["source"] not in ("builtin", "external")
+                or not isinstance(data["actions"], list)
+                or not isinstance(data["credentials"], dict)
+                or not all(isinstance(v, str) and v.strip() for v in (*subject, data["audit_id"], operation))
+                or len(operation) > 160):
             raise Denied(503)
-        if (
-            subject[2:] != (project, task)
-            or self.audience != data["audience"]
-            or self.action not in actions
-            or (self.subject and self.subject != subject)
-        ):
+        if (subject[2:] != (project, task) or (self.subject and self.subject != subject)
+                or (self.operation_id and self.operation_id != operation)
+                or payload["action"] not in data["actions"]
+                or (self.audience == "report" and payload.get("report") != data["report"]
+                    and payload["route"] not in ("R01", "R02", "R03", "R05"))
+                or (data["archived"] and payload["action"] == "edit")):
             raise Denied(403)
         now, expiry = time.time(), data["expires_at"]
-        if (
-            type(expiry) not in (float, int)
-            or not math.isfinite(expiry)
-            or expiry > now + 300
-        ):
+        if type(expiry) not in (float, int) or not math.isfinite(expiry) or expiry > now + 300:
             raise Denied(503)
         if expiry <= now:
-            raise Denied(401)
+            raise Denied(401, "credential_expired")
         expiry = min(expiry, self.expires or expiry)
-        if data["archived"] and self.action not in (
-            "vis.read",
-            "vis.download",
-            "report.read",
-            "report.template.read",
-            "report.inspect",
-            "report.download",
-            "report.export",
-        ):
-            raise Denied(403)
         seen, children = {self.token}, {}
-        for target, child in data.get("delegations", {}).items():
+        if set(data["credentials"]) != set(payload["need"]):
+            raise Denied(503)
+        for target, child in data["credentials"].items():
             value, end = child["token"], child["expires_at"]
-            if (
-                self.audience != "report"
-                or target not in ("control", "vis")
-                or child["audience"] != target
-                or child["scope"] != "read"
-                or value in seen
-                or not _valid_token(value, "REPORT")
-                or not math.isfinite(end)
-                or end > expiry
-            ):
+            if (child["audience"] != target or child["source"] != self.audience
+                    or value in seen or not _valid_token(value)
+                    or type(end) not in (float, int) or not math.isfinite(end) or end > expiry):
                 raise Denied(403)
             if end <= now:
-                raise Denied(401)
+                raise Denied(401, "credential_expired")
             seen.add(value)
             children[target] = value, end
         self.subject, self.expires, self.children = subject, expiry, children
-        self.archived, self.decision_id = data["archived"], data["decision_id"]
+        self.archived, self.decision_id = data["archived"], data["audit_id"]
+        self.operation_id = operation

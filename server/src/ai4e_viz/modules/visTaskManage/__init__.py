@@ -15,7 +15,11 @@ from .workspaceStore import (
     workspace_prefix,
 )
 
+from .operationReceipt import batch_receipt, operation_status
+
 __all__ = [
+    "batch_receipt",
+    "operation_status",
     "DEFAULT_WORKSPACE_OSS_PREFIX",
     "WORKSPACE_SCHEMA_VERSION",
     "balanced_layout",

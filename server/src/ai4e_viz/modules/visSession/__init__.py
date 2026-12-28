@@ -17,6 +17,7 @@ from .lock import (
     WorkspaceLockedError,
 )
 from .persistence import (
+    WorkspaceRestoreIncomplete,
     build_source_origin,
     extract_workspace_payload,
     prepare_restore_plan,
@@ -33,6 +34,7 @@ __all__ = [
     "SessionRegistry",
     "WorkspaceLockManager",
     "WorkspaceLockedError",
+    "WorkspaceRestoreIncomplete",
     "build_source_origin",
     "classify_batch_steps",
     "classify_command_operation",

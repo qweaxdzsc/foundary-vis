@@ -824,6 +824,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/task-workspace/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按当前任务清单中的版本引用下载原件或附属文件
+         * @description 重新校验清单及版本。续传不允许混合不同文件版本。
+         */
+        get: operations["download_task_file_api_task_workspace_files__file_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-workspace/operations/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按原请求编号查询委托批处理回执
+         * @description 无需原会话、编辑锁或源文件。仅 completed 表示已有持久修订。
+         */
+        get: operations["read_batch_operation_api_task_workspace_operations__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/task-workspace/surface": {
         parameters: {
             query?: never;
@@ -1181,6 +1221,8 @@ export interface components {
              * @description 可选预期科学场景修订号；不匹配时返回 409 冲突。
              */
             expected_scene_revision?: number | null;
+            /** Expected Workspace Revision */
+            expected_workspace_revision?: number | null;
             /**
              * Fencing Token
              * @description 当前编辑锁单调栅栏令牌（可选）。
@@ -1198,6 +1240,39 @@ export interface components {
              * @description 调用方生成的稳定请求标识，重试时返回同一幂等结果。
              */
             request_id: string;
+        };
+        /**
+         * BatchOperationStatus
+         * @description 批处理持久化结果，只有完成状态携带工作区修订与命令别名。
+         */
+        BatchOperationStatus: {
+            /** Aliases */
+            aliases?: {
+                [key: string]: unknown;
+            } | null;
+            /** Applied Count */
+            applied_count?: number | null;
+            /** Atomicity */
+            atomicity?: string | null;
+            /** Objects */
+            objects?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Protocol Version */
+            protocol_version?: number | null;
+            /** Request Id */
+            request_id: string;
+            /** Rolled Back */
+            rolled_back?: boolean | null;
+            /** Scene Revision */
+            scene_revision?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "running" | "completed" | "failed";
+            /** Workspace Revision */
+            workspace_revision?: number | null;
         };
         /** Body_upload_meshes_api_artifacts_post */
         Body_upload_meshes_api_artifacts_post: {
@@ -2530,6 +2605,31 @@ export interface components {
              * @description 业务视图编号，必须属于当前会话。
              */
             view_id: number;
+        };
+        /**
+         * RestoreConflict
+         * @description 无法完整恢复工作区时不会创建部分会话。
+         */
+        RestoreConflict: {
+            /**
+             * Code
+             * @default workspace_restore_incomplete
+             */
+            code: string;
+            /** Issues */
+            issues: components["schemas"]["RestoreIssue"][];
+        };
+        /**
+         * RestoreIssue
+         * @description 严格恢复时缺失的对象和原因，不含存储路径。
+         */
+        RestoreIssue: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * SceneLayer
@@ -4378,18 +4478,38 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    client_source?: string;
+                    context_id?: string;
+                    /** @description 仅委托。创建不持有编辑锁的私有会话。 */
+                    read_only?: boolean;
+                    renderer?: string;
+                    restore_task_workspace?: boolean;
+                    spec?: Record<string, never>;
+                    /** @description 委托恢复始终严格，网页可选择开启。 */
+                    strict_restore?: boolean;
+                    workspace_revision?: number;
+                } & {
                     [key: string]: unknown;
                 };
             };
         };
         responses: {
-            /** @description 返回工作区标识、连接资料、初始快照与任务锁状态；支持按需自动恢复 OSS 任务工作区。 */
+            /** @description 返回工作区标识、连接资料、初始快照与任务锁状态。 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description 工作区内容无法完整恢复 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreConflict"];
                 };
             };
             /** @description Validation Error */
@@ -5430,6 +5550,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    download_task_file_api_task_workspace_files__file_id__get: {
+        parameters: {
+            query: {
+                context_id: string;
+                revision?: number | null;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_batch_operation_api_task_workspace_operations__request_id__get: {
+        parameters: {
+            query: {
+                /** @description 同一用户、工作区、项目和任务的有效上下文，可重新申请。 */
+                context_id: string;
+            };
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOperationStatus"];
+                };
+            };
+            /** @description 仅限本人的任务级只读委托 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 暂时无法确认回执 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

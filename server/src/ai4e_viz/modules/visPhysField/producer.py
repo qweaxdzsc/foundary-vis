@@ -260,6 +260,18 @@ def produce(bindings: list, spec: dict, options: dict, output: Path, progress=No
             select_view()
             capture(scene, path, width, height, transparent)
             return [path]
+        if kind == "vtp":
+            # 直接取科学数据集，避免显示映射消掉未选中的物理字段。
+            poly = _extract_polydata(scene.datasets.get(options["node"]))
+            if poly is None or not poly.GetNumberOfPoints():
+                raise ValueError("empty_vtp_selection")
+            path = output / "selection.vtp"
+            writer = vtk.vtkXMLPolyDataWriter()
+            writer.SetInputData(poly)
+            writer.SetFileName(str(path))
+            if not writer.Write():
+                raise ValueError("vtp_export_failed")
+            return [path]
         if kind == "scene3d":
             return _export_scene3d(scene, options, output)
         if kind not in ("png_sequence", "mp4"):

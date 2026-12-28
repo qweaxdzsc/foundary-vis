@@ -10,6 +10,7 @@ from threading import BoundedSemaphore
 
 from ai4e_viz.infrastructure.process.supervisor import stop_process
 from ai4e_viz.modules.dataAssets import format_fields, job_result_bindings, job_results
+from ai4e_viz.modules.visSession import WorkspaceRestoreIncomplete
 from ai4e_viz.modules.visTaskManage import extract_task_identity, read_latest_workspace, read_workspace_revision
 from .contracts import SurfaceSelection
 from .exports import _produce
@@ -68,6 +69,18 @@ def asset_listing(context, items):
     for item in items:
         saved = read_asset(context['scope'], item['visualization_id'], item['revision'])
         trees.append({key: item[key] for key in ('visualization_id', 'revision', 'name')} | {'nodes': asset_nodes(saved)})
+    if context.get('auth_mode') == 'delegated':
+        for tree in trees:
+            for node in tree['nodes']:
+                node['action'] = 'unavailable' if node['kind']=='source' and tree['visualization_id']=='workspace' else 'generate'
+            if tree['visualization_id'] == 'workspace':
+                for item in tree['data']:
+                    item['action'] = 'unavailable'
+                for key, info, _ in workspace_files(context, tree['revision']):
+                    for member in tree['data'] + tree['nodes']:
+                        if member.get('id', member.get('index')) == key:
+                            member.setdefault('files', []).append(info)
+                            member['action'] = 'download'
     return trees
 
 
@@ -184,3 +197,66 @@ def surface_bytes(context, selection: SurfaceSelection):
             chunks.append(raw)
         header = json.dumps({'scene': scene, 'files': files}, allow_nan=False).encode()
         return b''.join([header, b'\n', *chunks])
+
+def workspace_files(context, revision):
+    """逐项恢复任务引用，失效对象不影响其他文件的下载。"""
+    from ai4e_viz.modules.dataAssets import file_members
+    doc = workspace(context, revision)
+    if not doc:
+        return
+    for i, row in enumerate((doc.get('workspace_ui') or {}).get('data_assets') or []):
+        try:
+            view = _data_view(row)
+            checked = workspace_data(context, revision, i, row.get('job_id'), row.get('version_id'),
+                                     view if view in ('image','video') else 'table')
+            for info, path in file_members(context, checked):
+                yield i, info, path
+        except (ValueError, KeyError, OSError, WorkspaceRestoreIncomplete):
+            continue
+    from ai4e_viz.modules.visSession import prepare_restore_plan
+    from ai4e_viz.modules.dataAssets import UPLOAD_ROOT_ID
+    for source in doc['spec'].get('sources', []):
+        sid = source['id']
+        origin = (doc.get('source_origins') or {}).get(sid) or source.get('origin') or {}
+        try:
+            # 对固定修订先做来源、任务和数据版本校验，不能把旧文件替换成当前同名文件。
+            plan = prepare_restore_plan(context, {'spec': {'sources':[source]},
+                                                  'source_origins':{sid:origin}})
+            if len(plan['bindings']) != 1 or plan['restore_warnings']:
+                continue
+            if origin.get('kind') == 'job':
+                row = {**origin, 'root_id':context.get('job_root') or 'runs'}
+            elif origin.get('kind') == 'upload':
+                row = {'root_id':UPLOAD_ROOT_ID,'path':origin.get('artifact_id') or origin.get('oss_key')}
+                if not row['path']:
+                    continue
+            else:
+                continue
+            for info, path in file_members(context, row):
+                yield sid, info, path
+        except (ValueError, KeyError, OSError, WorkspaceRestoreIncomplete):
+            continue
+
+
+def selected_export(runtime, context, asset_id, payload):
+    """仅导出指定对象，依赖链和数据版本与报告表面读取保持一致。"""
+    from .internal import _workspace_record
+    options = payload['options']
+    revision = payload.get('revision')
+    if (not payload.get('request_id') or type(revision) is not int or revision < 1
+            or not all(isinstance(options.get(k),str) and options[k] for k in ('node','job_id','version_id'))):
+        raise ValueError('invalid_surface_export')
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', asset_id) or any(
+            len(options[key]) > size for key, size in [('node',1024),('job_id',256),('version_id',256)]):
+        raise ValueError('invalid_surface_export')
+    selection = SurfaceSelection(context_id=payload['context_id'], visualization_id=asset_id,
+                                 revision=revision, node=options.get('node'),
+                                 job_id=options.get('job_id'), version_id=options.get('version_id'))
+    bindings, spec, view = _selected_scene(context, selection)
+    saved = (workspace(context, revision) if asset_id == 'workspace'
+             else read_asset(context['scope'], asset_id, revision))
+    if asset_id == 'workspace':
+        saved = _workspace_record(saved['project_id'], saved['task_id'], saved)
+    return runtime.exports.create({**context, 'bindings':bindings}, asset_id, revision,
+                                  {'format':'vtp', 'view':view, 'node':selection.node},
+                                  saved_override={**saved, 'spec':spec}, request_id=payload.get('request_id'))

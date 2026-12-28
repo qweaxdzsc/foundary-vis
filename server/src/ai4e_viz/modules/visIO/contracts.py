@@ -43,3 +43,18 @@ class SurfaceSelection(BaseModel):
     visualization_id: str | None = Field(default=None, pattern=r'^[a-zA-Z0-9_-]{1,128}$')
     revision: int | None = Field(default=None, ge=1)
     node: str | None = Field(default=None, min_length=1, max_length=1024)
+
+
+class BatchOperationStatus(BaseModel):
+    """批处理持久化结果，只有完成状态携带工作区修订与命令别名。"""
+
+    request_id: str
+    status: Literal["none", "running", "completed", "failed"]
+    workspace_revision: int | None = None
+    scene_revision: int | None = None
+    aliases: dict | None = None
+    objects: list[dict] | None = None
+    applied_count: int | None = None
+    atomicity: str | None = None
+    protocol_version: int | None = None
+    rolled_back: bool | None = None

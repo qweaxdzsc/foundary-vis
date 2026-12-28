@@ -519,25 +519,47 @@ def _resolve_batch_load_step(runtime, context: dict, op: str, raw_cmd: dict) -> 
 
 def execute_batch_commands(runtime, session_id: str, body) -> dict:
     """执行 v2 强类型批处理事务：受控加载经既有权限通道预解析，修订合并与回滚在 worker 内原子完成。"""
-    from ai4e_viz.modules.dataAssets import remember_context_sources, session_limits
-    from ai4e_viz.modules.visSession import classify_batch_steps
-    from .contracts import BATCH_LOAD_OPERATIONS
+    from ai4e_viz.modules.dataAssets import request_grant
+    from ai4e_viz.modules.visTaskManage import batch_receipt
 
     context = runtime.context(body.context_id)
     session = runtime.sessions.get(session_id, body.context_id)
-    from ai4e_viz.modules.dataAssets import request_grant
-    from ai4e_viz.modules.visTaskManage.operationReceipt import intent, lookup
     grant = request_grant.get()
-    receipt = None
-    if grant:
-        if grant.action != 'vis.edit' or not context['scope'].get('writable'):
-            raise PermissionError('vis_write_forbidden')
-        receipt = intent(grant, body)
-        previous = lookup(*grant.subject[2:], receipt, context['scope'].get('root'))
+    if not grant:
+        return _execute_batch(runtime, session_id, body, context, session, None)
+    if grant.action != 'vis.edit' or not context['scope'].get('writable'):
+        raise PermissionError('vis_write_forbidden')
+    with batch_receipt(grant, body, context['scope'].get('root')) as (receipt, previous):
         if previous is not None:
             return {**previous, 'request_id':body.request_id, 'replayed':True}
         if session['workspace_revision'] != receipt['base']:
             raise ValueError('workspace_revision_conflict')
+        return _execute_batch(runtime, session_id, body, context, session, receipt)
+
+
+def _receipt_result(result):
+    """即便步骤没有别名，也按原步骤序号保留新对象编号。排除工作区 UI 和文件详情。"""
+    keys = {"source_id", "source_ids", "asset_key", "asset_keys", "id", "view_id"}
+    receipt = {k: result[k] for k in ("scene_revision", "applied_count", "atomicity",
+                                      "protocol_version", "rolled_back") if k in result}
+    receipt["aliases"] = {
+        alias: {k: v for k, v in output.items() if k in keys}
+        for alias, output in result.get("aliases", {}).items()
+    }
+    receipt["objects"] = []
+    for step in result.get("step_results", []):
+        ids = {k: v for k, v in step["outputs"].items() if k in keys}
+        if ids:
+            receipt["objects"].append({"index": step["index"], "operation": step["operation"], **ids})
+    return receipt
+
+
+def _execute_batch(runtime, session_id, body, context, session, receipt):
+    """在已确定的防重范围内执行场景命令，委托批次还需完成持久化。"""
+    from ai4e_viz.modules.dataAssets import remember_context_sources, session_limits
+    from ai4e_viz.modules.visSession import classify_batch_steps
+    from .contracts import BATCH_LOAD_OPERATIONS
+
     max_assets = session_limits()['max_session_assets']
 
     with runtime.sessions.lock:
@@ -628,8 +650,7 @@ def execute_batch_commands(runtime, session_id: str, body) -> dict:
                 remember_context_sources(context)
         runtime.sessions.notify(session_id)
         if receipt:
-            receipt['result'] = {k: result[k] for k in ('aliases','scene_revision','applied_count',
-                                  'atomicity','protocol_version','rolled_back') if k in result}
+            receipt['result'] = _receipt_result(result)
             try:
                 runtime.sessions.save_workspace(session_id,body.context_id,reason='agent_batch',
                     fencing_token=body.fencing_token,receipt=receipt)

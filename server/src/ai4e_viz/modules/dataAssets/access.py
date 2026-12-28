@@ -74,9 +74,9 @@ async def verify_control(headers, project_id, task_id):
         try:
             await grant.verify(project_id, task_id)
         except Denied as exc:
-            raise AccessDenied(exc.status, 'vis_delegation_rejected') from None
+            raise AccessDenied(exc.status, exc.code) from None
         return {'user_id': grant.subject[0], 'workspace_id': grant.subject[1],
-                'writable': not grant.archived and grant.action in {'vis.edit', 'vis.takeover', 'vis.export'},
+                'writable': not grant.archived and grant.action == 'vis.edit',
                 'auth_mode': 'delegated', 'expires_at': grant.expires}
     base = os.getenv('AI4E_VIS_CONTROL_URL', '').rstrip('/')
     parsed = urlsplit(base)
@@ -146,6 +146,8 @@ async def verify_control(headers, project_id, task_id):
 def active_access_context(context_id):
     """每次读取撤销和有效期，不能以内存缓存绕过持久授权。"""
     value = get_access_context(context_id)
+    if value and value.get('auth_mode') == 'delegated' and not value.get('revoked') and value['expires_at'] <= time.time():
+        raise AccessDenied(401, 'context_expired')
     if not value or value.get('revoked') or value['expires_at'] <= time.time():
         raise AccessDenied(403, 'vis_context_expired_or_revoked')
     return value

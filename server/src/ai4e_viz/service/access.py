@@ -93,6 +93,10 @@ class AccessMiddleware:
             values.append(parts[3])
         # 多处身份冲突由_serve拒绝；此处仅选锁，不会据此授予访问权。
         identity = next((value for value in values if isinstance(value, str) and value), None)
+        # 操作回执只读持久授权快照，不排在同一上下文的长批处理后面。
+        if scope['method'] == 'GET' and path.startswith('/api/task-workspace/operations/'):
+            scope.setdefault('state', {})['vis_operation_query'] = True
+            return await self._serve(scope, receive, send)
         if identity:
             locks = scope['app'].state.runtime.http_context_locks
             lock = locks.setdefault(identity, asyncio.Lock())
@@ -172,15 +176,22 @@ class AccessMiddleware:
                     item = runtime.sessions.items.get(parts[4])
                     if not item or item['context']['context_id'] != identity:
                         raise AccessDenied(403, 'session_not_accessible')
+                    if item['context'].get('_session_operation') != grant.operation_id:
+                        raise AccessDenied(403, 'session_operation_mismatch')
                     owner = item['context'].get('_private_operation')
                     if owner and (owner != grant.operation_id or grant.action not in ('vis.read','vis.render')):
                         raise AccessDenied(403, 'private_read_only')
                     if scope['method'] == 'DELETE' and grant.action == 'vis.read' and not owner:
                         raise AccessDenied(403, 'private_session_required')
-                runtime.access.remember_verified_auth(identity, auth)
-                context = runtime.context(identity)
-                if scope['type'] == 'http':
-                    context['scope']['writable'] = value['scope']['writable']
+                if scope['state'].get('vis_operation_query'):
+                    if not grant or grant.action != 'vis.read':
+                        raise AccessDenied(403, 'delegated_read_required')
+                    scope['state']['vis_operation_root'] = value['scope'].get('root')
+                else:
+                    runtime.access.remember_verified_auth(identity, auth)
+                    context = runtime.context(identity)
+                    if scope['type'] == 'http':
+                        context['scope']['writable'] = value['scope']['writable']
                 scope.setdefault('state', {})['vis_user_id'] = value['user_id']
                 authorized = perf_counter()
                 if summary_lock is not None:
@@ -189,7 +200,7 @@ class AccessMiddleware:
                     scope['state']['vis_summary'] = (snapshot, summary_lock)
             # 只读用户仍可临时科学操作与视口浏览，上传/保存/导出/工作区写锁属于持久写入。
             workspace_write = path.startswith('/api/phys/sessions/') and path.endswith(('/workspace/lock', '/workspace/save', '/workspace/release'))
-            if scope['type'] == 'http' and scope['method'] in ('POST', 'PUT', 'PATCH') and (path == '/api/artifacts' or path.startswith('/api/visualizations') or workspace_write) and not value['scope']['writable']:
+            if scope['type'] == 'http' and scope['method'] in ('POST', 'PUT', 'PATCH') and (path == '/api/artifacts' or path.startswith('/api/visualizations') or workspace_write) and not value['scope']['writable'] and not (grant and grant.action == 'vis.export'):
                 raise AccessDenied(403, 'vis_write_forbidden')
         except AccessDenied as exc:
             if scope['type'] == 'websocket':

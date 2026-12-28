@@ -36,7 +36,7 @@ class ExampleOpen(BaseModel):
 
 from fastapi import Request, WebSocket
 from ai4e_viz.infrastructure.web.proxy import http_proxy, websocket_proxy
-from ai4e_viz.modules.visSession import WorkspaceLockedError
+from ai4e_viz.modules.visSession import WorkspaceLockedError, WorkspaceRestoreIncomplete
 
 from . import default_spec
 from .contracts import (
@@ -78,37 +78,84 @@ def list_sessions(
     return {'items': runtime.sessions.list_for_context(context_id)}
 
 
-@router.post("/api/phys/sessions", summary='创建可视化工作区', response_description='返回工作区标识、连接资料、初始快照与任务锁状态；支持按需自动恢复 OSS 任务工作区。')
-def create_session(request: Request, body: Annotated[dict, Body(description='创建参数：context_id必填；renderer可选local/remote；spec可选完整科学配置；restore_task_workspace为true时自动从OSS恢复任务工作区；workspace_revision可选指定历史修订；client_source可选studio/standalone。')]):
+class RestoreIssue(BaseModel):
+    """严格恢复时缺失的对象和原因，不含存储路径。"""
+
+    kind: str
+    id: str
+    reason: str
+
+
+class RestoreConflict(BaseModel):
+    """无法完整恢复工作区时不会创建部分会话。"""
+
+    code: str = "workspace_restore_incomplete"
+    issues: list[RestoreIssue]
+
+
+@router.post(
+    "/api/phys/sessions", summary="创建可视化工作区",
+    response_description="返回工作区标识、连接资料、初始快照与任务锁状态。",
+    responses={409: {"model": RestoreConflict, "description": "工作区内容无法完整恢复"}},
+)
+def create_session(request: Request, body: Annotated[dict, Body(
+    description="context_id 必填。委托私有读取需 read_only=true、restore_task_workspace=true 和固定工作区修订。",
+    json_schema_extra={"properties": {
+        "context_id": {"type": "string"},
+        "read_only": {"type": "boolean", "description": "仅委托。创建不持有编辑锁的私有会话。"},
+        "strict_restore": {"type": "boolean", "description": "委托恢复始终严格，网页可选择开启。"},
+        "restore_task_workspace": {"type": "boolean"},
+        "workspace_revision": {"type": "integer", "minimum": 1},
+        "renderer": {"type": "string"}, "spec": {"type": "object"}, "client_source": {"type": "string"},
+    }},
+)]):
     """建立独立工作区，可显式提供配置或按需从 OSS 恢复当前任务共享工作区。"""
     runtime = request.app.state.runtime
     context = runtime.context(body.get("context_id"))
     spec = body.get("spec") or default_spec([])
     if body.get("renderer"):
         spec = {**spec, "renderer": body["renderer"]}
-    restore_flag = bool(body.get("restore_task_workspace", False))
-    raw_rev = body.get("workspace_revision")
-    workspace_revision = int(raw_rev) if raw_rev is not None else None
+    for flag in ("restore_task_workspace", "strict_restore", "read_only"):
+        if flag in body and type(body[flag]) is not bool:
+            raise ValueError("invalid_" + flag)
+    restore_flag = body.get("restore_task_workspace", False)
+    delegated = context.get("auth_mode") == "delegated"
+    if body.get("read_only") and not delegated:
+        raise PermissionError("delegation_required")
+    if body.get("strict_restore") and not restore_flag:
+        raise ValueError("strict_restore_requires_workspace")
+    if delegated and restore_flag and body.get("strict_restore") is False:
+        raise ValueError("delegated_strict_restore_required")
+    workspace_revision = body.get("workspace_revision")
+    if workspace_revision is not None and (type(workspace_revision) is not int or workspace_revision < 1):
+        raise ValueError("invalid_workspace_revision")
     client_source = "studio" if body.get("client_source") == "studio" else "standalone"
-    if context.get('auth_mode') == 'delegated':
+    if delegated:
         client_source = 'mcp'
+        from copy import deepcopy
+        from ai4e_viz.modules.dataAssets import request_grant
+        grant = request_grant.get()
+        if not grant or body.get('spec'):
+            raise PermissionError('delegated_spec_forbidden')
+        context = deepcopy(context)
+        context['_session_operation'] = grant.operation_id
         if body.get('read_only') is True:
-            from copy import deepcopy
-            from ai4e_viz.modules.dataAssets import request_grant
-            grant = request_grant.get()
             if not grant or grant.action != 'vis.read' or not restore_flag or not workspace_revision or body.get('spec'):
                 raise PermissionError('private_revision_required')
-            context = deepcopy(context)
             context['_private_operation'] = grant.operation_id
             context['scope']['writable'] = False
-    return runtime.sessions.create(
-        context,
-        spec,
-        restore_task_workspace=restore_flag,
-        workspace_revision=workspace_revision,
-        client_source=client_source,
-        warmup=client_source == "studio" and body.get("warmup") is True,
-    )
+    try:
+        return runtime.sessions.create(
+            context,
+            spec,
+            restore_task_workspace=restore_flag,
+            strict_restore=restore_flag and (delegated or body.get("strict_restore", False)),
+            workspace_revision=workspace_revision,
+            client_source=client_source,
+            warmup=client_source == "studio" and body.get("warmup") is True,
+        )
+    except WorkspaceRestoreIncomplete as exc:
+        return JSONResponse(RestoreConflict(issues=exc.issues).model_dump(), status_code=409)
 
 
 @router.post("/api/phys/sessions/{identity}/commands", summary='执行统一业务命令', response_description='返回更新后的会话状态和操作结果；v2错误保留request_id及实际错误状态。')
@@ -167,6 +214,10 @@ def batch_commands(
     """在单次事务中编排文件加载、三维对象构建与工作台界面更新，修订号按批合并递增。"""
     from .application import _batch_error_status, execute_batch_commands
 
+    from ai4e_viz.modules.dataAssets import request_grant
+    grant = request_grant.get()
+    if grant and body.request_id != grant.operation_id:
+        return JSONResponse({'code': 'operation_id_conflict'}, status_code=409)
     try:
         result = execute_batch_commands(request.app.state.runtime, identity, body)
     except WorkspaceLockedError as exc:

@@ -59,13 +59,20 @@ def write_json(path: Path, value: object) -> None:
 
 
 @contextmanager
-def file_lock(root: Path, name: str):
+def file_lock(root: Path, name: str, *, blocking: bool = True, shared: bool = False):
     """跨进程串行提交；锁位于可清理运行区，不是配置真源。"""
     path = contained(root, f".runtime/locks/{identity(name)}.lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
         try:
-            yield
+            mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+            fcntl.flock(stream, mode if blocking else mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if blocking:
+                raise
+            yield False
+            return
+        try:
+            yield True
         finally:
             fcntl.flock(stream, fcntl.LOCK_UN)

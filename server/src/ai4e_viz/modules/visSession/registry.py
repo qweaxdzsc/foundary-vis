@@ -191,6 +191,7 @@ class SessionRegistry:
         spec: dict,
         *,
         restore_task_workspace: bool = False,
+        strict_restore: bool = False,
         workspace_revision: int | None = None,
         client_source: str = "standalone",
         warmup: bool = False,
@@ -213,14 +214,20 @@ class SessionRegistry:
         if warmup:
             with self.lock:
                 self._check_warmup_capacity()
+        if client_source == "mcp" and not restore_task_workspace:
+            if workspace_revision or read_latest_workspace(task_info["project_id"], task_info["task_id"],
+                                                           scope_root_hint=scope_hint):
+                raise ValueError("workspace_revision_conflict")
         if restore_task_workspace:
             saved_doc = (
                 read_workspace_revision(task_info["project_id"], task_info["task_id"], workspace_revision, scope_root_hint=scope_hint)
                 if workspace_revision is not None
                 else read_latest_workspace(task_info["project_id"], task_info["task_id"], scope_root_hint=scope_hint)
             )
+            if strict_restore and saved_doc is None:
+                raise FileNotFoundError("workspace_not_found")
             if saved_doc is not None:
-                plan = prepare_restore_plan(context, saved_doc)
+                plan = prepare_restore_plan(context, saved_doc, strict_restore=strict_restore)
                 context["bindings"] = _merge_unique_bindings(context.get("bindings") or [], plan["bindings"])
                 context.setdefault("source_origins", {}).update(plan["source_origins"])
                 effective_spec = deepcopy(plan["spec"])
@@ -307,7 +314,8 @@ class SessionRegistry:
             **({"initial_state": {key: value for key, value in initial.items() if key != "snapshot"}}
                if initial is not None and client_source == "studio" else {}),
             "context_id": context["context_id"],
-            **({} if client_source == "mcp" else {"secret": secret}),
+            **({"scene_revision": initial["scene_revision"]} if client_source == "mcp" and initial is not None
+               else {} if client_source == "mcp" else {"secret": secret}),
             "workspace_revision": restored_revision,
             "workspace_updated_at": restored_updated_at,
             "workspace_updated_by": restored_updated_by,

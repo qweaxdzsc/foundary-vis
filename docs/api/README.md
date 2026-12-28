@@ -11,6 +11,8 @@ CLI的 `--ssl-certfile` / `--ssl-keyfile`（或 `AI4E_VIS_SSL_CERTFILE` / `AI4E_
 保留既有v1接口兼容；新增v2统一命令、查询、快照、事件与渲染连接。`/workspace/`由独立React站点交付，Python服务提供业务API和受控Trame/WSLink渲染；其直连`/workspace/`及子路径明确返回503 `frontend_not_served`，不再提供旧HTML。当前接口未增加任意服务器路径、生产Control或MCP能力。
 
 
+委托回执和固定修订恢复见 [VIS 无浏览器 HTTP 接入](DELEGATED_HTTP.md)。
+
 ## 文件打开
 
 - `GET /api/server-files?context_id=…&root_id=…&directory=…&offset=0`：首请求可省根与目录，返回授权根选项、当前相对目录、100条以内的目录/文件及是否还有下一页。只查元数据，不读取网格内容；未知上下文/根、越界返回422，缺失返回404，无权限返回403。
@@ -95,3 +97,8 @@ Studio 宿主模式下，作业清单由 VIS 在 Control 已授权任务的目�
 - `GET /api/task-workspace/data` 接受 `context_id`、`job_id`、`version_id`、`revision`、`index`、`kind`（image、video 或 table）。媒体返回文件，数据沿用原预览协议，支持 `offset` 和 `limit` 分页。
 
 项目和任务来自已授权的 VIS 上下文。接口不接受客户端指定的本地路径。已关联其他作业或版本、源失效、修订缺失或超限时拒绝取数，不回退到其他修订。读取不会创建命名配置、工作台会话或持久导出记录。
+
+
+### 本地委托接口增量
+
+[V16 私有会话、V20 写入、V56 回执、V57 文件及 V49 切面导出](DELEGATED_HTTP.md) 使用独立短期凭据。默认关闭，浏览器调用保留原有权限和操作方式。
