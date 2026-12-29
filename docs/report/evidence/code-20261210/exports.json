@@ -1,0 +1,30 @@
+{
+  "boundary": "generated samples; actual installed Report services/Chromium/ffmpeg; no real Control/VIS/193 acceptance",
+  "exports": {
+    "html": {
+      "status": "succeeded",
+      "bytes": 6552962,
+      "sha256": "d73d785afff177ded3d0085fd4b2e2a08011aa297c7e0c2d59c51b32a13f29d4"
+    },
+    "pdf": {
+      "status": "succeeded",
+      "bytes": 847596,
+      "sha256": "3a26ff3c583b20b0dfaf8c2437ee9b07bd4eb0bbde2f1b44236ead9c9bdabd5d"
+    },
+    "zip": {
+      "status": "succeeded",
+      "bytes": 3964558,
+      "sha256": "9131ba2dcd130547dbb41e331e3bdaf15b459a31eb369724e19bb59b78fc6276"
+    },
+    "docx": {
+      "status": "succeeded",
+      "bytes": 171510,
+      "sha256": "064dd040bac07d939f6d5d9b2184f1349531ca5f48da0f9cf48e8128a3a87c01"
+    },
+    "pptx": {
+      "status": "succeeded",
+      "bytes": 180867,
+      "sha256": "61d1ebdbb7b3b7f42593445340537c810f618464130d03101dcb1ee7addb688d"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+/** 实时相机同步不经过React重绘或HTTP，并对慢网络只保留最新姿态。 */
+import {describe,it,expect,vi} from 'vitest';
+import {CameraLinks,latestCameraDelivery} from '../src/render/cameraLink';
+const pose={position:[1,2,8],focal_point:[1,2,0],view_up:[0,1,0],parallel_scale:3,parallel_projection:true,clipping_range:[.1,100],view_angle:30};
+describe('实时相机副本和交付',()=>{
+ it('同一调用内联动完整姿态，仅作用组内其他视口，解除注册和联动后停止',()=>{const links=new CameraLinks(),a=vi.fn(),b=vi.fn(),c=vi.fn();links.configure([{views:[0,1]}]);links.register(0,a);const release=links.register(1,b);links.register(2,c);links.move(0,pose);expect(b).toHaveBeenCalledExactlyOnceWith(pose);expect(a).not.toHaveBeenCalled();expect(c).not.toHaveBeenCalled();release();links.move(0,pose);expect(b).toHaveBeenCalledTimes(1);links.configure([]);expect(links.linked(0)).toBe(false);});
+ it('旧视口释放不撤销重建后的新接收端',()=>{const links=new CameraLinks(),old=links.register(1,vi.fn()),current=vi.fn();links.configure([{views:[0,1]}]);links.register(1,current);old();links.move(0,pose);expect(current).toHaveBeenCalledOnce();});
+ it('一个在途包加最新帧，flush等最终帧，慢网络不排队全部历史帧',async()=>{let finish!:()=>void;const first=new Promise<void>(resolve=>{finish=resolve;}),send=vi.fn().mockReturnValueOnce(first).mockResolvedValue(undefined),error=vi.fn(),delivery=latestCameraDelivery(send,error);delivery.push(pose);delivery.push({...pose,parallel_scale:4});delivery.push({...pose,parallel_scale:5});expect(send).toHaveBeenCalledTimes(1);let settled=false;const final=delivery.flush().then(()=>{settled=true;});await Promise.resolve();expect(settled).toBe(false);finish();await final;expect(send).toHaveBeenCalledTimes(2);expect(send.mock.calls[1][0].parallel_scale).toBe(5);expect(error).not.toHaveBeenCalled();});
+ it('关闭后不派发排队包，晚到失败不污染新视口',async()=>{let reject!:(error:Error)=>void;const first=new Promise((_r,no)=>{reject=no;}),send=vi.fn(()=>first),error=vi.fn(),delivery=latestCameraDelivery(send,error);delivery.push(pose);delivery.push({...pose,parallel_scale:4});delivery.close();reject(new Error('old socket'));await delivery.flush();expect(send).toHaveBeenCalledTimes(1);expect(error).not.toHaveBeenCalled();});
+});
+
+it('取消手势清未发送姿态，但等待已发送帧回执，工具栏可排在旧帧之后',async()=>{let finish!:()=>void;const send=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;})),delivery=latestCameraDelivery(send,vi.fn());delivery.push(pose);delivery.push({...pose,parallel_scale:9});delivery.clear();finish();await delivery.flush();expect(send).toHaveBeenCalledTimes(1);delivery.close();});

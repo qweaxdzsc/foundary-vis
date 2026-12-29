@@ -1,0 +1,17 @@
+# 使用已具备Python 3.12、VTK/EGL和本包依赖的运行镜像，替换VIS发行包并按需补齐新增开源CAD依赖。
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+ARG INSTALL_CAD_OCP=0
+COPY ai4e_viz-0.2.0-py3-none-any.whl /tmp/ai4e_viz-0.2.0-py3-none-any.whl
+RUN if [ "$INSTALL_CAD_OCP" = "1" ] && ! python -c "import OCP.STEPControl" >/dev/null 2>&1; then \
+      python -m pip install --no-cache-dir --no-deps "cadquery-ocp==8.0.1.1.0" "cadquery-ocp-proxy==8.0.1.1.0"; \
+    fi \
+    && python -m pip install --no-deps --force-reinstall /tmp/ai4e_viz-0.2.0-py3-none-any.whl \
+    && rm /tmp/ai4e_viz-0.2.0-py3-none-any.whl \
+    && python -c "from ai4e_viz.cli import check_workbench_dependencies; check_workbench_dependencies()"
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
+LABEL org.opencontainers.image.source="https://github.com/qweaxdzsc/foundary-vis"
+USER 10001:10001
+CMD ["ai4e-vis", "--host", "0.0.0.0", "--port", "8091", "--runtime-root", "/data/runtime", "--context", "/config/context.json"]

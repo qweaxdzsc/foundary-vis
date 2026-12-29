@@ -1,0 +1,19 @@
+---
+description: 独立Report的来源、固化、权限和离线交付规则
+globs: report/**/*
+alwaysApply: false
+---
+
+# Report开发约定
+
+- 先读根AGENTS、正式架构与 `docs/PRD/report.md`。实施状态只由真实检查与部署证据确认。
+- Python依赖仅在 `report/server/pyproject.toml`，前端依赖仅在 `report/web/package.json`及锁文件；不把Chromium、Office或报告依赖引入VIS。
+- 仅adapters访问Control/VIS；不导入 `ai4e_viz`、Studio源码或Compute，不直连MLflow，不挂载作业目录。跨模块只用公开门面。
+- service只负责协议与装配，模块应用用例控制事务，Repository独占所属SQL；小模块不制造空壳层。Domain不依赖HTTP或存储。
+- 任务权限由Control核验，覆盖所有报告、操作、快照、发布、模板和下载；浏览器的角色、URL、ID和消息都不代替权限。
+- 列目录、预览、固化分开；曲线必须取完原始分页；完整提交前不给成功快照，刷新失败保留旧结果。不填造科学数据。
+- Cookie/CSRF/VIS授权能力只在内存；数据库、日志、检查点和导出不得保留。科学输入递归脱敏，保留来源和规则版本。
+- 固定快照不可改写；布局保存引用。文件使用服务生成的相对存储键、同盘临时文件与原子重命名；不接受任意服务器路径或URL。
+- 每个Python文件/类/函数和TS文件/组件/Hook/函数有中文说明；解释事务、恢复、数值和交互取舍。
+- 后端测试位于 `report/server/tests`，前端在 `report/web/tests`，真实交互在 `report/tests/browser`；使用本仓库既有Python环境、隔离数据根和既有浏览器，不重装共享VIS环境。
+- 只跑受影响检查；保存后新会话重开、导出后下载读回；源码、隔离安装、正式发布、正式网页分别报告。未授权不发布。

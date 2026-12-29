@@ -1,0 +1,16 @@
+/** 工作台表单原语；所有输入均有稳定中文可访问名称。 */
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+/** 短标签和控件组合，提供一致的键盘操作。 */
+export function Row({label,children}:{label:string;children:ReactNode}){return <label className="vis-form-row"><span>{label}</span>{children}</label>;}
+/** 保留负号、小数点及指数的中间文本；完整有限数值才转换，不把空白当0。 */
+function NumericInput({label,value,onChange}:{label:string;value:any;onChange:(value:number|string)=>void}){const [text,setText]=useState(String(value??'')),lastSent=useRef(value);useEffect(()=>{if(value!==lastSent.current)setText(String(value??''));lastSent.current=value;},[value]);const valid=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)&&Number.isFinite(Number(text));return <input aria-label={label} type="text" inputMode="decimal" value={text} aria-invalid={!valid} title={valid?undefined:'请输入完整的有限数值'} onChange={event=>{const next=event.target.value,complete=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(next)&&Number.isFinite(Number(next)),result=complete?Number(next):next;setText(next);lastSent.current=result;onChange(result);}}/>;}
+/** 标量参数使用范围步进框；坐标向量单独支持完整文字编辑。 */
+export function NumberField({label,value,onChange,min,max,step='any'}:{label:string;value:any;onChange:(value:number|string)=>void;min?:number;max?:number;step?:number|string}){return <Row label={label}><input aria-label={label} type="number" value={value??''} min={min} max={max} step={step} onChange={event=>onChange(event.target.value===''?'':Number(event.target.value))}/></Row>;}
+/** 三个独立坐标分量保留原始数值含义。 */
+export function VectorField({label,value,onChange}:{label:string;value:any[];onChange:(value:any[])=>void}){return <Row label={label}><span className="vis-vector">{['X','Y','Z'].map((axis,index)=><NumericInput key={axis} label={`${label} ${axis}`} value={value?.[index]??0} onChange={next=>onChange([0,1,2].map(i=>i===index?next:value?.[i]??0))}/>)}</span></Row>;}
+/** 枚举值与文字展示分开，不在控件里设置业务默认值。 */
+export function SelectField({label,value,options,onChange,multiple=false}:{label:string;value:any;options:({value:string;label:string}|string)[];onChange:(value:any)=>void;multiple?:boolean}){return <Row label={label}><select aria-label={label} value={value??(multiple?[]:'')} multiple={multiple} onChange={event=>onChange(multiple?Array.from(event.target.selectedOptions,x=>x.value):event.target.value)}>{options.map(item=>typeof item==='string'?<option key={item} value={item}>{item}</option>:<option key={item.value} value={item.value}>{item.label}</option>)}</select></Row>;}
+/** 复选操作对键盘和自动验收均公开当前状态。 */
+export function Check({label,value,onChange,disabled=false}:{label:string;value:boolean;onChange:(value:boolean)=>void;disabled?:boolean}){return <label className="vis-check"><input aria-label={label} type="checkbox" checked={!!value} disabled={disabled} onChange={event=>onChange(event.target.checked)}/>{label}</label>;}
+/** 模态框显式关闭，不让迟到请求重新打开旧动作。 */
+export function Dialog({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="vis-modal-backdrop"><section className="vis-modal" role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button aria-label={`关闭${title}`} onClick={onClose}>关闭</button></header>{children}</section></div>;}

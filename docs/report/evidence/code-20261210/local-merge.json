@@ -1,0 +1,26 @@
+{
+  "time_utc": "2026-12-10T18:11:42.013549+00:00",
+  "local_main_merge": "af177d3dc1619d32f91e32a5347a8268c060736f",
+  "parents": [
+    "fe79140481ca5db7a39ea4ea95f54e09d605daca",
+    "2bb7bba431ebaf23c38f6059dc1bcc110a4ea9a8"
+  ],
+  "report_branch": "feat/report-module",
+  "report_branch_head": "2bb7bba431ebaf23c38f6059dc1bcc110a4ea9a8",
+  "report_branch_reachable_from_main": true,
+  "vis_baseline": "fe79140",
+  "vis_business_directories_unchanged": [
+    "frontend",
+    "server",
+    "contracts"
+  ],
+  "merged_tree_matches_report_branch": true,
+  "runtime_tree_matches_image_revision": "93d8bcc20244d4d8f21ed604de09f3f127445c5d",
+  "original_design_files_rechecked": 11,
+  "design_backup": "/Users/jinzonghui/T3_working/.report-backups/design-before-main-20261210T181042Z",
+  "studio_branch": "feat/report-integration",
+  "studio_head": "521cbcfb59c958ac25d606e8f0913df5dcd97d41",
+  "studio_main_merged": false,
+  "remote_pushed": false,
+  "deployed": false
+}

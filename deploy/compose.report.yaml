@@ -1,0 +1,28 @@
+# 单独启动报告并加入既有VIS网络；不会重建VIS或改动其作业数据挂载。
+services:
+  dojo-report:
+    image: ${REPORT_IMAGE:?请指定已验证的报告镜像}
+    init: true
+    restart: unless-stopped
+    env_file:
+      - ${REPORT_ENV_FILE:?请指定报告实例配置文件}
+    volumes:
+      - type: bind
+        source: ${REPORT_DATA_DIR:?请指定数据盘上的独立POSIX报告目录}
+        target: /data
+        bind:
+          create_host_path: false
+    networks:
+      vis:
+        aliases: [dojo-report]
+    expose: ["8092"]
+    shm_size: 512m
+    mem_limit: 4g
+    cpus: 2
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  vis:
+    external: true
+    name: ${REPORT_NETWORK:?请指定既有VIS网络名}

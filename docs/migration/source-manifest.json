@@ -1,0 +1,628 @@
+{
+  "date": "2026-11-20",
+  "source_repository": "/Users/zonghui/work/new_code_project/AI4E_Dojo",
+  "source_package": "packages/ai4e-viz",
+  "target_directory": "/Users/zonghui/work/new_code_project/dojo_vis",
+  "scope": "independent six-module VIS package; documents and local git only",
+  "entries": [
+    {
+      "source": "AGENTS.md",
+      "source_sha256": "d56fa37d05c13249539e8363312b36ce96c42c63a7ed2d44c440be00bc3fe8c7",
+      "target": "AGENTS.md",
+      "action": "adapted"
+    },
+    {
+      "source": ".cursor/rules/clarify-before-execute.mdc",
+      "source_sha256": "8ef673aacb4ddac667e7c26a7910465c5f9493538d545df67fe187386fa7bb9c",
+      "target": ".cursor/rules/clarify-before-execute.mdc",
+      "action": "copied_unchanged"
+    },
+    {
+      "source": ".cursor/rules/error-log.mdc",
+      "source_sha256": "78185a4dcfa8183e6dd45e133f8e056db75467c9716667f4ded4bc200e4d4088",
+      "target": ".cursor/rules/error-log.mdc",
+      "action": "copied_unchanged"
+    },
+    {
+      "source": ".cursor/rules/lessons.mdc",
+      "source_sha256": "b3179020bad682d7d9c983811283f5752748284b3301f3cd2c6c3113ecb3dffc",
+      "target": ".cursor/rules/lessons.mdc",
+      "action": "copied_unchanged"
+    },
+    {
+      "source": ".cursor/rules/project-context-entry.mdc",
+      "source_sha256": "d0178e4defc6b217f4dfb41565dcbfa4e16e59b4651020f114e6de3649b81af1",
+      "target": ".cursor/rules/project-context-entry.mdc",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/ai4e-vis-backend.mdc",
+      "source_sha256": "471c7b1ee4dc946387726ef3954477abd7cde1db858167030903489daf84f859",
+      "target": ".cursor/rules/ai4e-vis-backend.mdc",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/ai4e-vis-frontend.mdc",
+      "source_sha256": "fe1e4634d12c644420ee2802e113f36708aa79a61a0b17aa57ca886582abe845",
+      "target": ".cursor/rules/ai4e-vis-frontend.mdc",
+      "action": "adapted"
+    },
+    {
+      "source": ".cursor/rules/ai4e-algorithm-architecture.mdc",
+      "source_sha256": "78ab01314921d6129a70820b724162d9ffa57006fd50919b6a1ea4673d705f6d",
+      "target": ".cursor/rules/ai4e-algorithm-architecture.mdc",
+      "action": "adapted"
+    },
+    {
+      "source": ".cursor/rules/prd-writing.mdc",
+      "source_sha256": "abcdb0cce8e8f199edb57643811cf293c2e9e0db3a52686ef77ada43b48ad822",
+      "target": ".cursor/rules/prd-writing.mdc",
+      "action": "adapted"
+    },
+    {
+      "source": ".cursor/rules/plan-business-alignment.mdc",
+      "source_sha256": "5c3381df30258f592d8bcea48f961134152412f48e0df4ddb99edb0b3037b594",
+      "target": ".cursor/rules/plan-business-alignment.mdc",
+      "action": "adapted"
+    },
+    {
+      "source": "docs/PRD/README.md",
+      "source_sha256": "7bab3d4a83c366ca37eb66cd7e3edc1c677313c4d190c2ef8a80cc2044eeb3bb",
+      "target": "docs/PRD/README.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/dataAssets.md",
+      "source_sha256": "a11a89035238b5c65a6c4487d97e0b2882d4f903cac0f501e6299521c3161797",
+      "target": "docs/PRD/dataAssets.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visTaskManage.md",
+      "source_sha256": "2325159b797eb36eafb6c8a284d9ee4b3ee6efa58ed7f92edaa7d37f2213a29c",
+      "target": "docs/PRD/visTaskManage.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visDatasets.md",
+      "source_sha256": "912c26fa1c3819f9e236b933d71a021406ccbc645ee9010fce2a5812262f627d",
+      "target": "docs/PRD/visDatasets.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visPhysField.md",
+      "source_sha256": "d416feaad2197d09bbd661f6325d80ec09aa59b2558963c10965d3f7af63f58d",
+      "target": "docs/PRD/visPhysField.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visIO.md",
+      "source_sha256": "7df235b7c79dcfe83d0dcde23c1e94cdda170e28d084377a289ddeb3c58d6e39",
+      "target": "docs/PRD/visIO.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visEngine.md",
+      "source_sha256": "53a66d5b59535af9daa915c53ad47ca30e4bc592e0164127e1f71017e2d5ffe1",
+      "target": "docs/PRD/visEngine.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/architecture/architecture.md",
+      "source_sha256": "86e580d8a7b93413e069b4f2848992d8bd893eb387a22b4742a931d7b3b3cca4",
+      "target": "docs/architecture/architecture.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/architecture/README.md",
+      "source_sha256": "d07ce0923cddd91eb456cc7c47766c80dfc82d02c763bd4e59adc8e70a0ab468",
+      "target": "docs/architecture/README.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/dataAssets.md",
+      "source_sha256": "8d6ee50b3f8c4ef1bd315a81fc708cac64b5fbb5a5aa5dbe2b2cebf3adb4801a",
+      "target": ".context/modules/dataAssets.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visTaskManage.md",
+      "source_sha256": "697187f1d5b7448d586fbbbd8d730cab030deab9427290176ad05a9ead08a789",
+      "target": ".context/modules/visTaskManage.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visDatasets.md",
+      "source_sha256": "23514c5e1e9043fe15ba4d06d82138c0c806cd0478978fcaeca6c9a8a600b7ad",
+      "target": ".context/modules/visDatasets.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visPhysField.md",
+      "source_sha256": "8c802e30eb914f574cf78fdf71d263837f9e9d8fa84048f67fc61cfb52e331ee",
+      "target": ".context/modules/visPhysField.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visIO.md",
+      "source_sha256": "473b76d309241692667d50e6f167819e769865ce5334f6aba5fb1f4e254af667",
+      "target": ".context/modules/visIO.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visEngine.md",
+      "source_sha256": "0863d8d61691b2e93954988bbbda36d6d069ec10edae94a7fd48efdc3f139efd",
+      "target": ".context/modules/visEngine.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visPhysField/fieldVisualization.md",
+      "source_sha256": "878208b7f980c7126510a1b7a78350ebfe9178338db870ab85ca950444409f43",
+      "target": ".context/modules/visPhysField/fieldVisualization.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visPhysField/dataExtraction.md",
+      "source_sha256": "8168e65912c7c83d84c47d917e94b662fe06319dd766ddd47282c09c70ee1d0e",
+      "target": ".context/modules/visPhysField/dataExtraction.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visPhysField/dataOverview.md",
+      "source_sha256": "2f42a5a2e5670ddd5ca079931f5baeae13e21067345e560f013ef212b47e72cc",
+      "target": ".context/modules/visPhysField/dataOverview.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visPhysField/index.md",
+      "source_sha256": "847651f796d2cc2119cca71f5a97af0d05575079d80b5537e5729c269b6c6368",
+      "target": ".context/modules/visPhysField/index.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/backend-architecture.md",
+      "source_sha256": "5d29a7b41589f2694e49c73e914f708202d44ca062dd06023522fd6596fb0af9",
+      "target": ".context/modules/backend-architecture.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/frontend-architecture.md",
+      "source_sha256": "0c1d32d94f103110afcdb0ff043f46325bac138136e5ed292ee18eb432c51891",
+      "target": ".context/modules/frontend-architecture.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/physical-field-engine.md",
+      "source_sha256": "fa585c5ce4d51a05a9da9c63ca55c8cdf4176e0f3884c058da1b57824a64e9d9",
+      "target": ".context/modules/physical-field-engine.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/task-data-io.md",
+      "source_sha256": "a4f0f1f397b92602ac469cec9898dcd802226e8c5fadcea2d6d1dc385a10b4be",
+      "target": ".context/modules/task-data-io.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/storage-observability.md",
+      "source_sha256": "3dbf332abdc8503df6aef8b14458c1bc298f44d08ea42ffdc64e8b76ba8fbcba",
+      "target": ".context/modules/storage-observability.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/index.md",
+      "source_sha256": "32cfd8b79dac95fe41d0a52d0bc65087786288d77b7dea02041cc49d9d9ce35b",
+      "target": ".context/index.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/api-registry.md",
+      "source_sha256": "a9a08e83c5c68bb45d3c8831cfec0099188e9f416f245d8e4cec1073bf151352",
+      "target": ".context/api-registry.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/api/README.md",
+      "source_sha256": "be90b752aeb395d7f0311c7dced98ea89d82e46f3969d5437a741116f6cb76dd",
+      "target": "docs/api/README.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/data-provenance-and-storage.md",
+      "source_sha256": "9c1dfa2bbf81aadc1d5b5d40107e991d0e2197098ce3b19389cff887290be875",
+      "target": "docs/data-provenance-and-storage.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/testing/BASELINE.md",
+      "source_sha256": "8d331ec7252c3ed993e6a66b3a52185a60cbcc3c4f8e50e30d2c4ba77f466259",
+      "target": "docs/testing/BASELINE.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/testing/EXCEL_FEATURE_TEST_MATRIX.md",
+      "source_sha256": "6879cdd09b117e213f57fd02f8a2a073ce3a5b16d3ac076ed5702111f5fa3bb6",
+      "target": "docs/testing/EXCEL_FEATURE_TEST_MATRIX.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/AgentsTeam/pm-agent-guidelines.md",
+      "source_sha256": "74a96cd1f6254896ace0cde32a3487eec5abe9b6aab5827723a4b98bf79f1fd3",
+      "target": "docs/AgentsTeam/pm-agent-guidelines.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/AgentsTeam/research-agent-guidelines.md",
+      "source_sha256": "a3c431a236586ce4fe08a380c8f4de254e3421caa61b0d33140dd52231171b65",
+      "target": "docs/AgentsTeam/research-agent-guidelines.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/AgentsTeam/test-agent-guidelines.md",
+      "source_sha256": "685776058044a3e68c6ed4ec731d469b70f19a0fdd5bc8bc685603b69f8fd0a2",
+      "target": "docs/AgentsTeam/test-agent-guidelines.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/dojo-integration.md",
+      "source_sha256": "90c8e195e5b5ba51df13174037b57d74722b2994c7441374b79a1f6db2a21771",
+      "target": "docs/migration/dojo-integration.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/README.md",
+      "source_sha256": "fede8b014e0aca133d38ec2332cabba01170d68d738f65e705959a5d07f2de77",
+      "target": "docs/migration/README.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/MODULAR_REFACTOR_PLAN.md",
+      "source_sha256": "1a571afcc636b1288234a703378f7ba97cb0f8d134095a18116d5ff1c6a461fc",
+      "target": "docs/migration/MODULAR_REFACTOR_PLAN.md",
+      "action": "adapted"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/CHANGELOG.md",
+      "source_sha256": "2603ff729ce7a0b23880d3de67bd12ff0b9f66b20a620dfb6f36692f54e0ef00",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/CHANGELOG.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/MCP.md",
+      "source_sha256": "4924f8f824bbe07435a3472bfedd430bcc26a4bc05d0d2566117fafa8e34b94e",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/MCP.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/README.md",
+      "source_sha256": "0fb2d97e51e40ae6c83e6c5b8e6df4778733cbfbfc3e029716a40aa1273eea31",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/README.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/automation.md",
+      "source_sha256": "f033c991953a0fb8b60aaf05cad8afcc3ad471a0b45e58b44cf30a3f449143f2",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/automation.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/reportDesigner.md",
+      "source_sha256": "f1636192e3da1fb4592800c61831a3902ca150c2ded96c421b1bc49a1b7f0f99",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/reportDesigner.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/reportManage.md",
+      "source_sha256": "a2b4ffea1034d52eb1481a5a4816aaa8408d741c1732dceacad81a8b06e2d7c3",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/reportManage.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visConvertor.md",
+      "source_sha256": "4fc9aae3ab20fa0da497f7bf5426b9a54e389923abf8bb90abc06a02059ab5cd",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/visConvertor.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visFigure.md",
+      "source_sha256": "1df86f1414a1d7a73a97983150cc202b99a2c66628fc561537f6ad61e8532f11",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/visFigure.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/PRD/visGeometry.md",
+      "source_sha256": "38bdee20d029e90e2da04002d675e7500967fd4995f0360ef7a3a4bb4ff26800",
+      "target": "docs/migration/history/dojo-vis-package/docs/PRD/visGeometry.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/MODULAR_REFACTOR_PLAN.md",
+      "source_sha256": "1a571afcc636b1288234a703378f7ba97cb0f8d134095a18116d5ff1c6a461fc",
+      "target": "docs/migration/history/dojo-vis-package/docs/migration/MODULAR_REFACTOR_PLAN.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/file-inventory.md",
+      "source_sha256": "d05bc2e118d9a9783753fa4837d54b7e7f653150b8f6607cf9a04fcc0a9f3f42",
+      "target": "docs/migration/history/dojo-vis-package/docs/migration/file-inventory.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/source-manifest.json",
+      "source_sha256": "248a4d0e4b7d55f1fdc3181f9dfd662f01ecea8c7c4d0db333cf145acd1a6003",
+      "target": "docs/migration/history/dojo-vis-package/docs/migration/source-manifest.json",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/testing/BASELINE.md",
+      "source_sha256": "8d331ec7252c3ed993e6a66b3a52185a60cbcc3c4f8e50e30d2c4ba77f466259",
+      "target": "docs/migration/history/dojo-vis-package/docs/testing/BASELINE.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/testing/EXCEL_FEATURE_TEST_MATRIX.md",
+      "source_sha256": "6879cdd09b117e213f57fd02f8a2a073ce3a5b16d3ac076ed5702111f5fa3bb6",
+      "target": "docs/migration/history/dojo-vis-package/docs/testing/EXCEL_FEATURE_TEST_MATRIX.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/MCP.md",
+      "source_sha256": "ddc89713d72b0c481c878dcca90e7a93b15729d28f95178b97d3b0a1fec6519d",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/MCP.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/automation-mcp.md",
+      "source_sha256": "a50011a55a22fd1d21617546c767c301118132f0b5ab88d7a6f52aa59a592c12",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/automation-mcp.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/automation.md",
+      "source_sha256": "cd8a3b52a279bf373b13adad9326834c2e6fdfd1dd633153b030a811c46371eb",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/automation.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/geometry-figure-convertor.md",
+      "source_sha256": "37bf6a006613c2e4108bcabe8638c95fc1838d98308f3533d7db38d35c0f7b3f",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/geometry-figure-convertor.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/reportDesigner.md",
+      "source_sha256": "249650ce73cd4a80581d84379cf6de57855ddf3ba7c898f8113102c307c117ad",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/reportDesigner.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/reportManage.md",
+      "source_sha256": "a2d12d9343a44a07da13a1188f8f4da140bd2303d615bbd5be54ee5aafbed276",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/reportManage.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/reporting.md",
+      "source_sha256": "3ab7f187437f10e62c338a44e9d7a90f83f4cd17037729cfadee7e8987aad716",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/reporting.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visConvertor.md",
+      "source_sha256": "60980eb47cb16adab89169e6c0b4cfb529be1106ab229bdf31f98b80c89c76e8",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/visConvertor.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visFigure.md",
+      "source_sha256": "be4119dc0a20f680332b8b0b8c5ac47fd4f2a3631dc132d89d80e4e9008dd4a9",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/visFigure.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": "packages/ai4e-viz/.context/modules/visGeometry.md",
+      "source_sha256": "fa92bb98ae9d93d153205ad12237b2c36c9db6ac5f7ffeb005695763bbfef48e",
+      "target": "docs/migration/history/dojo-vis-package/.context/modules/visGeometry.md",
+      "action": "archived_verbatim",
+      "reason": "旧完整VIS范围或历史执行证据；不作为独立六模块现行规范、源码能力或操作命令"
+    },
+    {
+      "source": ".context/mvp/vis-migration-acceptance.md",
+      "source_sha256": "6fda3f950995549852ba3381ab523e1c940ba4f5231aa84a1653100192f1ecd0",
+      "target": "docs/migration/history/dojo-context/vis-migration-acceptance.md",
+      "action": "archived_verbatim",
+      "reason": "原Dojo的VIS相关验收，仅保留历史；链接以原项目相对布局为背景，不作为当前包执行入口"
+    },
+    {
+      "source": ".context/mvp/phys-workbench-acceptance.md",
+      "source_sha256": "237d5470aa764d6ededfbe2d3e2606cc3793b5e04b5a63bbbbed41c680e01188",
+      "target": "docs/migration/history/dojo-context/phys-workbench-acceptance.md",
+      "action": "archived_verbatim",
+      "reason": "原Dojo的VIS相关验收，仅保留历史；链接以原项目相对布局为背景，不作为当前包执行入口"
+    },
+    {
+      "source": ".context/mvp/physical-post-abilities-acceptance.md",
+      "source_sha256": "8abc4e593c44572e8f69f6384590a56a283233c4110a7fa3bc0fcbbf2c76852d",
+      "target": "docs/migration/history/dojo-context/physical-post-abilities-acceptance.md",
+      "action": "archived_verbatim",
+      "reason": "原Dojo的VIS相关验收，仅保留历史；链接以原项目相对布局为背景，不作为当前包执行入口"
+    },
+    {
+      "source": ".context/mvp/post-workspace-acceptance.md",
+      "source_sha256": "888105bc45105f873078ac0c2a7a72e1d3c33ddab7f1306f04379158f6d6c513",
+      "target": "docs/migration/history/dojo-context/post-workspace-acceptance.md",
+      "action": "archived_verbatim",
+      "reason": "原Dojo的VIS相关验收，仅保留历史；链接以原项目相对布局为背景，不作为当前包执行入口"
+    },
+    {
+      "source": ".context/mvp/web-visualization-acceptance.md",
+      "source_sha256": "dbd5e6ebe89dc72efb5adae0fb27391535d3eb98687039874f002959cc818e2d",
+      "target": "docs/migration/history/dojo-context/web-visualization-acceptance.md",
+      "action": "archived_verbatim",
+      "reason": "原Dojo的VIS相关验收，仅保留历史；链接以原项目相对布局为背景，不作为当前包执行入口"
+    },
+    {
+      "source": ".cursor/rules/ai4e-backend-ddd.mdc",
+      "source_sha256": "384ef5f56cacb162bb43d7e12817ba5ac5c84381adb939afd8420604763bbd7b",
+      "target": ".cursor/rules/ai4e-vis-backend.mdc",
+      "action": "merged_into",
+      "reason": "保持单一规范入口，按独立VIS路径调整，避免根/包双层规则冲突"
+    },
+    {
+      "source": ".cursor/rules/ai4e-web-architecture.mdc",
+      "source_sha256": "78eedf2c6e5b9a15a9203451ed3fbcfef1cfb2e1c26c16577b3e963e786e560d",
+      "target": ".cursor/rules/ai4e-vis-frontend.mdc",
+      "action": "merged_into",
+      "reason": "保持单一规范入口，按独立VIS路径调整，避免根/包双层规则冲突"
+    },
+    {
+      "source": ".cursor/rules/ai4e-vis-backend.mdc",
+      "source_sha256": "d6d35069f93accea64f7b0bd06f7762a27eadc3b4654f149824e97e19ec531d6",
+      "target": ".cursor/rules/ai4e-vis-backend.mdc",
+      "action": "merged_into",
+      "reason": "保持单一规范入口，按独立VIS路径调整，避免根/包双层规则冲突"
+    },
+    {
+      "source": ".cursor/rules/ai4e-vis-frontend.mdc",
+      "source_sha256": "bf85a974d1f044f2cb344b48466a2cef058f68d05557e70d9f7585db60fa4ed6",
+      "target": ".cursor/rules/ai4e-vis-frontend.mdc",
+      "action": "merged_into",
+      "reason": "保持单一规范入口，按独立VIS路径调整，避免根/包双层规则冲突"
+    },
+    {
+      "source": ".cursor/rules/ai4e-vis-context.mdc",
+      "source_sha256": "5a55f9541391fe2f0350f6a0b4e816b0de82fae846ba677a4fa642baab423d26",
+      "target": ".cursor/rules/project-context-entry.mdc",
+      "action": "merged_into",
+      "reason": "保持单一规范入口，按独立VIS路径调整，避免根/包双层规则冲突"
+    },
+    {
+      "source": ".cursor/rules/ai4e-task-architecture.mdc",
+      "source_sha256": "5a4f00e7765308db53d2518790c89186ac0dafa17737545d5520dabb3a416842",
+      "target": null,
+      "action": "excluded",
+      "reason": "Dojo任务或研究recipe职责不属于独立VIS"
+    },
+    {
+      "source": ".cursor/rules/ai4e-recipe-authoring.mdc",
+      "source_sha256": "0acf74181b703924813550c718f75638f3e6c3150b8878af29dccb4781dfe3c9",
+      "target": null,
+      "action": "excluded",
+      "reason": "Dojo任务或研究recipe职责不属于独立VIS"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/clarify-before-execute.mdc",
+      "source_sha256": "8ef673aacb4ddac667e7c26a7910465c5f9493538d545df67fe187386fa7bb9c",
+      "target": ".cursor/rules/clarify-before-execute.mdc",
+      "action": "merged_into",
+      "reason": "以根Dojo现行公共规范和包内VIS专项规范合并，单包不保留重复规范"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/error-log.mdc",
+      "source_sha256": "78185a4dcfa8183e6dd45e133f8e056db75467c9716667f4ded4bc200e4d4088",
+      "target": ".cursor/rules/error-log.mdc",
+      "action": "merged_into",
+      "reason": "以根Dojo现行公共规范和包内VIS专项规范合并，单包不保留重复规范"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/lessons.mdc",
+      "source_sha256": "b3179020bad682d7d9c983811283f5752748284b3301f3cd2c6c3113ecb3dffc",
+      "target": ".cursor/rules/lessons.mdc",
+      "action": "merged_into",
+      "reason": "以根Dojo现行公共规范和包内VIS专项规范合并，单包不保留重复规范"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/plan-business-alignment.mdc",
+      "source_sha256": "8c3c7166aa04da1557804645023d78183f4329aba868edb12b1e7f3fbcbe24f2",
+      "target": ".cursor/rules/plan-business-alignment.mdc",
+      "action": "merged_into",
+      "reason": "以根Dojo现行公共规范和包内VIS专项规范合并，单包不保留重复规范"
+    },
+    {
+      "source": "packages/ai4e-viz/.cursor/rules/project-context-entry.mdc",
+      "source_sha256": "3259733c8d54455a49ad46cfd2aaf21b71d29291650f0e7b759f4e44eb71b6de",
+      "target": ".cursor/rules/project-context-entry.mdc",
+      "action": "merged_into",
+      "reason": "以根Dojo现行公共规范和包内VIS专项规范合并，单包不保留重复规范"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/compose/PRD.md",
+      "source_sha256": "18d530a23f8f070c68715c61543cb9b23c4715adb9df9109159254e60357d409",
+      "target": null,
+      "action": "excluded",
+      "reason": "原算法库的已裁剪目录不属于当前工作台；不迁移不存在模块的现行产品承诺"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/inspect/PRD.md",
+      "source_sha256": "0509164d9dafc85b6aacae83f4da9d47d5c32bb8882f40647535f7279c2ee1d9",
+      "target": "docs/PRD/visDatasets.md",
+      "action": "merged_into",
+      "reason": "实际读取/转换辅助并入现有读取模块范围，不建立第二套包级PRD"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/pipeline/PRD.md",
+      "source_sha256": "c4754733b69d767fc10dc045802b560f5c4e82235fb9074a7a3d6f814dff51ca",
+      "target": "docs/PRD/visDatasets.md",
+      "action": "merged_into",
+      "reason": "实际读取/转换辅助并入现有读取模块范围，不建立第二套包级PRD"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/preview/PRD.md",
+      "source_sha256": "c4c0c3081d6fa17d31f16a5cb92c157c15ca18ddf0040804d9c6566b11a1d7b8",
+      "target": null,
+      "action": "excluded",
+      "reason": "原算法库的已裁剪目录不属于当前工作台；不迁移不存在模块的现行产品承诺"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/render/PRD.md",
+      "source_sha256": "b2a77953b6357f7688c10cdfcefac06c127b823ecbb73abfda0b8e57be4e25f2",
+      "target": null,
+      "action": "excluded",
+      "reason": "原算法库的已裁剪目录不属于当前工作台；不迁移不存在模块的现行产品承诺"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/runtime/PRD.md",
+      "source_sha256": "e629bb7ccdab0f6be385b0501eeb8a6ef3f0fefd26940fd0cf10e2d5cd941e55",
+      "target": null,
+      "action": "excluded",
+      "reason": "原算法库的已裁剪目录不属于当前工作台；不迁移不存在模块的现行产品承诺"
+    },
+    {
+      "source": "docs/PRD/ai4e-viz/serialization/PRD.md",
+      "source_sha256": "6e6b787da7518f845fe8eb34c7a19f00e32ee51bd796fc579f7fb6eb1ad3b425",
+      "target": null,
+      "action": "excluded",
+      "reason": "原算法库的已裁剪目录不属于当前工作台；不迁移不存在模块的现行产品承诺"
+    },
+    {
+      "source": "packages/ai4e-viz/docs/migration/file-inventory.md",
+      "source_sha256": "d05bc2e118d9a9783753fa4837d54b7e7f653150b8f6607cf9a04fcc0a9f3f42",
+      "target": "docs/migration/file-inventory.md",
+      "action": "adapted",
+      "reason": "沿用文件清单表格式，按当前独立VIS真实文件重建导航"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "axes": "viewport.axes.orientation.visibility.update",
+  "camera": {
+    "mouse": "viewport.mouse.interaction",
+    "pose": "viewport.camera.pose",
+    "reset": "viewport.camera.reset",
+    "topic": "viewport.camera.subscription",
+    "update": "viewport.camera.update"
+  },
+  "connection_fields": [
+    "view_id",
+    "mode",
+    "render_window_id",
+    "ws_url",
+    "secret",
+    "protocol_version",
+    "revision"
+  ],
+  "geometry": {
+    "array": "viewport.geometry.array.get",
+    "state": "viewport.geometry.view.get.state",
+    "subscribe": "viewport.geometry.view.observer.add",
+    "topic": "viewport.geometry.view.subscription",
+    "unsubscribe": "viewport.geometry.view.observer.remove"
+  },
+  "image": {
+    "format": "jpeg",
+    "push": "viewport.image.push",
+    "subscribe": "viewport.image.push.observer.add",
+    "topic": "viewport.image.push.subscription",
+    "unsubscribe": "viewport.image.push.observer.remove"
+  },
+  "invalid_view": "reject-no-active-fallback",
+  "protocol_version": "1",
+  "remote_only": [
+    "surface_lic",
+    "shadows"
+  ],
+  "render_modes": [
+    "local",
+    "remote"
+  ],
+  "transport": "wslink-msgpack-chunked",
+  "view_identity": "session-scoped-render-window"
+}

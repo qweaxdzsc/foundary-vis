@@ -1,0 +1,30 @@
+version: 2.1
+jobs:
+  package-regression:
+    docker:
+      - image: cimg/python:3.12-node
+    steps:
+      - checkout
+      - run:
+          name: Install standalone package and test runtime
+          command: |
+            python -m pip install uv
+            uv venv --python 3.12
+            uv pip install --python .venv/bin/python . pytest
+      - run:
+          name: Python and real VTK regression
+          command: .venv/bin/python -P -m pytest tests -q --junitxml=test-results/python.xml
+      - run:
+          name: Browser scripts regression
+          command: node --test tests/client/*.cjs
+      - run:
+          name: Build standalone wheel
+          command: uv build --wheel
+      - store_test_results:
+          path: test-results
+      - store_artifacts:
+          path: dist
+workflows:
+  standalone-vis:
+    jobs:
+      - package-regression

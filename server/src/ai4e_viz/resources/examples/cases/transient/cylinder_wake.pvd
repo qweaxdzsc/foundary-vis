@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<VTKFile type="Collection" version="0.1">
+  <Collection>
+    <DataSet timestep="0.0" part="0" file="cylinder_wake/step_00.vti"/>
+    <DataSet timestep="0.1" part="0" file="cylinder_wake/step_01.vti"/>
+    <DataSet timestep="0.2" part="0" file="cylinder_wake/step_02.vti"/>
+    <DataSet timestep="0.3" part="0" file="cylinder_wake/step_03.vti"/>
+    <DataSet timestep="0.4" part="0" file="cylinder_wake/step_04.vti"/>
+    <DataSet timestep="0.5" part="0" file="cylinder_wake/step_05.vti"/>
+    <DataSet timestep="0.6" part="0" file="cylinder_wake/step_06.vti"/>
+    <DataSet timestep="0.7" part="0" file="cylinder_wake/step_07.vti"/>
+  </Collection>
+</VTKFile>

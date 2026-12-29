@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<VTKFile type="Collection" version="0.1">
+  <Collection>
+    <DataSet timestep="0.0" part="0" file="thermal_diffusion/step_00.vtu"/>
+    <DataSet timestep="0.1" part="0" file="thermal_diffusion/step_01.vtu"/>
+    <DataSet timestep="0.2" part="0" file="thermal_diffusion/step_02.vtu"/>
+    <DataSet timestep="0.3" part="0" file="thermal_diffusion/step_03.vtu"/>
+    <DataSet timestep="0.4" part="0" file="thermal_diffusion/step_04.vtu"/>
+    <DataSet timestep="0.5" part="0" file="thermal_diffusion/step_05.vtu"/>
+  </Collection>
+</VTKFile>

@@ -1,0 +1,44 @@
+{
+  "name": "@foundry/report",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Foundry任务科学报告搭建与离线阅读器",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 28093 --strictPort",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build && vite build --config vite.offline.config.ts && node scripts/offline-shell.mjs",
+    "generate": "node scripts/generate-client.mjs",
+    "contracts:check": "node scripts/generate-client.mjs --check"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/noto-sans-sc": "5.3.1",
+    "@kitware/vtk.js": "34.16.2",
+    "@tiptap/react": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "antd": "6.7.0",
+    "echarts": "6.1.0",
+    "lucide-react": "1.61.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-grid-layout": "2.4.0",
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@types/node": "25.9.9",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "jsdom": "29.1.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.6",
+    "vitest": "5.0.5"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.9.0"
+}

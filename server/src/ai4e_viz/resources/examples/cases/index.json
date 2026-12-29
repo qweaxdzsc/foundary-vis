@@ -1,0 +1,516 @@
+[
+ {
+  "id": "mesh-vtk-beam",
+  "name": "悬臂梁位移与应力（VTK 旧格式 · 六面体）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/cantilever_beam.vtk",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtu-block",
+  "name": "侧边受热方块四面体网格（VTU）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/heated_block_tets.vtu",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtp-sphere",
+  "name": "圆球表面压力系数（VTP）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/sphere_pressure.vtp",
+  "extras": []
+ },
+ {
+  "id": "mesh-vti-plume",
+  "name": "三维热羽流体数据（VTI）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/thermal_plume.vti",
+  "extras": []
+ },
+ {
+  "id": "mesh-vts-annulus",
+  "name": "环形通道曲线网格速度场（VTS）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/annulus_channel.vts",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtr-boundary",
+  "name": "边界层加密直线网格温度（VTR）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/boundary_layer.vtr",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtkhdf-plate",
+  "name": "带孔平板应力（VTKHDF）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/plate_with_hole.vtkhdf",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtkh5-fin",
+  "name": "翅片表面换热系数（VTKH5）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/cooling_fin.vtkh5",
+  "extras": []
+ },
+ {
+  "id": "mesh-vtm-assembly",
+  "name": "多块装配：外壳与内芯（VTM）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/assembly.vtm",
+  "extras": [
+   "mesh/assembly"
+  ],
+  "blocks": [
+   {
+    "block": 0,
+    "name": "外壳"
+   },
+   {
+    "block": 1,
+    "name": "内芯"
+   }
+  ]
+ },
+ {
+  "id": "mesh-pvd-wave",
+  "name": "平板表面波高 5 个时间步（PVD）",
+  "category": "mesh",
+  "view": "mesh",
+  "path": "mesh/surface_wave.pvd",
+  "extras": [
+   "mesh/surface_wave"
+  ],
+  "time_steps": 5
+ },
+ {
+  "id": "transient-pvd-wake",
+  "name": "圆柱绕流卡门涡街 · 8 帧（PVD + VTI）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/cylinder_wake.pvd",
+  "extras": [
+   "transient/cylinder_wake"
+  ],
+  "time_steps": 8
+ },
+ {
+  "id": "transient-pvd-heat",
+  "name": "三维热传导瞬态扩散 · 6 帧（PVD + VTU）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/thermal_diffusion.pvd",
+  "extras": [
+   "transient/thermal_diffusion"
+  ],
+  "time_steps": 6
+ },
+ {
+  "id": "transient-pvd-vtm",
+  "name": "多块流固耦合瞬态 · 5 帧（PVD + 多块 VTM）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/coupled_blocks.pvd",
+  "extras": [
+   "transient/coupled_blocks"
+  ],
+  "time_steps": 5
+ },
+ {
+  "id": "transient-vtkhdf-wave",
+  "name": "单文件瞬态行波场 · 8 帧（VTKHDF）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/traveling_wave.vtkhdf",
+  "extras": [],
+  "time_steps": 8
+ },
+ {
+  "id": "transient-vtkh5-pulse",
+  "name": "单文件三维脉动温度 · 6 帧（VTKH5）",
+  "category": "transient",
+  "view": "mesh",
+  "path": "transient/thermal_pulse.vtkh5",
+  "extras": [],
+  "time_steps": 6
+ },
+ {
+  "id": "model3d-stl-flange",
+  "name": "阶梯圆筒法兰（STL）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/mounting_flange.stl",
+  "extras": []
+ },
+ {
+  "id": "model3d-obj-torus",
+  "name": "光滑三维圆环面（OBJ）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/torus_ring.obj",
+  "extras": []
+ },
+ {
+  "id": "model3d-ply-polyhedron",
+  "name": "顶点彩色多面体网格（PLY）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/colored_polyhedron.ply",
+  "extras": []
+ },
+ {
+  "id": "model3d-glb-capsule",
+  "name": "流线型返回舱实体（GLB）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/aerospace_capsule.glb",
+  "extras": []
+ },
+ {
+  "id": "model3d-gltf-bracket",
+  "name": "阶梯支架模型（glTF）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/stepped_bracket.gltf",
+  "extras": []
+ },
+ {
+  "id": "model3d-off-geodesic",
+  "name": "测地多面体外壳（OFF）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/geodesic_shell.off",
+  "extras": []
+ },
+ {
+  "id": "model3d-step-block",
+  "name": "开源 CAD 锥台壳体（STEP）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/cad_frustum.step",
+  "extras": []
+ },
+ {
+  "id": "model3d-stp-cylinder",
+  "name": "开源 CAD 轴套实体（STP）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/cad_sleeve.stp",
+  "extras": []
+ },
+ {
+  "id": "model3d-iges-cone",
+  "name": "开源 CAD 喷管锥体（IGES）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/cad_nozzle.iges",
+  "extras": []
+ },
+ {
+  "id": "model3d-igs-block",
+  "name": "开源 CAD 球体实模（IGS）",
+  "category": "model3d",
+  "view": "mesh",
+  "path": "model3d/cad_sphere.igs",
+  "extras": []
+ },
+ {
+  "id": "pointcloud-ply-terrain",
+  "name": "曲面高程真彩色点云（PLY）",
+  "category": "pointcloud",
+  "view": "mesh",
+  "path": "pointcloud/terrain_rgb.ply",
+  "extras": []
+ },
+ {
+  "id": "pointcloud-pcd-helix",
+  "name": "双螺旋扫描点云（PCD）",
+  "category": "pointcloud",
+  "view": "mesh",
+  "path": "pointcloud/helix_scan.pcd",
+  "extras": []
+ },
+ {
+  "id": "pointcloud-xyz-peak",
+  "name": "高斯山峰散点云（XYZ）",
+  "category": "pointcloud",
+  "view": "mesh",
+  "path": "pointcloud/gaussian_peak.xyz",
+  "extras": []
+ },
+ {
+  "id": "pointcloud-pts-pipe",
+  "name": "管道截面激光扫描点云（PTS）",
+  "category": "pointcloud",
+  "view": "mesh",
+  "path": "pointcloud/pipe_scan.pts",
+  "extras": []
+ },
+ {
+  "id": "pointcloud-las-lidar",
+  "name": "城市地形与建筑 LiDAR 点云（LAS）",
+  "category": "pointcloud",
+  "view": "mesh",
+  "path": "pointcloud/urban_lidar.las",
+  "extras": []
+ },
+ {
+  "id": "tensor-npy-temperature",
+  "name": "板面温度场 [36,64]（NPY · 2 维）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/plate_temperature_2d.npy",
+  "extras": []
+ },
+ {
+  "id": "tensor-npy-wake",
+  "name": "圆柱绕流 [时间,通道,Y,X] 含缺测（NPY · 4 维）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/cylinder_wake_4d.npy",
+  "extras": []
+ },
+ {
+  "id": "tensor-npy-ensemble",
+  "name": "集合预报 [成员,时间,层,Y,X]（NPY · 5 维）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/ensemble_forecast_5d.npy",
+  "extras": []
+ },
+ {
+  "id": "tensor-npz-flow",
+  "name": "流场多成员 u/v/p/坐标/残差（NPZ）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/flow_fields.npz",
+  "extras": []
+ },
+ {
+  "id": "tensor-pt-features",
+  "name": "卷积特征图 [4,16,24]（PT · 单张量）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/feature_maps.pt",
+  "extras": []
+ },
+ {
+  "id": "tensor-pth-weights",
+  "name": "模型权重字典 7 个张量（PTH）",
+  "category": "tensor",
+  "view": "tensor",
+  "path": "tensor/model_state_dict.pth",
+  "extras": []
+ },
+ {
+  "id": "table-csv-cases",
+  "name": "翼型工况与气动系数（CSV）",
+  "category": "table",
+  "view": "table",
+  "path": "table/airfoil_cases.csv",
+  "extras": []
+ },
+ {
+  "id": "table-tsv-materials",
+  "name": "材料属性表（TSV）",
+  "category": "table",
+  "view": "table",
+  "path": "table/materials.tsv",
+  "extras": []
+ },
+ {
+  "id": "table-txt-mesh",
+  "name": "网格无关性验证（TXT · 数字列）",
+  "category": "table",
+  "view": "table",
+  "path": "table/mesh_independence.txt",
+  "extras": []
+ },
+ {
+  "id": "table-dat-probes",
+  "name": "测点坐标与时均值（DAT）",
+  "category": "table",
+  "view": "table",
+  "path": "table/probe_points.dat",
+  "extras": []
+ },
+ {
+  "id": "chart-csv-training",
+  "name": "训练日志：损失与学习率（CSV）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/training_log.csv",
+  "extras": []
+ },
+ {
+  "id": "chart-tsv-lift",
+  "name": "升力系数随攻角变化（TSV）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/lift_polar.tsv",
+  "extras": []
+ },
+ {
+  "id": "chart-txt-probe",
+  "name": "测点压力时间历程（TXT）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/probe_pressure.txt",
+  "extras": []
+ },
+ {
+  "id": "chart-dat-residual",
+  "name": "求解器残差收敛（DAT）",
+  "category": "chart",
+  "view": "chart",
+  "path": "chart/residual_history.dat",
+  "extras": []
+ },
+ {
+  "id": "text-txt-log",
+  "name": "求解器运行日志（TXT）",
+  "category": "text",
+  "view": "text",
+  "path": "text/solver_run.log.txt",
+  "extras": []
+ },
+ {
+  "id": "text-json-config",
+  "name": "作业配置（JSON）",
+  "category": "text",
+  "view": "text",
+  "path": "text/job_config.json",
+  "extras": []
+ },
+ {
+  "id": "image-png-heatmap",
+  "name": "热场等值线示意图（PNG · 含透明通道）",
+  "category": "image",
+  "view": "image",
+  "path": "image/thermal_contour.png",
+  "extras": []
+ },
+ {
+  "id": "image-jpg-flow",
+  "name": "圆柱尾迹流场快照（JPG）",
+  "category": "image",
+  "view": "image",
+  "path": "image/wake_snapshot.jpg",
+  "extras": []
+ },
+ {
+  "id": "image-jpeg-section",
+  "name": "网格剖面参考图（JPEG）",
+  "category": "image",
+  "view": "image",
+  "path": "image/mesh_section.jpeg",
+  "extras": []
+ },
+ {
+  "id": "image-webp-vorticity",
+  "name": "涡量分布伪彩图（WebP）",
+  "category": "image",
+  "view": "image",
+  "path": "image/vorticity_map.webp",
+  "extras": []
+ },
+ {
+  "id": "image-gif-wave",
+  "name": "行波演化 5 帧动图（GIF）",
+  "category": "image",
+  "view": "image",
+  "path": "image/wave_anim.gif",
+  "extras": []
+ },
+ {
+  "id": "image-bmp-colorbar",
+  "name": "标定色卡位图（BMP）",
+  "category": "image",
+  "view": "image",
+  "path": "image/calibration_card.bmp",
+  "extras": []
+ },
+ {
+  "id": "image-svg-airfoil",
+  "name": "翼型升阻力矢量图（SVG）",
+  "category": "image",
+  "view": "image",
+  "path": "image/airfoil_forces.svg",
+  "extras": []
+ },
+ {
+  "id": "image-tif-microscopy",
+  "name": "显微 16-bit 多页切片（TIF · 2 页）",
+  "category": "image",
+  "view": "image",
+  "path": "image/microscopy_slices.tif",
+  "extras": []
+ },
+ {
+  "id": "image-tiff-thermal",
+  "name": "红外热成像伪彩图（TIFF）",
+  "category": "image",
+  "view": "image",
+  "path": "image/infrared_field.tiff",
+  "extras": []
+ },
+ {
+  "id": "video-mp4-wave",
+  "name": "行波演化 16 帧动画（MP4）",
+  "category": "video",
+  "view": "video",
+  "path": "video/wave_field.mp4",
+  "extras": []
+ },
+ {
+  "id": "video-webm-vortex",
+  "name": "涡旋演进 16 帧动画（WebM）",
+  "category": "video",
+  "view": "video",
+  "path": "video/vortex_shedding.webm",
+  "extras": []
+ },
+ {
+  "id": "video-mov-particles",
+  "name": "粒子轨道 16 帧动画（MOV）",
+  "category": "video",
+  "view": "video",
+  "path": "video/particle_orbit.mov",
+  "extras": []
+ },
+ {
+  "id": "video-avi-heat",
+  "name": "热传导扩散 16 帧动画（AVI）",
+  "category": "video",
+  "view": "video",
+  "path": "video/heat_diffusion.avi",
+  "extras": []
+ },
+ {
+  "id": "video-mkv-flow",
+  "name": "通道流动 16 帧动画（MKV）",
+  "category": "video",
+  "view": "video",
+  "path": "video/channel_flow.mkv",
+  "extras": []
+ },
+ {
+  "id": "video-wmv-pulse",
+  "name": "脉动热源 16 帧动画（WMV）",
+  "category": "video",
+  "view": "video",
+  "path": "video/thermal_pulse.wmv",
+  "extras": []
+ }
+]

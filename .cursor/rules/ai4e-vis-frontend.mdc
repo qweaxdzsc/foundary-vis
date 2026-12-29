@@ -1,0 +1,21 @@
+---
+description: 独立VIS的React工作台、双渲染视口及宿主包规范
+globs: "frontend/**/*.{ts,tsx,js,css}"
+alwaysApply: false
+---
+
+# 前端书写与分层规范
+
+- 先读根AGENTS、正式架构、相关PRD和统一契约；.context保持空。
+- 完整UI属于frontend；server保留Trame/WSLink渲染适配与VTK，不保留第二套长期工作台。
+- 目录按workbench、session、render、api和file-browser职责划分，不建立第二份科学业务场景。
+- 服务端模型为唯一业务契约源；生成客户端不手改。缺接口先交接评审，不直接访问后端内部状态。
+- 本地vtk.js显示几何，远程视口显示服务器图像；混用共享业务会话和科学结果，按view身份交互。
+- 客户端只持表单草稿、选中和呈现副本；正式提交经过后端；临时拖动不每帧增长正式修订。
+- 计算字段与云图着色字段独立；云图、等值面、等高线分别测试。
+- 目录浏览沿用JupyterLab官方组件和许可证，只提供授权根身份及相对路径，前端不持控制令牌。
+- 所有连接、观察器、媒体流、定时器与GPU对象显式释放；owned/borrowed会话所有权不可混淆。
+- React及已约定宿主共享依赖用peer依赖并从库构建排除；VIS特有依赖锁定并报告闭包。
+- 每个TS/JS文件、组件、Hook和函数有中文说明；独立业务块有中文注释，解释坐标、时序与性能取舍。
+- 保存后新会话重开；输出后下载读回；组件、真实VTK、Local/Remote、Linux及正式入口分层报告。
+- Studio只负责宿主集成，Control交接授权；不改其他仓库或新增Compute代理。

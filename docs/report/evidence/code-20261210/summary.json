@@ -1,0 +1,47 @@
+{
+  "boundary": "isolated generated fixtures; not real Control/VIS/193 acceptance",
+  "report_runtime_revision": "93d8bcc20244d4d8f21ed604de09f3f127445c5d",
+  "report_image": "foundry-report@sha256:b582881fcc45021e6b34d5473c4d4c5633fa703d9e101a7fbe920cee0689fd30",
+  "studio_viewer": {
+    "protocol": 1,
+    "revision": "521cbcfb59c958ac25d606e8f0913df5dcd97d41",
+    "dirty": false,
+    "sha256": "d51e76aa1959b067c398c4e4c995372df0e0ed5ebcf3e75a99524a4419f314f2"
+  },
+  "wheel": {
+    "name": "ai4e_report-0.1.0-py3-none-any.whl",
+    "sha256": "d756a495aac32012941aaa6ffce5e939d38b9fe033ade42ceffd4e5a5b8ad893"
+  },
+  "checks": {
+    "report_backend": 59,
+    "report_export_regression_after_last_change": 7,
+    "report_frontend": 12,
+    "vis_package_architecture": 4,
+    "studio_core": 802,
+    "visualization": 228,
+    "studio": 1019,
+    "studio_report_browser": 4,
+    "studio_combined_browser": 25,
+    "studio_lint": {
+      "errors": 0,
+      "warnings": 5,
+      "info": 56
+    }
+  },
+  "visual_pages": {
+    "pdf": 8,
+    "word": 6,
+    "ppt": 15,
+    "stress_ppt": 18
+  },
+  "office_yaml_embedded_pixels": {
+    "old_blank_file": "rejected by regression assertion",
+    "fixed_word_and_ppt": "passed"
+  },
+  "cleanup": {
+    "ego_taskspace_2": "finished, no retained pages",
+    "isolated_servers_28094_28095": "stopped"
+  },
+  "local_artifacts": "/tmp/foundry-report-export-validation/final-code",
+  "deployed": false
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<VTKFile type="Collection" version="0.1">
+  <Collection>
+    <DataSet timestep="0.0" part="0" file="surface_wave/wave_0.vti"/>
+    <DataSet timestep="0.1" part="0" file="surface_wave/wave_1.vti"/>
+    <DataSet timestep="0.2" part="0" file="surface_wave/wave_2.vti"/>
+    <DataSet timestep="0.3" part="0" file="surface_wave/wave_3.vti"/>
+    <DataSet timestep="0.4" part="0" file="surface_wave/wave_4.vti"/>
+  </Collection>
+</VTKFile>

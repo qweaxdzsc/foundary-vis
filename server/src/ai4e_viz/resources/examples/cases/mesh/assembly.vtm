@@ -1,0 +1,6 @@
+<VTKFile type="vtkMultiBlockDataSet" version="1.0" byte_order="LittleEndian" header_type="UInt32" compressor="vtkZLibDataCompressor">
+  <vtkMultiBlockDataSet>
+    <DataSet index="0" name="shell" file="assembly/assembly_0.vtp"/>
+    <DataSet index="1" name="core" file="assembly/assembly_1.vtu"/>
+  </vtkMultiBlockDataSet>
+</VTKFile>

@@ -1,0 +1,14 @@
+# HTTPS在VIS自己的Uvicorn中终止；沿用原HTTP/WS路由和数据挂载，不经过Compute。
+# VIS_TLS_DIR需含受浏览器信任、与访问地址匹配的fullchain.pem和privkey.pem。
+services:
+  dojo-vis:
+    environment:
+      AI4E_VIS_SSL_CERTFILE: /config/tls/fullchain.pem
+      AI4E_VIS_SSL_KEYFILE: /config/tls/privkey.pem
+    volumes:
+      - type: bind
+        source: ${VIS_TLS_DIR:?请指定VIS证书目录}
+        target: /config/tls
+        read_only: true
+        bind:
+          create_host_path: false

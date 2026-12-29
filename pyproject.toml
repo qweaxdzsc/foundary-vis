@@ -1,0 +1,5 @@
+# 根目录仅保留统一测试入口；后端发行与依赖唯一位于server。
+[tool.pytest.ini_options]
+pythonpath = ["server/src"]
+testpaths = ["server/tests"]
+addopts = "--import-mode=importlib"

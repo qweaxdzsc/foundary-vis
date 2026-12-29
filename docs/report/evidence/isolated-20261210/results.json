@@ -1,0 +1,61 @@
+{
+  "recorded_at": "2026-12-10T10:55:10.861056+00:00",
+  "kind": "isolated-browser-validation",
+  "origin": "http://127.0.0.1:28094",
+  "runtime_process": 24685,
+  "data_root": "/var/folders/79/scx8b3kj50d8m26zq436qfk40000gn/T/foundry-report-browser-d4qexr6u",
+  "external_services": "explicit_control_and_vis_http_fixtures",
+  "scientific_data": "generated_test_fixture_not_scientific_result",
+  "operations": [
+    {
+      "action": "load_job_and_import_curve",
+      "result": "passed",
+      "points": 20001
+    },
+    {
+      "action": "pointer_rectangle_zoom",
+      "result": "passed",
+      "visible_points": 965
+    },
+    {
+      "action": "save_and_reopen_from_server",
+      "result": "passed",
+      "visible_points": 965
+    },
+    {
+      "action": "download_html_and_open_file",
+      "result": "passed",
+      "saved_range_preserved": true
+    },
+    {
+      "action": "network_offline_restore_and_csv_download",
+      "result": "passed",
+      "csv_points": 20001,
+      "duplicate_steps": 10000
+    }
+  ],
+  "files": {
+    "builder.png": {
+      "sha256": "4f5bb0983093fed5085fa12a6b45bbfa723240c2fabedcadf67dd206604e976b",
+      "size": 94415
+    },
+    "metrics.csv": {
+      "sha256": "91796b285ec9e651a0fc8850fb03541a7b5b6e10392b2160899133702e3bac8d",
+      "size": 1071879
+    },
+    "offline.png": {
+      "sha256": "fbd13491cd3dfa97de790476831a0cc44d6f8f385166fd2ce6a4034fa62e6256",
+      "size": 39673
+    },
+    "report.html": {
+      "sha256": "ab69a3dfd6fa5e957cef8ce440ccd84a22d116c4a58ae31f6fcd4203b5ac1d55",
+      "size": 2712839
+    }
+  },
+  "limits": [
+    "not_real_Control_or_193_integration",
+    "not_production_acceptance",
+    "build_precedes_template_and_drafting_UI_additions",
+    "PDF_Office_video_3D_Studio_not_covered"
+  ]
+}
