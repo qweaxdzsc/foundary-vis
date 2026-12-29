@@ -87,6 +87,7 @@ async def create_report(request: Request, access: Permission, body: CreateReport
     """创建第一份非空意图的报告，后端仍验证完整文档。"""
     access.actor.require_edit()
     await request.app.state.catalog.validate_jobs(access.actor, access.credentials, body.document.jobs)
+    await access.credentials.recheck()
     return request.app.state.reports.create(access.actor, body.name, body.document, body.request_id)
 
 
@@ -94,7 +95,7 @@ async def create_report(request: Request, access: Permission, body: CreateReport
 def read_report(request: Request, access: Permission, identity: str):
     """只读当前任务中的报告，不向其他任务泄露存在性。"""
     result = request.app.state.reports.read(access.actor, identity)
-    result['capabilities'] = {'edit': access.actor.can_edit and not access.actor.archived, 'export': True}
+    result['capabilities'] = {'edit': access.actor.can_edit and not access.actor.archived, 'export': access.actor.can_export}
     return result
 
 
@@ -103,18 +104,26 @@ async def save_draft(request: Request, access: Permission, identity: str, body: 
     """原子保存草稿并交还新修订。"""
     access.actor.require_edit()
     await request.app.state.catalog.validate_jobs(access.actor, access.credentials, body.document.jobs)
+    await access.credentials.recheck()
+    if access.credentials.grant:
+        from .mutation_policy import check_replacement
+        current = request.app.state.reports.read(access.actor, identity)
+        if current['revision'] == body.expected_revision:
+            check_replacement(current, body.document)
     return request.app.state.reports.save(access.actor, identity, body.expected_revision, body.document, body.request_id, name=body.name)
 
 
 @router.patch('/reports/{identity}', response_model=ReportRecord)
-def rename_report(request: Request, access: Permission, identity: str, body: RenameReport):
+async def rename_report(request: Request, access: Permission, identity: str, body: RenameReport):
     """重命名也不得覆盖其他编辑者修订。"""
+    await access.credentials.recheck()
     return request.app.state.reports.rename(access.actor, identity, body.expected_revision, body.name, body.request_id)
 
 
 @router.post('/reports/{identity}/duplicate', status_code=201, response_model=ReportRecord)
-def duplicate_report(request: Request, access: Permission, identity: str, body: Command):
+async def duplicate_report(request: Request, access: Permission, identity: str, body: Command):
     """复制布局与引用，不复制快照文件。"""
+    await access.credentials.recheck()
     return request.app.state.reports.duplicate(access.actor, identity, body.request_id)
 
 

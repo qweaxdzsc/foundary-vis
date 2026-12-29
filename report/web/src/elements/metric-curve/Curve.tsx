@@ -400,21 +400,38 @@ export function CurveSvg({ series, settings }: { series: Series[]; settings: Cur
   const ymap = (value: number) => (useLog ? Math.log10(value) : value)
   const low = ymap(useLog ? Math.max(Number.MIN_VALUE, ymin) : ymin)
   const high = ymap(ymax)
-  const x = (value: number) => 55 + ((value - xmin) / (xmax - xmin || 1)) * 715
-  const y = (value: number) => 245 - ((ymap(value) - low) / (high - low || 1)) * 220
+  const x = (value: number) => 104 + ((value - xmin) / (xmax - xmin || 1)) * 652
+  const y = (value: number) => 310 - ((ymap(value) - low) / (high - low || 1)) * 276
+  /** 少量易读刻度使用真实数据域，非正值不伪装成接近零的对数。 */
+  const label = (v: number) => (Math.abs(v) > 99999 || (v !== 0 && Math.abs(v) < 0.001))
+    ? v.toExponential(2) : String(Number(v.toPrecision(4)))
+  const ticks = Array.from({ length: 5 }, (_, i) => i / 4)
+  const step = (xmax - xmin) / 4
+  const xsTicks = [...new Set(ticks.map(t => {
+    const v = xmin + t * (xmax - xmin)
+    return Number.isInteger(xmin) && Number.isInteger(xmax) && step >= 1 ? Math.round(v) : v
+  }))]
+  const ysTicks = ticks.map(t => useLog ? 10 ** (low + (high - low) * t) : ymin + (ymax - ymin) * t)
 
   return (
-    <svg className="report-curve-print" viewBox="0 0 800 280" role="img" aria-label="指标曲线">
+    <svg className="report-curve-print" viewBox="0 0 800 368" role="img" aria-label="指标曲线">
       <defs>
         <clipPath id={clipId}>
-          <rect x="55" y="25" width="715" height="220" />
+          <rect x="101" y="31" width="658" height="282" />
         </clipPath>
       </defs>
-      <path d="M55 25V245H770" fill="none" stroke="#667085" />
-      <text x="55" y="265" fontSize="11">{Math.round(xmin)}</text>
-      <text x="740" y="265" fontSize="11">{Math.round(xmax)}</text>
-      <text x="5" y="30" fontSize="11">{formatSci(ymax)}</text>
-      <text x="5" y="245" fontSize="11">{formatSci(ymin)}</text>
+      <g fontSize="18" fill="#42576b" fontFamily="Arial, sans-serif">
+        {ysTicks.map((v, i) => (
+          <g key={i}>
+            <path d={`M104 ${y(v)}H756`} fill="none" stroke="#dce5ec" strokeWidth="1.5" />
+            <text x="94" y={y(v) + 6} textAnchor="end">{label(v)}</text>
+          </g>
+        ))}
+        {xsTicks.map((v, i) => <text key={i} x={x(v)} y="339" textAnchor="middle">{label(v)}</text>)}
+        <text x="430" y="364" textAnchor="middle">Step</text>
+        {useLog && <text x="104" y="21">log₁₀</text>}
+      </g>
+      <path d="M104 34V310H756" fill="none" stroke="#8a9caf" strokeWidth="1.5" />
       <g clipPath={`url(#${clipId})`}>
         {series.flatMap((line, index) =>
           (Number(settings.smooth ?? 0) > 0 ? [0, Number(settings.smooth)] : [0]).map((amount, layer) => {
@@ -427,7 +444,7 @@ export function CurveSvg({ series, settings }: { series: Series[]; settings: Cur
                   open = false
                   return ''
                 }
-                const result = `${open ? 'L' : 'M'}${x(point.step).toFixed(3)} ${y(value).toFixed(3)}`
+                const result = `${open ? 'L' : 'M'}${x(point.step).toFixed(3)} ${y(value).toFixed(3)}${open ? '' : 'l0 0'}`
                 open = true
                 return result
               })
@@ -439,7 +456,8 @@ export function CurveSvg({ series, settings }: { series: Series[]; settings: Cur
                 fill="none"
                 stroke={line.color ?? JOB_COLORS[index % JOB_COLORS.length]}
                 opacity={Number(settings.smooth ?? 0) > 0 && layer === 0 ? 0.25 : 1}
-                strokeWidth={layer === 0 ? 1 : 1.5}
+                strokeWidth={layer === 0 ? 2.8 : 3.2}
+                strokeLinecap="round"
               />
             )
           }),

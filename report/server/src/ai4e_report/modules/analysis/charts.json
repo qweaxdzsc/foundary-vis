@@ -1,0 +1,143 @@
+{
+  "line": {
+    "label": "折线图",
+    "group": "趋势分析",
+    "min_series": 1,
+    "aligned": false,
+    "axes": true
+  },
+  "area": {
+    "label": "面积图",
+    "group": "趋势分析",
+    "min_series": 1,
+    "aligned": false,
+    "axes": true
+  },
+  "step": {
+    "label": "阶梯图",
+    "group": "趋势分析",
+    "min_series": 1,
+    "aligned": false,
+    "axes": true
+  },
+  "stackedArea": {
+    "label": "堆叠面积图",
+    "group": "趋势分析",
+    "min_series": 1,
+    "aligned": true,
+    "axes": true
+  },
+  "bar": {
+    "label": "柱状图",
+    "group": "对比分析",
+    "min_series": 1,
+    "aligned": true,
+    "axes": true
+  },
+  "horizontal": {
+    "label": "条形图",
+    "group": "对比分析",
+    "min_series": 1,
+    "aligned": true,
+    "axes": true
+  },
+  "stacked": {
+    "label": "堆叠柱状图",
+    "group": "对比分析",
+    "min_series": 1,
+    "aligned": true,
+    "axes": true
+  },
+  "combo": {
+    "label": "双轴组合图",
+    "group": "对比分析",
+    "min_series": 2,
+    "aligned": true,
+    "axes": true,
+    "max_series": 2
+  },
+  "radar": {
+    "label": "雷达图",
+    "group": "对比分析",
+    "min_series": 3,
+    "aligned": false,
+    "axes": false
+  },
+  "scatter": {
+    "label": "散点图",
+    "group": "分布与关联",
+    "min_series": 1,
+    "aligned": false,
+    "axes": true
+  },
+  "heatmap": {
+    "label": "热力图",
+    "group": "分布与关联",
+    "min_series": 1,
+    "aligned": true,
+    "axes": false
+  },
+  "boxplot": {
+    "label": "箱线图",
+    "group": "分布与关联",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "parallel": {
+    "label": "平行坐标",
+    "group": "分布与关联",
+    "min_series": 2,
+    "aligned": true,
+    "axes": false
+  },
+  "pie": {
+    "label": "饼图",
+    "group": "构成分析",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "ring": {
+    "label": "环形图",
+    "group": "构成分析",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "funnel": {
+    "label": "漏斗图",
+    "group": "构成分析",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "treemap": {
+    "label": "矩形树图",
+    "group": "层级与流向",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "sunburst": {
+    "label": "旭日图",
+    "group": "层级与流向",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "sankey": {
+    "label": "桑基图",
+    "group": "层级与流向",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  },
+  "tree": {
+    "label": "树图",
+    "group": "层级与流向",
+    "min_series": 1,
+    "aligned": false,
+    "axes": false
+  }
+}

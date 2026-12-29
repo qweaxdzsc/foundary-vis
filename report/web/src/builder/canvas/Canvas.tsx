@@ -33,6 +33,7 @@ function VisibleBody({ children, eager }: { children: ReactNode; eager: boolean 
 }
 
 export interface DragPayload {
+  chart?: import('../../elements/echarts/ChartPicker').Binding
   type?: string
   tile?: Tile
 }
@@ -124,7 +125,7 @@ export function Canvas({
     if (payload.tile?.type === 'metric-curve' && currentJob) {
       const el = (event.target as HTMLElement).closest?.('.item') as HTMLElement | null
       const hit = el ? elements.find(item => item.id === el.dataset.item) : undefined
-      if (hit?.type === 'metric-curve' && hit.jobs?.length === 1 && hit.jobs[0] === currentJob.key && el) {
+      if ((hit?.type === 'metric-curve' || (hit?.type==='echarts' && hit.settings?.binding==='metric-curve')) && hit.jobs?.length === 1 && hit.jobs[0] === currentJob.key && el) {
         const rect = el.getBoundingClientRect()
         if (Math.abs((event.clientY - rect.top) / rect.height - 0.5) < 0.3) {
           setOnto(hit.id)

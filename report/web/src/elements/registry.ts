@@ -53,6 +53,8 @@ function common(type: string, name: string, group: string, h = 4, w = 12, fromLa
   return defineElement({ type, name, group, fromLabel, scope: 'common', w, h, minW: 2, minH: 2, jobMin: 0, jobMax: 0 })
 }
 
+// 所有原生 ECharts 预设共用一个科学元素，绑定方式决定快照类型。
+defineElement({type:'echarts',name:'数据图表',scope:'job',group:'图表',source:'overview',w:6,h:10,minW:4,minH:7,jobMin:1,jobMax:5})
 // 单个作业 · 概览
 job('job-info', '作业信息', '概览', 'overview', 12, 3, 'Control', 2)
 job('key-metrics', '关键指标', '概览', 'overview', 12, 3, 'MLflow', 2)

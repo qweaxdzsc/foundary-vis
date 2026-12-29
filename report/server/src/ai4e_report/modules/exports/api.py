@@ -29,7 +29,7 @@ def publications(request: Request, access: Permission, report_id: str):
 @router.post('/publications', status_code=201)
 def publish(request: Request, access: Permission, report_id: str, body: FixedCommand):
     """发布为不可改写版本，不自动对外公开。"""
-    return request.app.state.exports.publish(access.actor, report_id, body.expected_revision, body.request_id)
+    return request.app.state.exports.publish(access.actor, report_id, body.expected_revision, body.request_id, credentials=access.credentials)
 
 
 @router.get('/publications/{identity}/file')
@@ -47,7 +47,7 @@ def publication_view(request: Request, access: Permission, report_id: str, ident
 @router.post('/exports', status_code=202)
 async def create_export(request: Request, access: Permission, report_id: str, body: ExportCommand):
     """导出允许阅读成员发起，202只是受理。"""
-    return await request.app.state.exports.create(access.actor, report_id, body.expected_revision, body.format, body.request_id, body.publication)
+    return await request.app.state.exports.create(access.actor, report_id, body.expected_revision, body.format, body.request_id, body.publication, credentials=access.credentials)
 
 
 @router.get('/exports/{identity}')
@@ -57,8 +57,9 @@ def export_status(request: Request, access: Permission, report_id: str, identity
 
 
 @router.get('/exports/{identity}/file')
-def export_file(request: Request, access: Permission, report_id: str, identity: str):
+async def export_file(request: Request, access: Permission, report_id: str, identity: str):
     """下载只从成功清单取字节，文件名不来自客户端。"""
     format, content = request.app.state.exports.download(access.actor, report_id, identity)
+    await access.credentials.recheck()
     media = {'html': 'text/html', 'pdf': 'application/pdf', 'zip': 'application/zip', 'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[format]
     return Response(content, media_type=media, headers={'Content-Disposition': f'attachment; filename="report.{format}"'})

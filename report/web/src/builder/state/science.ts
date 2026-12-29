@@ -26,6 +26,43 @@ export function beginOperation(element: Element, job: string, operation: string,
   return { ...element, settings }
 }
 
+interface MetricChange {
+  sources: SourceRef[]
+  jobs: string[]
+  completed: Record<string, string>
+}
+
+/** 先保留旧来源与图形，所有作业返回之后才整组替换。候选状态可随草稿恢复。 */
+export function beginMetricChange(element: Element, sources: SourceRef[], operations: Record<string, string>): Element {
+  const jobs = element.jobs ?? []
+  if (!jobs.length || !sources.length || jobs.some(job => !operations[job])) return element
+  const settings: Record<string, unknown> = { ...element.settings, operation_ids: operations,
+    metricChange: { sources, jobs, completed: {} } }
+  delete settings.operation_id
+  delete settings.operation_job
+  delete settings.refreshTarget
+  return { ...element, settings }
+}
+
+/** 某个作业缺失、失败、取消或作业集合变化时，整组候选失效。 */
+function finishMetricChange(element: Element, settings: Record<string, unknown>, job: string, snapshot?: string): Element {
+  const change = settings.metricChange as MetricChange
+  delete settings.metricChange
+  if (!snapshot || JSON.stringify(element.jobs) !== JSON.stringify(change.jobs)) {
+    delete settings.operation_ids
+    return { ...element, settings }
+  }
+  const completed = { ...change.completed, [job]: snapshot }
+  if (change.jobs.some(key => !completed[key])) {
+    return { ...element, settings: { ...settings, metricChange: { ...change, completed } } }
+  }
+  for (const key of ['metrics', 'extent', 'range', 'step_range']) delete settings[key]
+  if (!settings.customTitle && element.type !== 'curve-overlay') {
+    settings.title = change.sources.map(s => s.key).filter(Boolean).slice(0, 3).join('、')
+  }
+  return { ...element, settings, sources: change.sources, snapshots: completed }
+}
+
 /** 迟到结果只适用于仍被引用的同一次操作；撤销、换源和移除均不复活元素。 */
 export function finishOperation(element: Element, job: string, operation: string, snapshot?: string, missing = false): Element {
   const pending = pendingOperations(element)
@@ -33,6 +70,7 @@ export function finishOperation(element: Element, job: string, operation: string
   delete pending[job]
   const settings: Record<string, unknown> = { ...element.settings, operation_ids: pending }
   delete settings.operation_id; delete settings.operation_job
+  if (settings.metricChange) return finishMetricChange(element, settings, job, missing ? undefined : snapshot)
   const target = settings.refreshTarget as { operation: string; sources: SourceRef[]; previous: string[] } | undefined
   const change = target?.operation === operation
   if (change) delete settings.refreshTarget
@@ -41,6 +79,11 @@ export function finishOperation(element: Element, job: string, operation: string
     return { ...element, settings }
   }
   if (!snapshot || (missing && element.snapshots?.[job])) return { ...element, settings }
+  if(change && element.type==='echarts' && target.sources.length!==(element.sources??[]).length){
+    delete settings.metrics
+    delete settings.extent
+    if(!settings.customTitle)settings.title=target.sources.map(s=>s.key).join('、')
+  }
   // 只有未手动调整过的默认模块自动压缩；已有的有效快照不因上游缺数据而消失。
   const layout = element.layout
   const adjusted = missing && layout && layout.h === settings.defaultHeight

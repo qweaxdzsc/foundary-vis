@@ -4,6 +4,7 @@ import { Alert, Button, Empty, Slider, Spin, Table } from 'antd'
 import type { ReportApi, Snapshot } from '../api/client'
 import { pendingOperations } from '../builder/state/science'
 import type { Element, Job } from '../api/types'
+import { EChartsElement } from '../elements/echarts/EChartsElement'
 import { Curve, type CurveSettings, type Series } from '../elements/metric-curve/Curve'
 import { EnvironmentFacts, StepFacts } from './RunFacts'
 import { plain } from './contents'
@@ -38,6 +39,7 @@ const KPI_LABEL_MAP: Record<string, string> = {
 }
 
 function sourcePrefix(element: Element, data: Record<string, unknown>, provenance: Record<string, unknown>): string {
+  if (element.type==='echarts') return data.kind==='table'?'数据表':'MLflow · 固定快照'
   const def = elementDefinition(element.type)
   if (data.kind === 'parameters' || data.kind === 'workflow-canvas') {
     return provenance.document_source === 'revision' ? 'Control · 固定修订 r' + provenance.revision : 'Control · 编译文档'
@@ -228,11 +230,16 @@ export function ElementView({
 
   const sourceLine =
     snapshots.length > 1
-      ? `来源：${sourcePrefix(element, data, provenance)} · ${snapshots.map((item, idx) => jobTagForKey(orderedKeys[idx], item.provenance)).join('、')}`
+      ? `来源：${sourcePrefix(element, data, provenance)} · ${snapshots.map((item, idx) => (element.type === 'echarts' ? String.fromCharCode(65 + idx) + ' · ' : '') + jobTagForKey(orderedKeys[idx], item.provenance)).join('、')}`
       : `来源：${sourcePrefix(element, data, provenance)}${orderedKeys[0] ? ` · ${jobTagForKey(orderedKeys[0], provenance)}` : ''}${runningSuffix}`
 
   let content: React.ReactNode
-  if (element.type === 'curve-overlay') {
+  if (element.type === 'echarts') {
+    content = element.jobs?.some(k=>!element.snapshots?.[k])
+      ? <div className="missing-fact"><strong>等待所有作业的数据</strong></div>
+      : <EChartsElement snapshots={snapshots} settings={settings} change={onSettings}
+      labels={snapshots.map((snap,i)=>jobTagForKey(orderedKeys[i],snap.provenance))} />
+  } else if (element.type === 'curve-overlay') {
     const colors = (settings.job_colors as Record<string, string> | undefined) ?? {}
     const overlayMetric = (snapshots[0]?.data.series as Series[] | undefined)?.[0]?.key ?? element.sources?.[0]?.key ?? ''
     const series = snapshots.flatMap((snap, idx) => {

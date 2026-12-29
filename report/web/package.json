@@ -19,6 +19,7 @@
     "@tiptap/react": "3.35.2",
     "@tiptap/starter-kit": "3.35.2",
     "antd": "6.7.0",
+    "echarts": "6.1.0",
     "lucide-react": "1.61.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

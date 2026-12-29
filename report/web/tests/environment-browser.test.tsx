@@ -345,12 +345,15 @@ describe('报告导出格式', () => {
     vi.spyOn(api, 'publications').mockResolvedValue([])
     const generate = vi.spyOn(api, 'export')
     const publish = vi.spyOn(api, 'publish')
-    for (const [format, detail] of [['html', 'WebGL'], ['pdf', '按 A4 分页'], ['zip', '不包含作业的全部原始文件'], ['docx', '按阅读顺序排版'], ['pptx', '按元素分成幻灯片']]) {
+    for (const [format, detail] of [['html', 'WebGL'], ['pdf', '按 A4 分页'], ['zip', '不包含作业的全部原始文件'], ['docx', '按阅读顺序排版'], ['pptx', '按章节和同排内容组合幻灯片']]) {
       await act(async () => {
         root.render(<ExportPanel api={api} open initialFormat={format} canEdit document={{ schema: 1 }}
           flush={async () => ({ id: 'rpt_demo', revision: 1 })} onClose={() => {}} />)
       })
       expect(document.body.textContent).toContain(detail)
+      if (format === 'pdf') expect(document.body.textContent).toContain('点击画布返回全页')
+      if (format === 'docx') expect(document.body.textContent).toContain('跳转到参数表')
+      if (format === 'pptx') expect(document.body.textContent).toContain('隐藏详情页')
       expect(document.body.textContent).toContain('发布当前修订为 HTML')
     }
     expect(generate).not.toHaveBeenCalled()

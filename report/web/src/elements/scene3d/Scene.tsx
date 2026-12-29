@@ -7,6 +7,8 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor'
 import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper'
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction'
 import '@kitware/vtk.js/Rendering/Profiles/Geometry'
+import { fitOrbit } from './orbit'
+import { checkSurfaceHeader } from './vtp'
 import type { Snapshot } from '../../api/client'
 import type { ReaderSource } from '../../reader/ElementView'
 
@@ -15,6 +17,8 @@ interface Camera { position: number[]; focal_point: number[]; view_up: number[];
 interface SceneManifest { schema: 1; objects: SceneObject[]; background?: [number, number, number]; camera?: Camera }
 
 type Field = { label: string; palette: [number, number, number][]; key: string; name: string; low: number; high: number; cells: boolean }
+/** 导出机专用。同步抓取一帧，不能修改读者的交互状态或持久化相机。 */
+type OfflineHost = HTMLDivElement & { exportView?: (angle: number, fit: boolean) => string }
 type Angle = '正视' | '俯视' | '右视' | '等轴'
 /** 将场景浮点背景色转换为浏览器颜色输入。 */
 function backgroundOf(snapshot: Snapshot, settings: Record<string, unknown>) {
@@ -44,6 +48,7 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
   useEffect(() => {
     const controller = new AbortController(), objects: { delete(): void }[] = []
     let window: ReturnType<typeof vtkGenericRenderWindow.newInstance> | null = null, observer: ResizeObserver | null = null, end: { unsubscribe(): void } | null = null
+    const host = root.current as OfflineHost
     setError(''); setReady(false)
     /** 读取清单中的VTP表面，任何缺失或超预算都拒绝显示半份场景。 */
     const load = async () => {
@@ -63,9 +68,11 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
         if (!((snapshot.data.files ?? []) as { name: string }[]).some(file => file.name === item.file)) throw new Error('几何文件不在快照成功清单中')
         const bytes = await meshBytes(source.file(snapshot.id, item.file), controller.signal)
         if (controller.signal.aborted) return
+        checkSurfaceHeader(bytes)
         const reader = vtkXMLPolyDataReader.newInstance(); objects.push(reader)
         reader.parseAsArrayBuffer(bytes)
         const poly = reader.getOutputData(0)
+        if (!poly?.getNumberOfPoints()) throw new Error("三维快照缺少可显示的几何点，请替换该素材")
         points += poly.getNumberOfPoints()
         if (points > 5_000_000) throw new Error('此场景超过浏览器五百万表面点预算，请在VIS减少显示几何后重新输出')
         const mapper = vtkMapper.newInstance(); objects.push(mapper)
@@ -134,12 +141,56 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
         camera.orthogonalizeViewUp()
         renderer.resetCamera(); renderer.resetCameraClippingRange(); render.render(); publish()
       }
+      // 仅冻结阅读器所在的导出浏览器启用。逐帧使用真实相机，避免把二维截图扭曲成旋转。
+      if (host.closest('.report-offline') && '__REPORT_EXPORT__' in globalThis) {
+        let framing: ReturnType<typeof fitOrbit> | undefined
+        host.exportView = (angle, fit) => {
+          if (!Number.isFinite(angle) || Math.abs(angle) > 180) throw new Error('导出相机角度无效')
+          const position = [...camera.getPosition()] as [number, number, number]
+          const up = [...camera.getViewUp()] as [number, number, number]
+          const focus = [...camera.getFocalPoint()] as [number, number, number]
+          const scale = camera.getParallelScale()
+          try {
+            if (fit && !framing) {
+              const aspect = host.clientWidth / host.clientHeight
+              const tangent = Math.tan(camera.getViewAngle() * Math.PI / 360) / (camera.getUseHorizontalViewAngle() ? aspect : 1)
+              const directions = Array.from({ length: 17 }, (_, i) => {
+                camera.setPosition(...position)
+                camera.azimuth(i * 4 - 32)
+                return [...camera.getViewPlaneNormal()] as [number, number, number]
+              })
+              framing = fitOrbit(renderer.computeVisiblePropBounds(), directions, up, aspect, tangent)
+              camera.setPosition(...position)
+            }
+            camera.azimuth(angle)
+            if (fit && framing) {
+              const n = [...camera.getViewPlaneNormal()]
+              const { center, distance } = framing
+              camera.setFocalPoint(...center)
+              camera.setPosition(center[0] + distance * n[0], center[1] + distance * n[1], center[2] + distance * n[2])
+              camera.setParallelScale(framing.scale)
+            }
+            renderer.resetCameraClippingRange()
+            render.render()
+            const canvas = host.querySelector('canvas')
+            if (!canvas?.width || !canvas.height || canvas.width * canvas.height > 12000000) throw new Error('画布不能安全读取')
+            return canvas.toDataURL('image/png')
+          } finally {
+            camera.setPosition(...position)
+            camera.setFocalPoint(...focus)
+            camera.setParallelScale(scale)
+            camera.setViewUp(...up)
+            renderer.resetCameraClippingRange()
+            if (angle === 0) render.render()
+          }
+        }
+      }
       end = window.getInteractor().onEndAnimation(publish)
       observer = new ResizeObserver(() => { window?.resize(); render.render() }); observer.observe(root.current!)
       setReady(true)
     }
     void load().catch(error => { if (!controller.signal.aborted) setError(error.message) })
-    return () => { applyColor.current = () => {}; applyField.current = () => {}; setAngle.current = () => {}; reset.current = () => {}; restore.current = () => {}; controller.abort(); observer?.disconnect(); end?.unsubscribe(); objects.reverse().forEach(object => object.delete()); window?.delete() }
+    return () => { delete host.exportView; applyColor.current = () => {}; applyField.current = () => {}; setAngle.current = () => {}; reset.current = () => {}; restore.current = () => {}; controller.abort(); observer?.disconnect(); end?.unsubscribe(); objects.reverse().forEach(object => object.delete()); window?.delete() }
   }, [snapshot.id, source])
   useEffect(() => { if (ready) restore.current((settings.camera ?? (snapshot.data.scene as SceneManifest)?.camera) as Camera | undefined) }, [ready, JSON.stringify(settings.camera)])
   useEffect(() => { setBackground(backgroundOf(snapshot, settings)) }, [snapshot.id, settings.background])
@@ -147,7 +198,7 @@ export function Scene({ snapshot, source, settings, onChange }: { snapshot: Snap
   useEffect(() => { if (ready) applyField.current(String(settings.field ?? '')) }, [ready, settings.field])
   return <div className="report-scene" data-scene-ready={ready ? 'true' : undefined}>
     {error && <Alert type="error" title={error}/>}
-    <div className="report-scene-viewport"><div ref={root}/>
+    <div className="report-scene-viewport" style={error ? { display: "none" } : undefined}><div ref={root}/>
       {ready && selected && <div className="report-scene-legend">
         <strong>{selected.label}</strong>
         <i style={{ background: 'linear-gradient(to right,' + selected.palette.map(rgb => 'rgb(' + rgb.map(v => Math.round(v * 255)).join(',') + ')').join(',') + ')' }} />

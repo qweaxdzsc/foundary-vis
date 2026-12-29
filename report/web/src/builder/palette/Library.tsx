@@ -1,4 +1,4 @@
-/** 搭建页左侧栏：上部已加载作业单选列表（262px），下部三类元素面板与已导入磁贴。 */
+/** 搭建页左侧栏：上部已加载作业单选列表（262px），下部四类元素面板与已导入磁贴。 */
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { Button, Dropdown, Input, Segmented, Tooltip } from 'antd'
 import {
@@ -8,6 +8,7 @@ import {
 import type { Catalog, ReportApi } from '../../api/client'
 import type { Job, SourceRef, Tile } from '../../api/types'
 import { elementDefinitions, type ElementDefinition } from '../../elements/registry'
+import type { ReactNode } from 'react'
 import { elementIcon } from '../../elements/icons'
 import { sourceIdentity } from '../state/science'
 import { assetGroup, hasThumbnail } from '../state/refresh'
@@ -89,13 +90,15 @@ export function Library({
   refreshingTiles,
   onStartDrag,
   onEndDrag,
+  analysis,
 }: {
+  analysis: (search:string)=>ReactNode
   api: ReportApi
   jobs: Job[]
   current?: Job
   editable: boolean
-  scope: 'job' | 'compare' | 'common'
-  setScope: (scope: 'job' | 'compare' | 'common') => void
+  scope: 'job' | 'compare' | 'analysis' | 'common'
+  setScope: (scope: 'job' | 'compare' | 'analysis' | 'common') => void
   tiles: Tile[]
   catalogs: Record<string, Catalog>
   onSelectJob: (key: string) => void
@@ -137,7 +140,7 @@ export function Library({
 
   const staticDefs = elementDefinitions().filter(
     def =>
-      def.scope === scope &&
+      def.type !== 'echarts' && def.scope === scope &&
       (def.scope !== 'job' || def.source === 'overview') &&
       (!search.trim() || wildcardMatch(search, def.name)),
   )
@@ -286,7 +289,7 @@ export function Library({
       </section>
 
       <section className="els">
-        <Segmented<'job' | 'compare' | 'common'>
+        <Segmented<'job' | 'compare' | 'analysis' | 'common'>
           block
           aria-label="元素类别"
           value={scope}
@@ -294,6 +297,7 @@ export function Library({
           options={[
             { value: 'job', label: '单个作业' },
             { value: 'compare', label: '多作业对比' },
+            { value: 'analysis', label: '数据分析' },
             { value: 'common', label: '文字与版面' },
           ]}
         />
@@ -306,6 +310,7 @@ export function Library({
           onChange={event => setSearch(event.target.value)}
         />
         <div className="groups">
+          {scope === 'analysis' && analysis(search)}
           {groups.map(group => (
             <section key={group}>
               {renderGroupHead(group)}

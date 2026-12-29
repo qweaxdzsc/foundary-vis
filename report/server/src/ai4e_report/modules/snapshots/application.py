@@ -123,6 +123,8 @@ class SnapshotService:
         """申请幂等固化操作，凭据只进入异步闭包而不落盘。"""
         actor.require_edit()
         self.reports.read(actor, report_id)
+        if credentials and credentials.grant:
+            payload = {**payload, '_delegated_owner': [actor.workspace_id, actor.user_id, credentials.grant.operation_id]}
         encoded = canonical(payload)
         fingerprint = hashlib.sha256(encoded).hexdigest()
         with self.database.connect(write=True) as connection:
@@ -148,6 +150,11 @@ class SnapshotService:
         """明确用户续取后才使用新凭据，不自动恢复旧登录。"""
         actor.require_edit()
         operation = self.operation(actor, report_id, identity)
+        with self.database.connect() as connection:
+            stored = connection.execute('SELECT payload FROM snapshot_operations WHERE id=?', (identity,)).fetchone()
+        owner = json.loads(stored['payload']).get('_delegated_owner')
+        if owner != ([actor.workspace_id, actor.user_id, credentials.grant.operation_id] if credentials and credentials.grant else None):
+            raise ReportError('operation_owner_mismatch', '只能由原委托主体续取', 403)
         if operation['status'] not in {'needs_login', 'interrupted', 'failed'}:
             raise ReportError('operation_not_resumable', '当前操作不能续取', 409)
         if identity in self.tasks:
@@ -188,6 +195,12 @@ class SnapshotService:
             with self.database.connect() as connection:
                 row = connection.execute('SELECT payload,created_at FROM snapshot_operations WHERE id=?', (identity,)).fetchone()
             payload = json.loads(row['payload'])
+            payload.pop('_delegated_owner', None)
+            if credentials and credentials.grant:
+                # R21 以持久化的原始来源复核，不能依赖调用者重新声明任务或换源。
+                credentials.grant.resource.update({key: payload[key] for key in ('kind', 'job', 'sources') if key in payload})
+            if credentials:
+                await credentials.recheck()
             data, provenance = await self.producer.collect(actor, credentials, payload, Checkpoint(self, identity))
             if data.get('kind') == 'scene3d':
                 from ...contracts import GeometryScene
@@ -200,6 +213,8 @@ class SnapshotService:
                 data['scene'] = scene.model_dump(by_alias=True, exclude_none=True)
             data = redact(data)
             stored = self.blobs.put(canonical(data))
+            if credentials:
+                await credentials.recheck()
             snapshot_id, now = 'snp_' + uuid4().hex, timestamp()
             provenance = redact({**provenance, 'started_at': row['created_at'], 'captured_at': now, 'redaction_version': RULE_VERSION})
             with self.database.connect(write=True) as connection:
@@ -227,7 +242,7 @@ class SnapshotService:
             expiry = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat() if purpose.startswith('export:') else None
             connection.execute('INSERT INTO snapshot_refs VALUES(?,?,?,?) ON CONFLICT(report_id,snapshot_id,purpose) DO NOTHING', (report_id, identity, purpose, expiry))
 
-    def upload(self, actor, report_id, content, kind):
+    def upload(self, actor, report_id, content, kind, *, credentials=None):
         """用户媒体也生成不可变快照，只有实际探测和完整落盘后才成功。"""
         from ...infrastructure.media import clean_image, probe_video
         actor.require_edit()
@@ -242,6 +257,8 @@ class SnapshotService:
         else:
             raise ReportError('invalid_media_kind', '上传只支持图片或视频')
         stored = self.blobs.put(canonical(payload))
+        if credentials and credentials.grant:
+            asyncio.run(credentials.recheck())
         identity, now = 'snp_' + uuid4().hex, timestamp()
         provenance = {'provider': 'upload', 'created_by': actor.user_id, 'captured_at': now, 'redaction_version': RULE_VERSION}
         with self.database.connect(write=True) as connection:

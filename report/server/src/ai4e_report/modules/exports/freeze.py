@@ -1,16 +1,13 @@
 """离线内容闭包：布局、成功快照、资源和展示程序一起固定。"""
 import base64
-import csv
-import hashlib
 import html
-import io
 import json
 from pathlib import Path
-import zipfile
 
 from ...adapters.studio import StudioViewer, installed_viewer
 from ...contracts import Document
 from ...infrastructure.errors import ReportError
+from .archive import zip_package as zip_package
 
 
 def encoded(value):
@@ -69,24 +66,3 @@ def freeze(actor, report, snapshots, web_root: Path, max_bytes, viewer: StudioVi
     if len(result) > max_bytes * 2:
         raise ReportError('export_too_large', '离线报告超过允许大小，请拆分报告', 413)
     return package, result, binaries
-
-
-def zip_package(package, markup, binaries):
-    """离线HTML和完整原始数据打包，清单逐文件记录摘要。"""
-    files = {'report.html': markup, 'report.json': encoded(package).encode()}
-    for identity, snapshot in package['snapshots'].items():
-        files['snapshots/' + identity + '.json'] = encoded(snapshot).encode()
-        for index, series in enumerate(snapshot['data'].get('series', [])):
-            output = io.StringIO(newline='')
-            writer = csv.writer(output)
-            writer.writerow(['key', 'step', 'timestamp', 'value'])
-            writer.writerows([series['key'], point['step'], point.get('timestamp'), point.get('value')] for point in series.get('points', []))
-            files[f'data/{identity}-{index}.csv'] = output.getvalue().encode('utf-8-sig')
-    files.update({'media/' + key: value for key, value in binaries.items()})
-    manifest = {name: {'sha256': hashlib.sha256(content).hexdigest(), 'size': len(content)} for name, content in files.items()}
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name, content in files.items():
-            archive.writestr(name, content)
-        archive.writestr('manifest.json', encoded(manifest))
-    return output.getvalue()

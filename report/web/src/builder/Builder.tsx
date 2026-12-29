@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Alert, App as AntApp, Breadcrumb, Button, Dropdown, Input, Modal, Space, Spin } from 'antd'
 import {
   ArrowLeft, ChevronDown, Download, Eye, FileText, LayoutTemplate,
-  Pencil, Redo2, RefreshCw, Sparkles, Undo2,
+  ScanSearch, Pencil, Redo2, RefreshCw, Sparkles, Undo2,
 } from 'lucide-react'
 import type { Layout as GridItems } from 'react-grid-layout'
 import { ReportApi, type Catalog, type CatalogItem, type Operation } from '../api/client'
@@ -11,33 +11,25 @@ import { sendHost, type ComparisonHandoff } from '../host/protocol'
 import { identity, type Element, type Job, type Layout, type SourceRef, type Tile } from '../api/types'
 import { elementDefinition } from '../elements/registry'
 import { onlineSource, type ReaderSource } from '../reader/ElementView'
+import { ReportTools } from '../agent/ReportTools'
 import { DraftingPanel } from '../agent/DraftingPanel'
 import { TemplatesPanel } from '../templates/TemplatesPanel'
 import { ExportPanel } from '../reader/ExportPanel'
 import { JobLoader } from './jobs/JobLoader'
 import { MaterialBrowser, type BrowserDomain } from './browser/MaterialBrowser'
+import { makeOption, readData } from '../elements/echarts/options'
+import { ChartPicker, type Binding } from '../elements/echarts/ChartPicker'
 import { Library } from './palette/Library'
 import { Canvas, type DragPayload } from './canvas/Canvas'
 import { Inspector } from './inspector/Inspector'
 import { appendPosition, compactElements, insertAtLayout, insertElement } from './canvas/layout'
-import { assetGroup, hasThumbnail, resolveAsset } from './state/refresh'
+import { assetGroup, hasThumbnail, resolveAsset, isAsset } from './state/refresh'
+import { GroupRefresh } from './GroupRefresh'
+import { InspectionPanel } from './InspectionPanel'
+import { snapshotKind } from './state/groupRefresh'
 import { useEditor } from './state/editor'
-import { beginOperation, finishOperation, importTiles, insertMaterial, pendingOperations, sourceIdentity } from './state/science'
+import { beginMetricChange, beginOperation, finishOperation, importTiles, insertMaterial, pendingOperations, sourceIdentity } from './state/science'
 import { formatJobTag, normalizeJobStatus, shortVersion } from '../theme/theme'
-
-/** 对比仅组合既有单作业快照，不产生第二种上游取数方式。 */
-function snapshotKind(type: string): string {
-  return (
-    ({
-      'curve-overlay': 'metric-curve',
-      'parameter-diff': 'parameters',
-      'workflow-diff': 'workflow-canvas',
-      'change-list': 'workflow-canvas',
-      'yaml-diff': 'yaml',
-      'metric-comparison': 'key-metrics',
-    } as Record<string, string>)[type] ?? type
-  )
-}
 
 /** 常见内置元素选择明确来源；不能把空白来源解释成任意文件访问。 */
 function defaultSource(type: string): SourceRef {
@@ -181,7 +173,7 @@ export function Builder({
   const [uploading, setUploading] = useState(false)
   const [templates, setTemplates] = useState(false)
   const [drafting, setDrafting] = useState(false)
-  const [scope, setScope] = useState<'job' | 'compare' | 'common'>('job')
+  const [scope, setScope] = useState<'job' | 'compare' | 'analysis' | 'common'>('job')
   const [busy, setBusy] = useState(false)
   const [namingJob, setNamingJob] = useState<{ key: string; value: string; placeholder: string } | null>(null)
 
@@ -204,6 +196,11 @@ export function Builder({
   const current = doc.jobs.find(job => job.key === doc.current_job)
   const chosen = doc.elements.find(element => element.id === selected)
   const editable = editor.canEdit && !preview
+  const [review, setReview] = useState<{kind: 'inspect'|'refresh'; revision: number; doc: typeof doc} | null>(null)
+  const ready = !!editor.id && !editor.dirty && editor.status === 'saved' &&
+    !doc.elements.some(el => Object.keys(pendingOperations(el)).length || el.settings?.metricChange)
+  const stale = review && (!ready || editor.revision !== review.revision || review.doc !== doc)
+
 
   const source = useMemo<ReaderSource>(
     () =>
@@ -264,7 +261,7 @@ export function Builder({
 
   // 仅加载当前报告用到的目录。作业切换取消旧请求，属性面板选择时立即查询。
   const requestedGroups = [...new Set(doc.tiles.map(tile => assetGroup(tile.source)).filter(Boolean))].sort().join(',')
-  const selectedGroup = chosen?.sources?.[0] && assetGroup(chosen.sources[0])
+  const selectedGroup = scope === 'analysis' ? 'metrics' : chosen?.sources?.[0] && assetGroup(chosen.sources[0])
   useEffect(() => {
     setCatalogs({})
     catalogRequests.current.clear()
@@ -314,6 +311,24 @@ export function Builder({
           setOperations(prev => ({ ...prev, [operationId]: op }))
           const item = live.current.document.elements.find(el => el.id === elementId)
           if (!item || pendingOperations(item)[job] !== operationId) continue
+          if (item.settings?.metricChange) {
+            if (!['succeeded', 'canceled', 'failed'].includes(op.status)) continue
+            let sid = op.status === 'succeeded' && !op.progress?.missing_input ? op.snapshot_id ?? undefined : undefined
+            const next = finishOperation(item, job, operationId, sid)
+            if (sid && next.type === 'echarts' && !next.settings?.metricChange) {
+              try {
+                const snaps = await Promise.all(next.jobs!.map(key => source.load(next.snapshots![key])))
+                makeOption(readData(snaps, next.settings!), next.settings!, '', '')
+              } catch (e) {
+                sid = undefined
+                void message.warning('新数据无法绘图，已保留原图。' + (e as Error).message)
+              }
+              if (stopped || live.current.document.elements.find(el => el.id === elementId) !== item) continue
+            } else if (!sid) void message.warning('换源未完成，已保留原图')
+            live.current.update(d => ({ ...d, elements: d.elements.map(el =>
+              el.id === elementId ? finishOperation(el, job, operationId, sid) : el) }), false)
+            continue
+          }
           const retained = item.snapshots?.[job]
           if ((op.status === 'succeeded' && op.snapshot_id) || op.status === 'canceled' || (op.status === 'failed' && retained)) {
             const missing = Boolean(op.progress?.missing_input)
@@ -351,7 +366,7 @@ export function Builder({
       stopped = true
       window.clearTimeout(timer)
     }
-  }, [api, editor.id])
+  }, [api, editor.id, source])
 
   const collect = async (elementId: string, job: Job, kind: string, sources: SourceRef[], history = false, original?: Element) => {
     const reportId = original ? (await live.current.flush()).id : await live.current.persist()
@@ -426,6 +441,46 @@ export function Builder({
     await Promise.all(targetJobs.map(j => collect(element.id, j, kind, element.sources ?? [])))
   }
 
+  /** 预览已核对同组快照。整组占用完整新行，历史中只产生一次插入。 */
+  const insertAnalysis = (origin: Element, views: Record<string, unknown>[], count: number) => {
+    const previous = live.current.document.elements
+    if (!editable || !views.length || previous.length + views.length > 1000) {
+      void message.warning('请确认画布可编辑且有足够的元素名额')
+      return false
+    }
+    const bottom = Math.max(0, ...previous.map(e => (e.layout?.y ?? 0) + (e.layout?.h ?? 0)))
+    const additions = views.map((view, index) => {
+      const half = count <= 3 && views.length === 3 && index > 0
+      return {
+        ...origin, id: identity('el'),
+        settings: { ...origin.settings, ...view, showTitle: true, showSource: true, customTitle: true },
+        layout: { x: half && index === 2 ? 6 : 0, y: bottom + (index ? 11 : 0) + (index === 2 && !half ? 10 : 0), w: half ? 6 : 12, h: index ? 10 : 11 },
+      }
+    })
+    live.current.update(d => ({ ...d, elements: [...d.elements, ...additions] }))
+    revealElement(additions[0].id)
+    return true
+  }
+
+  /** 复用源元素的快照与作业身份，图形展示、标题和位置相互独立。 */
+  const addChart = ({preset,title,sources,binding,existing}:Binding,pos?:Required<Layout>) => {
+    if (!editable || (!current && !existing)) return
+    const el=buildElement('echarts',sources,title,current,live.current.name,pos,{
+      preset, binding, job_labels: existing?.settings?.job_labels,
+      y: ['line', 'step', 'area', 'scatter'].includes(preset) && sources.every(s => s.key?.endsWith('/loss')) ? 'auto' : 'linear',
+    })
+    if(existing){
+      el.sources=existing.sources??[]
+      el.settings={...el.settings, columnX:existing.settings?.columnX, columnsY:existing.settings?.columnsY,
+        metrics:existing.settings?.metrics, step_range:existing.settings?.step_range}
+      el.jobs=existing.jobs
+      el.snapshots={...existing.snapshots}
+    }
+    live.current.update(d=>({...d,elements:pos ? insertAtLayout(d.elements,el,pos):insertMaterial(d.elements,el)}))
+    revealElement(el.id)
+    if(!existing && current) void collect(el.id,current,snapshotKind(el.type,el),sources).catch(fail)
+  }
+
   const addElement = (
     type: string,
     sources: SourceRef[] = [],
@@ -436,6 +491,7 @@ export function Builder({
   ) => {
     const def = elementDefinition(type)
     if (!def) return
+    if(type==='echarts') return
     if (type.startsWith('upload-')) {
       uploadKind.current = type === 'upload-video' ? 'video' : 'image'
       if (uploadInput.current) {
@@ -623,11 +679,34 @@ export function Builder({
     }
   }
 
+  /** 所有候选操作创建成功后才登记换源，不清空有效图表。 */
+  const changeMetrics = async (el: Element, sources: SourceRef[]) => {
+    if (!editable || !sources.length || !el.jobs?.length || refreshLocks.current.has(el.id) || isRefreshing(el)) return
+    const jobs = el.jobs.map(key => doc.jobs.find(job => job.key === key))
+    if (jobs.some(job => !job)) throw Error('请先重新加载关联作业')
+    refreshLocks.current.add(el.id)
+    setRefreshingElements(previous => new Set(previous).add(el.id))
+    try {
+      const { id } = await live.current.flush()
+      const ops = await Promise.all(jobs.map(job => api.snapshot(id, job!, 'metric-curve', sources, identity())))
+      const active = live.current.document.elements.find(item => item.id === el.id)
+      if (live.current.id !== id || active?.sources !== el.sources || active?.jobs !== el.jobs ||
+          active?.snapshots !== el.snapshots) return
+      const pending = Object.fromEntries(el.jobs.map((job, i) => [job, ops[i].id]))
+      live.current.update(d => ({ ...d, elements: d.elements.map(item =>
+        item.id === el.id ? beginMetricChange(item, sources, pending) : item) }))
+      setOperations(previous => ({ ...previous, ...Object.fromEntries(ops.map(op => [op.id, op])) }))
+    } finally {
+      refreshLocks.current.delete(el.id)
+      setRefreshingElements(previous => { const next = new Set(previous); next.delete(el.id); return next })
+    }
+  }
+
   /** 将左侧指标磁贴拖到已有曲线中部：并进同一张图。 */
   const mergeMetricOntoCurve = (targetId: string, tile: Tile) => {
     if (!current) return
     const target = live.current.document.elements.find(el => el.id === targetId)
-    if (!target || target.type !== 'metric-curve') return
+    if (!target || !['metric-curve','echarts'].includes(target.type)) return
     const incoming = tile.sources?.length ? tile.sources : [tile.source]
     const existing = target.sources ?? []
     const combined = [...existing]
@@ -639,12 +718,7 @@ export function Builder({
       return
     }
     if (combined.length === existing.length) return
-    const nextTitle = combined.map(s => s.key || '').filter(Boolean).slice(0, 3).join('、')
-    patchElement(target.id, {
-      sources: combined,
-      settings: { ...target.settings, title: target.settings?.customTitle ? target.settings.title : nextTitle || target.settings?.title },
-    })
-    void collect(target.id, current, target.type, combined).catch(fail)
+    void changeMetrics(target, combined).catch(fail)
     setSelected(target.id)
   }
 
@@ -772,7 +846,7 @@ export function Builder({
     setScope('job')
     for (const el of elements) {
       if (el.jobs?.length && el.sources?.length) {
-        void collect(el.id, targetJob, snapshotKind(el.type), el.sources).catch(fail)
+        void collect(el.id, targetJob, snapshotKind(el.type, el), el.sources).catch(fail)
       }
     }
   }
@@ -826,7 +900,7 @@ export function Builder({
     for (const el of elements) {
       if (el.jobs?.length && el.sources?.length) {
         const elJobs = el.jobs.map(k => succeeded.find(j => j.key === k)).filter((j): j is Job => Boolean(j))
-        void Promise.all(elJobs.map(j => collect(el.id, j, snapshotKind(el.type), el.sources ?? []))).catch(fail)
+        void Promise.all(elJobs.map(j => collect(el.id, j, snapshotKind(el.type, el), el.sources ?? []))).catch(fail)
       }
     }
   }
@@ -867,7 +941,7 @@ export function Builder({
   }
 
   /** 在目录请求和后台取数两个阶段禁用同一按钮。失败后可以再次发起。 */
-  const isRefreshing = (el: Element) => refreshingElements.has(el.id) || Object.values(pendingOperations(el))
+  const isRefreshing = (el: Element) => Boolean(el.settings?.metricChange) || refreshingElements.has(el.id) || Object.values(pendingOperations(el))
     .some(id => !operations[id] || ['queued', 'running'].includes(operations[id].status))
 
   /** 画布取元素自己绑定的作业。VIS 先解析最新修订，曲线与作业产物直接读取完整来源。 */
@@ -883,10 +957,10 @@ export function Builder({
         const job = jobs[0]
         if (!catalogs.has(job.key)) catalogs.set(job.key, api.catalog(job, 'visualizations', undefined, true))
         const catalog = await catalogs.get(job.key)!
-        sources = sources.map(src => resolveAsset(catalog, src, el.type).source)
+        sources = sources.map(src => resolveAsset(catalog, src, snapshotKind(el.type,el)).source)
       }
       for (const job of jobs) {
-        await collect(el.id, job, snapshotKind(el.type), sources, history, el)
+        await collect(el.id, job, snapshotKind(el.type, el), sources, history, el)
         history = false
       }
     } finally {
@@ -984,6 +1058,7 @@ export function Builder({
       ...(editable
         ? [
             { type: 'divider' as const },
+            { key: 'group', label: '成组刷新…', disabled: !ready || !doc.elements.some(isAsset), icon: <RefreshCw size={14} /> },
             { key: 'refresh', label: '刷新全部数据', icon: <RefreshCw size={14} /> },
             { key: 'templates', label: '团队模板…', icon: <LayoutTemplate size={14} /> },
             {
@@ -999,6 +1074,7 @@ export function Builder({
       if (key === 'html') setExportModal({ open: true, format: 'html' })
       else if (key === 'pdf') setExportModal({ open: true, format: 'pdf' })
       else if (key === 'more') setExportModal({ open: true, format: 'zip' })
+      else if (key === 'group') setReview({kind:'refresh',revision:editor.revision,doc})
       else if (key === 'refresh') void refreshAll().catch(fail)
       else if (key === 'templates') setTemplates(true)
       else if (key === 'draft') setDrafting(true)
@@ -1112,6 +1188,11 @@ export function Builder({
               />
             </>
           )}
+          {editable && editor.id && !preview && <ReportTools api={api} id={editor.id} revision={editor.revision}
+            ready={ready}
+            selected={chosen} onApply={async(rev,id)=>{await editor.acceptTools(rev);if(id)revealElement(id)}}/>}
+          {editor.id && <Button aria-label="报告检查" title={ready?'全篇检查与局部预览':'请先保存报告并等待固化完成'}
+            icon={<ScanSearch size={16}/>} disabled={!ready} onClick={()=>setReview({kind:'inspect',revision:editor.revision,doc})}/>}
           <Button
             icon={preview ? <Pencil size={15} /> : <Eye size={15} />}
             onClick={() => {
@@ -1129,6 +1210,21 @@ export function Builder({
         </div>
       </header>
 
+      {stale && <Modal open title="检查结果已过期" onCancel={()=>setReview(null)} footer={<Button onClick={()=>setReview(null)}>关闭</Button>}>草稿已修改，请保存后重新检查。</Modal>}
+      {review && !stale && editor.id && (review.kind==='inspect'
+        ? <InspectionPanel api={api} id={editor.id} revision={review.revision} elements={doc.elements}
+            onClose={()=>setReview(null)} onLocate={id=>{setReview(null); setPreview(false); revealElement(id)}}/>
+        : <GroupRefresh api={api} id={editor.id} revision={review.revision} doc={doc} selected={selected}
+            onClose={()=>setReview(null)} save={async candidate=>{
+              const active=live.current
+              if (!active.id || active.dirty || active.document!==review.doc || active.revision!==review.revision)
+                throw Error('草稿已修改，请保存后重新检查')
+              const result=await api.refreshTool<{revision:number}>(active.id,'apply',{
+                expected_revision:review.revision,candidate:candidate.candidate,request_id:candidate.request
+              })
+              await active.acceptTools(result.revision)
+              void message.success('整组已更新并保存，可撤销')
+            }}/> )}
       {editor.error && (
         <div style={{ padding: '8px 16px', background: 'var(--surface)', borderBottom: '1px solid var(--line)' }}>
           <Alert
@@ -1160,6 +1256,16 @@ export function Builder({
         <div className={`bd${preview ? ' preview' : ''}${busy ? ' busy' : ''}`}>
           {!preview && (
             <Library
+              analysis={search=><ChartPicker key={current?.key??'none'} elements={doc.elements}
+                experiment={{api,jobs:doc.jobs,current,persist:editor.flush,insert:insertAnalysis}}
+                tiles={doc.tiles.filter(t=>!t.jobs?.length||t.jobs.includes(current?.key??''))}
+                metrics={catalogs.metrics} editable={editable} hasJob={!!current} search={search}
+                onAdd={addChart} onDrag={(chart,event)=>{
+                  dragPayload.current={type:'echarts',chart}
+                  event.dataTransfer.setData('application/x-foundry-report','echarts')
+                  event.dataTransfer.effectAllowed='copy'
+                  window.setTimeout(()=>setBusy(true))
+                }} onEnd={()=>{dragPayload.current=undefined;setBusy(false)}}/>}
               api={api}
               jobs={doc.jobs}
               current={current}
@@ -1217,7 +1323,8 @@ export function Builder({
             onSettings={(id, settings) => patchElement(id, { settings })}
             onBusyChange={setBusy}
             onDropAt={(payload, pos) => {
-              if (payload.tile) addFromTile(payload.tile, pos)
+              if (payload.chart) addChart(payload.chart,pos)
+              else if (payload.tile) addFromTile(payload.tile, pos)
               else if (payload.type) addElement(payload.type, [], undefined, pos)
             }}
             onMergeMetric={mergeMetricOntoCurve}
@@ -1228,6 +1335,7 @@ export function Builder({
 
           {!preview && (
             <Inspector
+              elements={doc.elements}
               api={api}
               reportId={editor.id}
               element={chosen}
@@ -1241,7 +1349,7 @@ export function Builder({
                 const job = doc.jobs.find(j => j.key === jobKey)
                 if (!job) return
                 patchElement(el.id, { jobs: [jobKey], snapshots: {} })
-                void collect(el.id, job, snapshotKind(el.type), el.sources ?? []).catch(fail)
+                void collect(el.id, job, snapshotKind(el.type, el), el.sources ?? []).catch(fail)
               }}
               onChangeCompareJobs={(el, keys) => {
                 const old = el.jobs ?? []
@@ -1261,31 +1369,17 @@ export function Builder({
                 })
                 for (const key of keys.filter(k => !old.includes(k))) {
                   const job = doc.jobs.find(j => j.key === key)
-                  if (job) void collect(el.id, job, snapshotKind(el.type), el.sources ?? []).catch(fail)
+                  if (job) void collect(el.id, job, snapshotKind(el.type, el), el.sources ?? []).catch(fail)
                 }
               }}
-              onChangeMetricSources={(el, sources) => {
-                const nextTitle =
-                  el.type === 'curve-overlay'
-                    ? String(el.settings?.title || '叠加曲线')
-                    : sources.map(s => s.key || '').filter(Boolean).slice(0, 3).join('、')
-                patchElement(el.id, {
-                  sources,
-                  snapshots: {},
-                  settings: { ...el.settings, title: el.settings?.customTitle ? el.settings.title : nextTitle, range: undefined },
-                })
-                for (const key of el.jobs ?? []) {
-                  const job = doc.jobs.find(j => j.key === key)
-                  if (job) void collect(el.id, job, snapshotKind(el.type), sources).catch(fail)
-                }
-              }}
+              onChangeMetricSources={(el, sources) => void changeMetrics(el, sources).catch(fail)}
               onChangeImageStep={(el, step) => {
                 const job = doc.jobs.find(j => j.key === el.jobs?.[0])
                 const first = el.sources?.[0]
                 if (!job || !first) return
                 const nextSources: SourceRef[] = [{ ...first, step }]
                 patchElement(el.id, { sources: nextSources })
-                void collect(el.id, job, snapshotKind(el.type), nextSources).catch(fail)
+                void collect(el.id, job, snapshotKind(el.type, el), nextSources).catch(fail)
               }}
               onDuplicate={duplicateElement}
               onRemove={removeElement}
@@ -1407,7 +1501,7 @@ export function Builder({
             if (el.sources?.length) {
               for (const key of el.jobs ?? []) {
                 const targetJob = document.jobs?.find(j => j.key === key)
-                if (targetJob) void collect(el.id, targetJob, snapshotKind(el.type), el.sources).catch(fail)
+                if (targetJob) void collect(el.id, targetJob, snapshotKind(el.type, el), el.sources).catch(fail)
               }
             }
           }

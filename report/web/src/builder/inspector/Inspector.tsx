@@ -4,6 +4,8 @@ import { Alert, Button, Input, Segmented, Select, Slider, Space, Switch } from '
 import { Copy, Download, RefreshCw, Trash2 } from 'lucide-react'
 import type { Catalog, Operation, ReportApi } from '../../api/client'
 import type { Element, Job, SourceRef } from '../../api/types'
+import { bindingOf, chartSources } from '../../elements/echarts/ChartPicker'
+import { ChartSettings } from '../../elements/echarts/ChartSettings'
 import { elementDefinition } from '../../elements/registry'
 import { downloadSeriesCsv, type Series } from '../../elements/metric-curve/Curve'
 import type { ReaderSource } from '../../reader/ElementView'
@@ -15,6 +17,7 @@ const TEXT_ONLY_TYPES = new Set(['heading', 'text', 'conclusion', 'cover', 'page
 export function Inspector({
   api,
   reportId,
+  elements = [],
   element,
   jobs,
   editable,
@@ -37,6 +40,7 @@ export function Inspector({
   onWarn,
 }: {
   api: ReportApi
+  elements?: Element[]
   reportId: string | null
   element?: Element
   jobs: Job[]
@@ -135,7 +139,9 @@ export function Inspector({
   const CustomSettings = def?.Settings
   const isTextOnly = TEXT_ONLY_TYPES.has(element.type)
   const isCurve = element.type === 'metric-curve' || element.type === 'curve-overlay'
-  const isCompare = def?.scope === 'compare'
+  const chart = element.type==='echarts'
+  const chartMetric = chart && (settings.binding==='metric-curve' || settings.binding==='curve-overlay')
+  const isCompare = def?.scope === 'compare' || chartMetric
   const isMonitorImage = element.type === 'image' && element.sources?.[0]?.kind === 'monitor-image'
   const range = settings.range as { x?: [number, number]; y?: [number, number] } | undefined
 
@@ -221,12 +227,25 @@ export function Inspector({
         </label>
       )}
 
+      {chart && <label>数据来源
+        <Select aria-label="替换图表快照" disabled={!editable || refreshing} value="current"
+          options={[{value:'current',label:'当前绑定 · '+(element.sources?.map(s=>s.key||s.path||s.kind).join('、')||'快照')},
+            ...chartSources(elements).filter(e=>e.id!==element.id).map(e=>({value:'el:'+e.id,label:'快照 · '+(e.settings?.title||e.type)}))]}
+          onChange={v=>{
+            const src=chartSources(elements).find(e=>'el:'+e.id===v)
+            if(src)onPatchElement(element.id,{jobs:src.jobs,sources:src.sources,snapshots:src.snapshots,
+              settings:{...settings,binding:bindingOf(src),job_labels:src.settings?.job_labels,columnX:src.settings?.columnX,
+                columnsY:src.settings?.columnsY,extent:undefined,metrics:src.settings?.metrics,step_range:src.settings?.step_range,
+                operation_ids:{},operation_id:undefined,refreshTarget:undefined,option:undefined,y:'linear',title:settings.customTitle?settings.title:src.settings?.title||settings.title}})
+          }}/>
+      </label>}
+      {chart && <ChartSettings key={element.id} element={element} source={source} onChange={settings=>onPatchElement(element.id,{settings})}/>}
       {def && def.jobMax === 1 && (
         <label>
           作业
           <Select
             aria-label="元素作业"
-            disabled={!editable}
+            disabled={!editable || refreshing}
             value={element.jobs?.[0]}
             options={jobOptions}
             onChange={key => onChangeJob(element, key)}
@@ -236,12 +255,12 @@ export function Inspector({
 
       {isCompare && def && (
         <label>
-          作业（第一个为基准）
+          {chart ? '对比作业' : '作业（第一个为基准）'}
           <Select
             mode="multiple"
             maxCount={def.jobMax}
             aria-label="元素作业"
-            disabled={!editable}
+            disabled={!editable || refreshing}
             value={element.jobs ?? []}
             options={jobOptions}
             onChange={keys => {
@@ -255,16 +274,16 @@ export function Inspector({
         </label>
       )}
 
-      {isCurve && (
+      {(isCurve || chartMetric) && (
         <label>
-          {element.type === 'curve-overlay' ? '指标' : '指标（可多选）'}
+          {chartMetric ? '更换上游指标（重新取数）' : element.type === 'curve-overlay' ? '指标' : '指标（可多选）'}
           <Select
             showSearch
             mode={element.type === 'curve-overlay' ? undefined : 'multiple'}
-            maxCount={element.type === 'metric-curve' ? 8 : undefined}
+            maxCount={element.type === 'metric-curve' || chartMetric ? 8 : undefined}
             maxTagCount={4}
             aria-label="指标"
-            disabled={!editable}
+            disabled={!editable || refreshing}
             value={element.type === 'curve-overlay' ? currentMetricValues[0] : currentMetricValues}
             options={metricOptions.map(o => ({ value: o.value, label: o.label }))}
             onChange={val => {

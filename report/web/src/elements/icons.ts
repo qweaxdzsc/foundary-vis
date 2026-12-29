@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 
 const ICONS: Record<string, LucideIcon> = {
+  echarts: ChartLine,
   'job-info': Info,
   'key-metrics': Gauge,
   steps: SquareChartGantt,

@@ -161,4 +161,4 @@ class ControlMonitoring:
             checkpoint.save(cache_key, saved, progress={'pages': len(pages), 'points': sum(len(page) for page in pages)})
             token = next_token
         tags = {item['key']: item['value'] for item in record.get('tags', [])}
-        return {'key': source.key, 'points': [point for page in pages for point in page], 'unit': tags.get('unit.' + str(source.key)), 'axis': tags.get('awf.metric_axis.' + str(source.key), 'step'), 'tracking_run_id': record['id'], 'call_path': record.get('call_path'), 'attempt': record.get('attempt', 1), 'complete': True}
+        return {'key': source.key, 'points': [point for page in pages for point in page], 'unit': tags.get('unit.' + str(source.key)), 'axis': tags.get('awf.metric_axis.' + str(source.key), 'step'), 'tracking_run_id': record['id'], 'call_path': record.get('call_path') or source.call_path, 'case': record.get('case') or source.case, 'attempt': record.get('attempt', 1), 'complete': True}

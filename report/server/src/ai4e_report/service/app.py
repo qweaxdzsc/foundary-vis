@@ -20,6 +20,8 @@ from ..modules.snapshots import SnapshotService
 from ..modules.snapshots.api import router as snapshots_router
 from ..infrastructure.blobs import BlobStore
 from ..adapters.control_vis_bridge import VisBridge
+from ..modules.analysis.application import AnalysisService
+from ..modules.analysis.api import router as analysis_router
 from ..modules.drafting import DraftingService
 from ..modules.drafting.api import router as drafting_router
 from ..modules.templates import TemplateService
@@ -61,6 +63,8 @@ def create_app(settings: Settings, *, control_transport: httpx.AsyncBaseTranspor
     app.state.exports = ExportService(app.state.database, app.state.blobs, app.state.reports, app.state.snapshots, settings)
     app.state.drafting = DraftingService(app.state.reports, app.state.snapshots)
     app.include_router(drafting_router)
+    app.state.analysis = AnalysisService(app.state.reports, app.state.snapshots, app.state.catalog, app.state.exports)
+    app.include_router(analysis_router)
     app.state.templates = TemplateService(app.state.database, app.state.reports)
     app.include_router(templates_router)
     app.include_router(exports_router)
